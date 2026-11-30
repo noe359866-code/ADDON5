@@ -4,6 +4,7 @@ import {
   ComboPill,
   Confetti,
   DuoLessonProgress,
+  EmojiOrPhoto,
   LangChip,
   Mascot,
   Modal,
@@ -970,7 +971,9 @@ export function GameScreen({ progress, setProgress, mode, levelId, nodeKey, onEx
           !(current.audio && !showSoundOrb && current.display.variant === 'word') && (
             <div className={`display-area display-${current.display.variant}`}>
               {current.display.emoji && current.display.variant !== 'objects' && current.display.variant !== 'swatch' && (
-                <div className="display-emoji">{current.display.emoji}</div>
+                <div className="display-emoji">
+                  <EmojiOrPhoto emoji={current.display.emoji} lang={current.lang} />
+                </div>
               )}
               {current.display.variant === 'objects' && current.display.text && (
                 <div className="display-objects" aria-label={current.display.text}>
@@ -1144,7 +1147,7 @@ export function GameScreen({ progress, setProgress, mode, levelId, nodeKey, onEx
                       {ad.colorblind && opt.symbol && <span className="swatch-symbol">{opt.symbol}</span>}
                     </span>
                   )}
-                  {opt.emoji && <span className="option-emoji">{opt.emoji}</span>}
+                  {opt.emoji && <span className="option-emoji"><EmojiOrPhoto emoji={opt.emoji} lang={current.lang} /></span>}
                   {(!opt.emoji || opt.label !== opt.emoji) && <span className="option-label">{opt.label}</span>}
                   {opt.sub && <span className="option-sub">{opt.sub}</span>}
                   {feedback !== 'none' && isCorrect && <span className="option-check" aria-hidden="true">✓</span>}
@@ -1258,7 +1261,7 @@ export function GameScreen({ progress, setProgress, mode, levelId, nodeKey, onEx
                       className={`duo-pair-btn ${isSelected ? 'is-selected' : ''} ${isMatched ? 'is-matched' : ''} ${isWrong ? 'is-wrong' : ''}`}
                       onClick={() => handlePairCardTap(card.id, 'left', card.pairId, card.label, card.lang)}
                     >
-                      {card.emoji && card.label !== card.emoji && <span className="pair-emoji">{card.emoji}</span>}
+                      {card.emoji && card.label !== card.emoji && <span className="pair-emoji"><EmojiOrPhoto emoji={card.emoji} lang={current.lang} /></span>}
                       <span className={card.label === card.emoji ? 'pair-big-emoji' : 'pair-label'}>{card.label}</span>
                     </button>
                   );

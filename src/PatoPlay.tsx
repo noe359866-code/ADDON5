@@ -1,19 +1,19 @@
 import { useRef, useState } from 'react';
 import { Mascot } from './components';
 import { t } from './i18n';
-import { sfx } from './sound';
-import type { OutfitId, UiLang } from './types';
+import { sfx, speak } from './sound';
+import type { Lang, OutfitId, UiLang } from './types';
 
 type PatoAction = 'hello' | 'tickle' | 'hug' | 'dance';
 
-const actions: { id: PatoAction; emoji: string; label: string; message: string }[] = [
-  { id: 'tickle', emoji: '✨', label: 'patoTickle', message: 'patoTickleReply' },
-  { id: 'hug', emoji: '💛', label: 'patoHug', message: 'patoHugReply' },
-  { id: 'dance', emoji: '🎵', label: 'patoDance', message: 'patoDanceReply' },
+const actions: { id: PatoAction; emoji: string; label: string; message: string; mood: 'happy' | 'cheer' | 'excited' }[] = [
+  { id: 'tickle', emoji: '✨', label: 'patoTickle', message: 'patoTickleReply', mood: 'happy' },
+  { id: 'hug', emoji: '💛', label: 'patoHug', message: 'patoHugReply', mood: 'cheer' },
+  { id: 'dance', emoji: '🎵', label: 'patoDance', message: 'patoDanceReply', mood: 'excited' },
 ];
 
 /** Un rincón de juego local: no graba voz, no mide golpes y no tiene recompensas. */
-export function PatoPlay({ ui, sound, calm, outfit }: { ui: UiLang; sound: boolean; calm: boolean; outfit: OutfitId }) {
+export function PatoPlay({ ui, sound, calm, outfit, lang }: { ui: UiLang; sound: boolean; calm: boolean; outfit: OutfitId; lang?: Lang }) {
   const [action, setAction] = useState<PatoAction | null>(null);
   const [animationKey, setAnimationKey] = useState(0);
   const lastSound = useRef(0);
@@ -26,6 +26,13 @@ export function PatoPlay({ ui, sound, calm, outfit }: { ui: UiLang; sound: boole
     if (sound && !calm && now - lastSound.current > 400) {
       sfx(next === 'dance' ? 'pop' : 'quack', true);
       lastSound.current = now;
+    }
+    // Pato dice su comentario en voz alta en el idioma de aprendizaje.
+    const replyKey = next === 'hello' ? 'patoHelloReply' : actions.find((a) => a.id === next)?.message ?? 'patoHelloReply';
+    const text = t(replyKey, ui);
+    if (sound && !calm) {
+      const spokenLang: Lang = lang ?? (ui === 'eu' ? 'eu' : 'es');
+      speak(text, spokenLang, true, 1);
     }
   }
 

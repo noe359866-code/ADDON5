@@ -46,12 +46,20 @@ import type {
 
 export interface GenState {
   used: Set<string>;
+  /** Registro reciente de palabras elegidas, para permitir repetición espaciada. */
+  recent: string[];
   lastFactory: string;
   seq: number;
 }
 
 export function createGenState(): GenState {
-  return { used: new Set<string>(), lastFactory: '', seq: 0 };
+  return { used: new Set<string>(), recent: [], lastFactory: '', seq: 0 };
+}
+
+/** Apunta la última palabra elegida y mantiene un techo razonable de memoria. */
+function pushRecent(state: GenState, key: string): void {
+  state.recent.push(key);
+  if (state.recent.length > 80) state.recent.splice(0, state.recent.length - 80);
 }
 
 interface Ctx {
@@ -99,11 +107,21 @@ function normalize(s: string): string {
     .replace(/\u0001/g, 'ñ');
 }
 
+/**
+ * Elige un elemento prefiriendo variedad, pero permitiendo repetición espaciada:
+ * una palabra puede reaparecer una vez han pasado bastantes otras desde su última
+ * aparición. Así evitamos que salga dos veces seguida (aburrimiento) y, a la vez,
+ * posibilitamos el refuerzo lector que tanto necesita quien aprende a leer.
+ */
 function pickFresh<T>(arr: T[], key: (item: T) => string, prefix: string, state: GenState): T {
   const mixed = shuffle(arr);
-  const found = mixed.find((item) => !state.used.has(`${prefix}:${key(item)}`));
-  const chosen = found ?? mixed[0]!;
-  state.used.add(`${prefix}:${key(chosen)}`);
+  const gap = Math.max(2, Math.min(arr.length - 1, Math.floor(arr.length / 3)));
+  const recentSet = new Set(state.recent.slice(-gap));
+  const eligible = mixed.filter((item) => !recentSet.has(key(item)));
+  const chosen = (eligible.length ? rnd(eligible) : mixed[0]!) as T;
+  const k = key(chosen);
+  state.used.add(`${prefix}:${k}`);
+  pushRecent(state, k);
   return chosen;
 }
 

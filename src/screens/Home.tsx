@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
-import { computeAdaptations, supportSummary } from '../adaptations';
-import { Mascot } from '../components';
+import { computeAdaptations } from '../adaptations';
+import { SkyDecor } from '../components';
 import { DictionaryView } from '../DictionaryView';
-import { LEAGUE_RIVALS, LEAGUES, getDailyQuests } from '../duoData';
+import { getDailyQuests } from '../duoData';
 import type { DuoStory } from '../duoData';
 import { GuidebookModal, LeaderboardView, LettersView, PracticeHubView, ProfileView, QuestsView, ShopView, StoriesView, StoryPlayerModal } from '../DuoViews';
 import { DuoFlagSvg, DuoFlameSvg, DuoGemSvg, DuoHeartSvg, DuoNavIcon, IconAccessibility, IconCheck, IconMusic } from '../icons';
 import { t, tf } from '../i18n';
-import { getRecentWeekStats, isXpBoostActive, todayString, xpBoostMinutesLeft } from '../progress';
+import { getRecentWeekStats, todayString } from '../progress';
 import { ReadingCoachView } from '../ReadingCoachView';
 import { sfx } from '../sound';
 import { stageColor } from '../stages';
 import type { DifficultyLevel, LearnLang, NavTab, Progress, Route, SessionMode } from '../types';
-import { syncMusic, Segmented, DuoWordmark, RouteIcon, StageColorPicker } from './shared';
+import { syncMusic, Segmented, StageColorPicker } from './shared';
 import { LearnPathView } from './LearnPathView';
 
 /* ================================================================== */
@@ -36,7 +36,7 @@ export function Home({ progress, setProgress, onStart, onToast, onSettings }: Ho
   const [guidebookUnit, setGuidebookUnit] = useState<number | null>(null);
   const [activeStory, setActiveStory] = useState<DuoStory | null>(null);
   const [dictQuery, setDictQuery] = useState('');
-  const [childMode, setChildMode] = useState<boolean>(() => {
+  const [childMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('hitzbidaia.childMode.v1') === 'true';
     } catch {
@@ -57,23 +57,6 @@ export function Home({ progress, setProgress, onStart, onToast, onSettings }: Ho
   const effectiveUnlimited = progress.unlimitedHearts || ad.gentle;
   const quests = getDailyQuests(progress, ui);
   const weekStats = getRecentWeekStats(progress);
-  const league = LEAGUES[Math.min(LEAGUES.length - 1, progress.leagueId ?? 2)]!;
-  const myLeagueRank = useMemoRank(progress.xp);
-  const boostActive = isXpBoostActive(progress);
-  const boostMins = xpBoostMinutesLeft(progress);
-
-  const navItems: { id: NavTab; label: string; badge?: number }[] = [
-    { id: 'learn', label: t('navLearn', ui) },
-    { id: 'reading', label: t('navReading', ui) },
-    { id: 'dictionary', label: t('navDictionary', ui) },
-    { id: 'letters', label: t('navLetters', ui) },
-    { id: 'stories', label: t('navStories', ui) },
-    { id: 'practice', label: t('navPractice', ui), badge: progress.mistakes.length || undefined },
-    { id: 'leaderboard', label: t('navLeagues', ui) },
-    { id: 'quests', label: t('navQuests', ui), badge: quests.filter((q) => q.done && !q.claimed).length || undefined },
-    { id: 'shop', label: t('navShop', ui) },
-    { id: 'profile', label: t('navProfile', ui) },
-  ];
 
   const toggleMusic = () => {
     const next = !progress.music;
@@ -357,57 +340,18 @@ export function Home({ progress, setProgress, onStart, onToast, onSettings }: Ho
 
   return (
     <div className={`duo-app-shell ${childMode ? 'duo-child-mode' : ''}`} onClick={() => setOpenPop(null)}>
-      {/* Barra lateral izquierda estilo Duolingo (256px en escritorio, barra inferior en móvil) */}
-      <aside className="duo-left-sidebar">
-        <button className="duo-logo-btn" onClick={() => setActiveTab('learn')}>
-          <DuoWordmark ui={ui} />
-        </button>
-
-        <nav className="duo-nav-list" aria-label={t('mainNavigation', ui)}>
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`duo-nav-item ${activeTab === item.id ? 'active' : ''}`}
-              aria-label={item.label}
-              aria-current={activeTab === item.id ? 'page' : undefined}
-              title={item.label}
-              onClick={() => {
-                sfx('click', progress.sound);
-                setActiveTab(item.id);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            >
-              <span className="duo-nav-icon-wrap">
-                <DuoNavIcon tab={item.id} size={28} />
-                {item.badge && <span className="duo-nav-badge">{item.badge}</span>}
-              </span>
-              <span className="duo-nav-label">{item.label}</span>
-            </button>
-          ))}
-
-          <button
-            className={`duo-nav-item duo-mode-toggle ${childMode ? 'active' : ''}`}
-            onClick={() => setChildMode((value) => !value)}
-            aria-pressed={childMode}
-            aria-label={childMode ? (ui === 'eu' ? 'Ikuspegi osoa' : 'Vista completa') : (ui === 'eu' ? 'Haurrentzako ikuspegia' : 'Modo infantil')}
-            title={childMode ? (ui === 'eu' ? 'Ikuspegi osoa' : 'Vista completa') : (ui === 'eu' ? 'Haurrentzako ikuspegia' : 'Modo infantil')}
-          >
-            <span className="duo-nav-icon-wrap" aria-hidden="true">🧸</span>
-            <span className="duo-nav-label">{childMode ? (ui === 'eu' ? 'Ikuspegi osoa' : 'Vista completa') : (ui === 'eu' ? 'Haurrentzako modua' : 'Modo infantil')}</span>
-          </button>
-
-          <button className="duo-nav-item desktop-only-nav" onClick={onSettings} aria-label={t('navMore', ui)} title={t('navMore', ui)}>
-            <span className="duo-nav-icon-wrap">
-              <DuoNavIcon tab="more" size={28} />
-            </span>
-            <span className="duo-nav-label">{t('navMore', ui)}</span>
-          </button>
-        </nav>
-      </aside>
-
-      {/* Barra superior compacta en móvil / tablet */}
-      <header className="duo-mobile-topbar">
+      <SkyDecor calm={ad.calm} />
+      {/* Cabecera simple: stats compactos + botón de ajustes, en una sola fila */}
+      <header className="duo-kid-simplebar">
         {statsBar}
+        <button
+          className="duo-kid-settings-fab"
+          onClick={onSettings}
+          aria-label={t('settings', ui)}
+          title={t('settings', ui)}
+        >
+          <IconAccessibility size={22} />
+        </button>
       </header>
 
       {/* Columna central principal */}
@@ -467,168 +411,36 @@ export function Home({ progress, setProgress, onStart, onToast, onSettings }: Ho
         )}
       </main>
 
-      {/* Columna derecha de Widgets estilo Duolingo (368px en escritorio) */}
-      <aside className="duo-right-rail">
-        {statsBar}
+      {/* Barra de navegación inferior con iconos grandes para niños */}
+      <nav className="duo-kid-tabbar" aria-label={t('mainNavigation', ui)}>
+        {([
+          { id: 'learn', label: t('navLearn', ui) },
+          { id: 'dictionary', label: t('navDictionary', ui) },
+          { id: 'stories', label: t('navStories', ui) },
+          { id: 'quests', label: t('navQuests', ui), badge: quests.filter((q) => q.done && !q.claimed).length || undefined },
+          { id: 'shop', label: t('navShop', ui) },
+          { id: 'profile', label: t('navProfile', ui) },
+        ] as { id: NavTab; label: string; badge?: number }[]).map((item) => (
+          <button
+            key={item.id}
+            className={`duo-kid-tab ${activeTab === item.id ? 'active' : ''}`}
+            aria-label={item.label}
+            aria-current={activeTab === item.id ? 'page' : undefined}
+            onClick={() => {
+              sfx('click', progress.sound);
+              setActiveTab(item.id);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          >
+            <span className="duo-kid-tab-icon">
+              <DuoNavIcon tab={item.id} size={26} />
+              {item.badge && <span className="duo-nav-badge">{item.badge}</span>}
+            </span>
+            <span className="duo-kid-tab-label">{item.label}</span>
+          </button>
+        ))}
+      </nav>
 
-        {boostActive && (
-          <div className="duo-rail-boost">
-            <span>⚡</span>
-            <strong>2X XP ACTIVO ({boostMins} min)</strong>
-          </div>
-        )}
-
-        {/* Tarjeta Super / Vidas Ilimitadas */}
-        {!effectiveUnlimited && (
-          <div className="duo-rail-card super-promo">
-            <div className="duo-rail-super-top">
-              <div>
-                <span className="duo-super-pill">{t('superBadge', ui)}</span>
-                <h3>{t('superTitle', ui)}</h3>
-                <p>{t('superDesc', ui)}</p>
-              </div>
-              <Mascot mood="excited" size={74} outfit={progress.equippedOutfit} />
-            </div>
-            <button
-              className="duo-btn duo-btn-blue duo-btn-full"
-              onClick={() => {
-                sfx('star', progress.sound);
-                setProgress({ unlimitedHearts: true, hearts: 5 });
-                onToast(t('superActive', ui));
-              }}
-            >
-              {t('superActivate', ui)}
-            </button>
-          </div>
-        )}
-
-        {/* Widget de Liga Semanal */}
-        <div className="duo-rail-card">
-          <div className="duo-rail-head">
-            <h3>{tf('leagueTitle', ui, { name: league[ui] })}</h3>
-            <button className="duo-link-btn" onClick={() => setActiveTab('leaderboard')}>
-              {t('viewAll', ui)}
-            </button>
-          </div>
-          <div className="duo-rail-league-body">
-            <span className="duo-rail-shield">{league.badge}</span>
-            <div>
-              <strong>
-                #{myLeagueRank} · {progress.xp} XP
-              </strong>
-              <p>
-                {myLeagueRank <= 5
-                  ? `▲ ${t('promotionZone', ui)}`
-                  : t('leagueSubtitle', ui)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Widget de Misiones del Día */}
-        <div className="duo-rail-card">
-          <div className="duo-rail-head">
-            <h3>{t('dailyQuestsTitle', ui)}</h3>
-            <button className="duo-link-btn" onClick={() => setActiveTab('quests')}>
-              {t('viewAll', ui)}
-            </button>
-          </div>
-          <div className="duo-rail-quests">
-            {quests.map((q) => {
-              const pct = Math.min(100, Math.round((q.current / q.target) * 100));
-              return (
-                <div key={q.id} className="duo-rail-quest-row">
-                  <span className="duo-rq-icon">{q.emoji}</span>
-                  <div className="duo-rq-main">
-                    <div className="duo-rq-top">
-                      <strong>{q.title}</strong>
-                      <small>{q.current}/{q.target}</small>
-                    </div>
-                    <div className="duo-quest-bar">
-                      <div className="duo-quest-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Widget de Nivel (Bajo/Medio/Alto), Ruta Pedagógica y Accesibilidad */}
-        <div className="duo-rail-card">
-          <div className="duo-rail-head">
-            <h3>
-              <IconAccessibility size={16} /> {t('diffLevelLabel', ui)}
-            </h3>
-            <button className="duo-link-btn" onClick={onSettings}>
-              {t('configureSupports', ui)}
-            </button>
-          </div>
-          <div className="duo-rail-route-pills" style={{ marginBottom: 8 }}>
-            {(['bajo', 'medio', 'alto'] as DifficultyLevel[]).map((dl) => (
-              <button
-                key={dl}
-                className={`duo-route-mini ${progress.difficultyLevel === dl ? 'active' : ''}`}
-                onClick={() => {
-                  setProgress({ difficultyLevel: dl });
-                  onToast(t('diffChanged', ui));
-                }}
-              >
-                <span>
-                  {dl === 'bajo' ? `🌱 ${t('diffLow', ui)}` : dl === 'medio' ? `⭐ ${t('diffMed', ui)}` : `🚀 ${t('diffHigh', ui)}`}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="duo-rail-route-pills">
-            {(['visual', 'auditivo', 'mixta'] as Route[]).map((r) => (
-              <button
-                key={r}
-                className={`duo-route-mini ${progress.route === r ? 'active' : ''}`}
-                onClick={() => {
-                  setProgress({ route: r });
-                  onToast(t('routeChanged', ui));
-                }}
-              >
-                <RouteIcon route={r} size={14} />
-                <span>
-                  {r === 'visual' ? t('routeVisual', ui) : r === 'auditivo' ? t('routeAuditivo', ui) : t('routeMixta', ui)}
-                </span>
-              </button>
-            ))}
-          </div>
-          {supportSummary(ad, ui).length > 0 && (
-            <div className="support-summary" style={{ marginTop: 10 }}>
-              {supportSummary(ad, ui).map((lbl) => (
-                <span key={lbl}>{lbl}</span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="duo-rail-card">
-          <div className="duo-rail-head">
-            <h3>🧰 {t('toolsTitle', ui)}</h3>
-          </div>
-          <div className="duo-rail-tools">
-            <button className="duo-rail-tool" onClick={() => setActiveTab('reading')}>
-              <span aria-hidden="true">🎤</span>
-              <strong>{t('navReading', ui)}</strong>
-              <small>{t('readingSub', ui)}</small>
-            </button>
-            <button className="duo-rail-tool" onClick={() => setActiveTab('dictionary')}>
-              <span aria-hidden="true">📖</span>
-              <strong>{t('navDictionary', ui)}</strong>
-              <small>{t('dictSub', ui)}</small>
-            </button>
-          </div>
-        </div>
-
-        <footer className="duo-rail-footer">
-          <span>{t('tagline', ui)}</span>
-          <strong>{t('credits', ui)}</strong>
-        </footer>
-      </aside>
 
       {/* Modales de Guía de Unidad y Lector de Cuentos */}
       {guidebookUnit !== null && (
@@ -651,12 +463,4 @@ export function Home({ progress, setProgress, onStart, onToast, onSettings }: Ho
       )}
     </div>
   );
-}
-
-function useMemoRank(myXp: number): number {
-  let rank = 1;
-  for (const r of LEAGUE_RIVALS) {
-    if (r.baseXp > myXp) rank += 1;
-  }
-  return rank;
 }

@@ -178,9 +178,65 @@ export const words: Word[] = [
   { id: 'julio', es: 'julio', eu: 'uztaila', en: 'july', emoji: '🏖️', sylEs: ['ju', 'lio'], sylEu: ['uz', 'tai', 'la'], sylEn: ['ju', 'ly'], cat: 'meses', stages: ['prim34', 'prim56'] },
   { id: 'septiembre', es: 'septiembre', eu: 'iraila', en: 'september', emoji: '🍂', sylEs: ['sep', 'tiem', 'bre'], sylEu: ['i', 'rai', 'la'], sylEn: ['sep', 'tem', 'ber'], cat: 'meses', stages: ['prim34', 'prim56'] },
   { id: 'diciembre', es: 'diciembre', eu: 'abendua', en: 'december', emoji: '🎄', sylEs: ['di', 'ciem', 'bre'], sylEu: ['a', 'ben', 'du', 'a'], sylEn: ['de', 'cem', 'ber'], cat: 'meses', stages: ['prim34', 'prim56'] },
+
+  /* Más vocabulario infantil en los tres idiomas (amplía el banco de lectura). */
+  { id: 'conejo', es: 'conejo', eu: 'untxi', en: 'rabbit', emoji: '🐰', sylEs: ['co', 'ne', 'jo'], sylEu: ['un', 'txi'], sylEn: ['rab', 'bit'], cat: 'animales' },
+  { id: 'tortuga', es: 'tortuga', eu: 'dordoka', en: 'turtle', emoji: '🐢', sylEs: ['tor', 'tu', 'ga'], sylEu: ['dor', 'do', 'ka'], sylEn: ['tur', 'tle'], cat: 'animales', stages: ['infantil', 'prim12', 'prim34'] },
+  { id: 'abeja', es: 'abeja', eu: 'erle', en: 'bee', emoji: '🐝', sylEs: ['a', 'be', 'ja'], sylEu: ['er', 'le'], sylEn: ['bee'], cat: 'animales' },
+  { id: 'rana', es: 'rana', eu: 'igel', en: 'frog', emoji: '🐸', sylEs: ['ra', 'na'], sylEu: ['i', 'gel'], sylEn: ['frog'], cat: 'animales' },
+  { id: 'oso', es: 'oso', eu: 'hartz', en: 'bear', emoji: '🐻', sylEs: ['o', 'so'], sylEu: ['hartz'], sylEn: ['bear'], cat: 'animales' },
+  { id: 'zorro', es: 'zorro', eu: 'azeri', en: 'fox', emoji: '🦊', sylEs: ['zo', 'rro'], sylEu: ['a', 'ze', 'ri'], sylEn: ['fox'], cat: 'animales' },
+  { id: 'pinguino', es: 'pingüino', eu: 'pinguino', en: 'penguin', emoji: '🐧', sylEs: ['pin', 'güi', 'no'], sylEu: ['pin', 'gui', 'no'], sylEn: ['pen', 'guin'], cat: 'animales', stages: ['prim12', 'prim34', 'prim56'] },
+  { id: 'buho', es: 'búho', eu: 'hontza', en: 'owl', emoji: '🦉', sylEs: ['bú', 'ho'], sylEu: ['hon', 'tza'], sylEn: ['owl'], cat: 'animales' },
+
+  { id: 'nube', es: 'nube', eu: 'hodei', en: 'cloud', emoji: '☁️', sylEs: ['nu', 'be'], sylEu: ['ho', 'dei'], sylEn: ['cloud'], cat: 'naturaleza' },
+  { id: 'nieve', es: 'nieve', eu: 'elurra', en: 'snow', emoji: '❄️', sylEs: ['nie', 've'], sylEu: ['e', 'lur', 'ra'], sylEn: ['snow'], cat: 'naturaleza' },
+  { id: 'girasol', es: 'girasol', eu: 'ekilore', en: 'sunflower', emoji: '🌻', sylEs: ['gi', 'ra', 'sol'], sylEu: ['e', 'ki', 'lo', 're'], sylEn: ['sun', 'flow', 'er'], cat: 'naturaleza', stages: ['prim12', 'prim34', 'prim56'] },
+  { id: 'trigo', es: 'trigo', eu: 'gari', en: 'wheat', emoji: '🌾', sylEs: ['tri', 'go'], sylEu: ['ga', 'ri'], sylEn: ['wheat'], cat: 'comida' },
+
+  { id: 'uvas', es: 'uvas', eu: 'mahats', en: 'grapes', emoji: '🍇', sylEs: ['u', 'vas'], sylEu: ['ma', 'hats'], sylEn: ['grapes'], cat: 'comida' },
+  { id: 'zanahoria', es: 'zanahoria', eu: 'azenario', en: 'carrot', emoji: '🥕', sylEs: ['za', 'na', 'ho', 'ria'], sylEu: ['a', 'ze', 'na', 'rio'], sylEn: ['car', 'rot'], cat: 'comida', stages: ['prim34', 'prim56'] },
+  { id: 'pizza', es: 'pizza', eu: 'pizza', en: 'pizza', emoji: '🍕', sylEs: ['piz', 'za'], sylEu: ['piz', 'za'], sylEn: ['piz', 'za'], cat: 'comida' },
+  { id: 'taco', es: 'taco', eu: 'tako', en: 'taco', emoji: '🌮', sylEs: ['ta', 'co'], sylEu: ['ta', 'ko'], sylEn: ['ta', 'co'], cat: 'comida' },
+  { id: 'huevo', es: 'huevo', eu: 'arrautza', en: 'egg', emoji: '🥚', sylEs: ['hue', 'vo'], sylEu: ['a', 'rrau', 'tza'], sylEn: ['egg'], cat: 'comida' },
+  { id: 'galleta', es: 'galleta', eu: 'gaileta', en: 'cookie', emoji: '🍪', sylEs: ['ga', 'lle', 'ta'], sylEu: ['gai', 'le', 'ta'], sylEn: ['coo', 'kie'], cat: 'comida', stages: ['prim12', 'prim34'] },
+
+  { id: 'sofa', es: 'sofá', eu: 'sofa', en: 'sofa', emoji: '🛋️', sylEs: ['so', 'fá'], sylEu: ['so', 'fa'], sylEn: ['so', 'fa'], cat: 'casa' },
+  { id: 'sarten', es: 'sartén', eu: 'zartagia', en: 'pan', emoji: '🍳', sylEs: ['sar', 'tén'], sylEu: ['zar', 'ta', 'gi', 'a'], sylEn: ['pan'], cat: 'casa' },
+  { id: 'nevera', es: 'nevera', eu: 'hozkailua', en: 'fridge', emoji: '🧊', sylEs: ['ne', 've', 'ra'], sylEu: ['hoz', 'kai', 'lu', 'a'], sylEn: ['fridge'], cat: 'casa' },
+  { id: 'escalera', es: 'escalera', eu: 'eskailera', en: 'stairs', emoji: '🪜', sylEs: ['es', 'ca', 'le', 'ra'], sylEu: ['es', 'kai', 'le', 'ra'], sylEn: ['stairs'], cat: 'casa', stages: ['prim12', 'prim34', 'prim56'] },
+
+  { id: 'oreja', es: 'oreja', eu: 'belarri', en: 'ear', emoji: '👂', sylEs: ['o', 're', 'ja'], sylEu: ['be', 'lar', 'ri'], sylEn: ['ear'], cat: 'cuerpo' },
+  { id: 'nariz', es: 'nariz', eu: 'sudurra', en: 'nose', emoji: '👃', sylEs: ['na', 'riz'], sylEu: ['su', 'dur', 'ra'], sylEn: ['nose'], cat: 'cuerpo' },
+  { id: 'diente', es: 'diente', eu: 'hortza', en: 'tooth', emoji: '🦷', sylEs: ['dien', 'te'], sylEu: ['hor', 'tza'], sylEn: ['tooth'], cat: 'cuerpo' },
+  { id: 'pierna', es: 'pierna', eu: 'hanka', en: 'leg', emoji: '🦵', sylEs: ['pier', 'na'], sylEu: ['han', 'ka'], sylEn: ['leg'], cat: 'cuerpo' },
+
+  { id: 'caminar', es: 'caminar', eu: 'ibili', en: 'walking', emoji: '🚶', sylEs: ['ca', 'mi', 'nar'], sylEu: ['i', 'bi', 'li'], sylEn: ['wal', 'king'], cat: 'acciones', stages: ['prim12', 'prim34'] },
+  { id: 'saltar', es: 'saltar', eu: 'saltatu', en: 'jumping', emoji: '🤸', sylEs: ['sal', 'tar'], sylEu: ['sal', 'ta', 'tu'], sylEn: ['jum', 'ping'], cat: 'acciones' },
+  { id: 'dormir', es: 'dormir', eu: 'lotan', en: 'sleeping', emoji: '😴', sylEs: ['dor', 'mir'], sylEu: ['lo', 'tan'], sylEn: ['sleep', 'ing'], cat: 'acciones' },
+  { id: 'comer', es: 'comer', eu: 'jan', en: 'eating', emoji: '🍴', sylEs: ['co', 'mer'], sylEu: ['jan'], sylEn: ['ea', 'ting'], cat: 'acciones' },
+
+  { id: 'amor', es: 'amor', eu: 'maitasuna', en: 'love', emoji: '🥰', sylEs: ['a', 'mor'], sylEu: ['mai', 'ta', 'su', 'na'], sylEn: ['love'], cat: 'emociones', stages: ['infantil', 'prim12'] },
+  { id: 'miedo', es: 'miedo', eu: 'beldurra', en: 'fear', emoji: '😱', sylEs: ['mie', 'do'], sylEu: ['bel', 'dur', 'ra'], sylEn: ['fear'], cat: 'emociones', stages: ['prim12', 'prim34', 'prim56'] },
+
+  { id: 'guantes', es: 'guantes', eu: 'eskularruak', en: 'gloves', emoji: '🧤', sylEs: ['guan', 'tes'], sylEu: ['es', 'ku', 'la', 'rru', 'ak'], sylEn: ['gloves'], cat: 'ropa', stages: ['prim12', 'prim34'] },
+  { id: 'traje', es: 'traje', eu: 'jantzia', en: 'suit', emoji: '🩱', sylEs: ['tra', 'je'], sylEu: ['jan', 'tzi', 'a'], sylEn: ['suit'], cat: 'ropa', stages: ['prim12', 'prim34'] },
+
+  { id: 'boligrafo', es: 'bolígrafo', eu: 'boligrafoa', en: 'pen', emoji: '🖊️', sylEs: ['bo', 'lí', 'gra', 'fo'], sylEu: ['bo', 'li', 'gra', 'fo', 'a'], sylEn: ['pen'], cat: 'cole', stages: ['prim34', 'prim56'] },
+  { id: 'compas', es: 'compás', eu: 'konpasa', en: 'compass', emoji: '📐', sylEs: ['com', 'pás'], sylEu: ['kon', 'pa', 'sa'], sylEn: ['com', 'pass'], cat: 'cole', stages: ['prim34', 'prim56'] },
+
+  { id: 'brillante', es: 'brillante', eu: 'distiratsua', en: 'bright', emoji: '🌟', sylEs: ['bril', 'lan', 'te'], sylEu: ['dis', 'ti', 'rat', 'su', 'a'], sylEn: ['bright'], cat: 'adj', stages: ['prim34', 'prim56'] },
+  { id: 'valiente', es: 'valiente', eu: 'ausarta', en: 'brave', emoji: '🦸', sylEs: ['va', 'lien', 'te'], sylEu: ['au', 'sar', 'ta'], sylEn: ['brave'], cat: 'adj', stages: ['prim12', 'prim34', 'prim56'] },
 ];
 
 export const wordById: Record<string, Word> = Object.fromEntries(words.map((w) => [w.id, w]));
+
+/**
+ * Mapa emoji → palabra. Como los emojis del banco son únicos (lo verifica
+ * `scripts/check-exercises.mjs`), permite resolver qué palabra representa un
+ * emoji cualquiera y así mostrar su foto real en cualquier parte de la app.
+ */
+export const emojiToWord: Map<string, Word> = new Map(words.map((w) => [w.emoji, w]));
 
 export function wordText(w: Word, lang: Lang): string {
   if (lang === 'en') return w.en;
