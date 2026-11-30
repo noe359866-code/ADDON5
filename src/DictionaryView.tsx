@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Mascot } from './components';
+import { EmojiOrPhoto, Mascot, RealDefinition } from './components';
 import { wordSyllables, wordText } from './data';
 import type { Word } from './data';
 import {
@@ -201,8 +201,8 @@ export function DictionaryView({
         {hits.map((hit) => (
           <li key={hit.word.id} className="duo-dict-card">
             <div className="duo-dict-card-head">
-              <span className="duo-dict-emoji" aria-hidden="true">
-                {hit.word.emoji}
+              <span className="duo-dict-emoji">
+                <EmojiOrPhoto emoji={hit.word.emoji} lang={speakLang} alt={wordText(hit.word, speakLang)} />
               </span>
               <div className="duo-dict-card-title">
                 <strong>{wordText(hit.word, speakLang)}</strong>
@@ -210,6 +210,8 @@ export function DictionaryView({
               </div>
               {hit.exact && <span className="duo-dict-found">✓ {t('dictFound', ui)}</span>}
             </div>
+
+            <RealDefinition word={hit.word} lang={speakLang} />
 
             <ul className="duo-dict-translations">
               {LANGS.map((lang) => (

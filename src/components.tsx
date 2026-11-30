@@ -1,10 +1,244 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { IconBolt, IconCheck, IconClose, IconEye, IconFlame, IconHeadphones, IconLayers, IconSparkles, IconStar } from './icons';
+import { emojiToWord, wordText } from './data';
+import type { Word } from './data';
+import { getRealMedia, shouldFetchReal } from './realMedia';
+import { patoSay } from './patoTalk';
 import { sfx } from './sound';
-import type { Lang, OutfitId, Route } from './types';
+import type { Lang, OutfitId, Route, UiLang } from './types';
 
 export type Mood = 'happy' | 'cheer' | 'think' | 'wave' | 'sad' | 'excited';
+
+/**
+ * Muestra una FOTO REAL (Wikimedia Commons, licencia libre) cuando hay
+ * conexión y la palabra es concreta; si no, vuelve al emoji. Resuelve la
+ * palabra a partir del emoji (que es único en el banco), así se puede usar
+ * en cualquier sitio que ya muestre un emoji sin tocar los generadores.
+ */
+export function EmojiOrPhoto({
+  emoji,
+  lang,
+  className,
+  alt,
+}: {
+  emoji: string;
+  lang: Lang;
+  className?: string;
+  alt?: string;
+}) {
+  const word = emojiToWord.get(emoji);
+  const [photo, setPhoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    // En pruebas/SSR (sin window) no se hace ninguna petición de red.
+    if (typeof window === 'undefined') return;
+    if (!word || !shouldFetchReal(word.cat)) {
+      setPhoto(null);
+      return;
+    }
+    let active = true;
+    getRealMedia(wordText(word, lang), lang, word.cat).then((media) => {
+      if (active) setPhoto(media?.image || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [word?.id, lang]);
+
+  if (photo) {
+    return (
+      <img
+        src={photo}
+        alt={alt ?? (word ? wordText(word, lang) : emoji)}
+        className={className}
+        loading="lazy"
+      />
+    );
+  }
+  return (
+    <span className={className} aria-hidden={alt ? undefined : 'true'}>
+      {emoji}
+    </span>
+  );
+}
+
+/**
+ * Definición real del término, traída de Wikipedia, que enriquece el
+ * diccionario cuando hay conexión. Sin red no renderiza nada.
+ */
+export function RealDefinition({ word, lang }: { word: Word; lang: Lang }) {
+  const [def, setDef] = useState<string | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!shouldFetchReal(word.cat)) return;
+    let active = true;
+    getRealMedia(wordText(word, lang), lang, word.cat).then((media) => {
+      if (!active) return;
+      setDef(media?.definition || null);
+      setSrc(media?.source || null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [word.id, lang]);
+
+  if (!def) return null;
+  return (
+    <div className="duo-dict-realdef">
+      <span className="duo-dict-realdef-label" aria-hidden="true">
+        📖 Wikipedia
+      </span>
+      <p className="duo-dict-realdef-text">{def}</p>
+      {src && (
+        <a
+          className="duo-dict-realdef-link"
+          href={src}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Wikipedia"
+        >
+          ↗
+        </a>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Pato Ventura arrastrable: los niños pueden moverlo de un lado a otro por la
+ * pantalla. Al soltarlo dice un comentario en voz alta (con su burbuja). Se
+ * queda donde lo suelten y se puede volver a arrastrar; un doble toque lo
+ * devuelve a su sitio. Respeta calm y reduced-motion (sin rebotes extra).
+ *
+ * Usa pointer events para funcionar igual con ratón, táctil y lápiz, y captura
+ * el puntero para no perder el arrastre aunque el dedo salga de la mascota.
+ */
+export function DraggableMascot({
+  mood = 'wave',
+  size = 110,
+  outfit = 'classic',
+  ui,
+  sound,
+  calm,
+  lang,
+}: {
+  mood?: Mood;
+  size?: number;
+  outfit?: OutfitId;
+  ui: UiLang;
+  sound: boolean;
+  calm?: boolean;
+  lang?: Lang;
+}) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [bubble, setBubble] = useState<string | null>(null);
+  const [wiggle, setWiggle] = useState(0);
+  const dragState = useRef<{ dx: number; dy: number; moved: boolean }>({ dx: 0, dy: 0, moved: false });
+  const bubbleTimer = useRef<number | null>(null);
+  const elRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(
+    () => () => {
+      if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+    },
+    [],
+  );
+
+  function showBubble(context: Parameters<typeof patoSay>[0]) {
+    const text = patoSay(context, { ui, sound, calm, lang, rate: 0.98 });
+    setBubble(text);
+    if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+    bubbleTimer.current = window.setTimeout(() => setBubble(null), 4200);
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (typeof window === 'undefined') return;
+    const el = elRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    // Punto fijo de agarre dentro de la mascota, para que no salte.
+    dragState.current = {
+      dx: e.clientX - rect.left,
+      dy: e.clientY - rect.top,
+      moved: false,
+    };
+    setDragging(true);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!dragging) return;
+    const { dx, dy } = dragState.current;
+    const next = { x: e.clientX - dx, y: e.clientY - dy };
+    // Mantén a Pato dentro de la ventana con un margen.
+    const w = elRef.current?.offsetWidth ?? size;
+    const h = elRef.current?.offsetHeight ?? size;
+    next.x = Math.max(6, Math.min(window.innerWidth - w - 6, next.x));
+    next.y = Math.max(6, Math.min(window.innerHeight - h - 6, next.y));
+    dragState.current.moved = true;
+    setPos(next);
+  }
+
+  function onPointerUp() {
+    if (!dragging) return;
+    setDragging(false);
+    const moved = dragState.current.moved;
+    dragState.current.moved = false;
+    if (moved) {
+      // Al soltar tras arrastrar, Pato comenta el paseo.
+      showBubble('drag');
+      setWiggle((w) => w + 1);
+    } else {
+      // Si fue un toque simple (sin mover), saluda.
+      showBubble('hello');
+    }
+  }
+
+  function onDoubleClick() {
+    // Doble toque/toque rápido: vuelve al centro y saluda.
+    setPos(null);
+    showBubble('hello');
+  }
+
+  const style: CSSProperties | undefined = pos
+    ? { left: `${pos.x}px`, top: `${pos.y}px`, position: 'fixed' }
+    : undefined;
+
+  return (
+    <div
+      ref={elRef}
+      className={`duo-drag-pato ${dragging ? 'is-dragging' : ''} ${pos ? 'is-placed' : ''}`}
+      style={style}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={onDoubleClick}
+      role="button"
+      tabIndex={0}
+      aria-label={ui === 'eu' ? 'Pato Ventura: arrastratu nahi baduzu, hartu eta mugitu' : 'Pato Ventura: arrástrame de un lado a otro'}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          showBubble('hello');
+        }
+      }}
+    >
+      {bubble && (
+        <div className="duo-drag-pato-bubble" role="status" aria-live="polite">
+          {bubble}
+        </div>
+      )}
+      <span key={wiggle} className={`duo-drag-pato-figure ${wiggle ? 'pato-wiggle' : ''}`} aria-hidden="true">
+        <Mascot mood={mood} size={size} outfit={outfit} />
+      </span>
+    </div>
+  );
+}
 
 /** Variable CSS reutilizable para entradas escalonadas (evita casts repetidos). */
 export function staggerStyle(index: number): CSSProperties {
@@ -492,6 +726,30 @@ export function Mascot({
     >
       {svg}
     </button>
+  );
+}
+
+/** Capa decorativa de cielo vivo: nubes que viajan, sol que gira, estrellas que
+ *  titilan, globos que flotan y una mariposa. Solo se monta si no estamos en
+ *  modo calm y el sistema no pide reducir movimiento. Es puramente decorativa
+ *  (pointer-events: none, aria-hidden). */
+export function SkyDecor({ calm }: { calm: boolean }) {
+  if (calm || prefersReducedMotion()) return null;
+  return (
+    <div className="duo-sky-layer" aria-hidden="true">
+      <span className="duo-sky-item sun">☀️</span>
+      <span className="duo-sky-item cloud-1">☁️</span>
+      <span className="duo-sky-item cloud-2">☁️</span>
+      <span className="duo-sky-item cloud-3">☁️</span>
+      <span className="duo-sky-item cloud-4">☁️</span>
+      <span className="duo-sky-item star-1">⭐</span>
+      <span className="duo-sky-item star-2">✨</span>
+      <span className="duo-sky-item star-3">⭐</span>
+      <span className="duo-sky-item star-4">✨</span>
+      <span className="duo-sky-item balloon-1">🎈</span>
+      <span className="duo-sky-item balloon-2">🎈</span>
+      <span className="duo-sky-item butterfly">🦋</span>
+    </div>
   );
 }
 

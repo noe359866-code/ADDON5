@@ -3775,3 +3775,804 @@ body.dark .pato-play { background: linear-gradient(160deg, #2a2618 0%, var(--sur
   text-transform: none;
   letter-spacing: 0.02em;
 }
+
+/* ==================================================================
+   🎨 MÁS INFANTIL, ANIMADO Y DIVERTIDO
+   Capa decorativa de cielo vivo, animaciones juguetonas (rebote,
+   tambaleo, brillo), colores más alegres y formas más blanditas.
+   Todo se apaga solo en modo calm y prefers-reduced-motion.
+   ================================================================== */
+
+/* --- Capa decorativa flotante de cielo (nubes, sol, estrellas, globos) --- */
+.duo-sky-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.duo-app-shell { position: relative; z-index: 1; }
+
+.duo-sky-item {
+  position: absolute;
+  line-height: 1;
+  user-select: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.05));
+}
+.duo-sky-item.sun {
+  top: 3%;
+  right: 5%;
+  font-size: 3.6rem;
+  animation: sky-spin 46s linear infinite;
+}
+.duo-sky-item.cloud-1 { top: 7%;  left: -130px; font-size: 3rem;   animation: sky-drift 44s linear infinite; }
+.duo-sky-item.cloud-2 { top: 24%; left: -170px; font-size: 2.2rem; animation: sky-drift 58s linear infinite; animation-delay: -14s; }
+.duo-sky-item.cloud-3 { top: 58%; left: -210px; font-size: 2.6rem; animation: sky-drift 66s linear infinite; animation-delay: -34s; }
+.duo-sky-item.cloud-4 { top: 78%; left: -150px; font-size: 2rem;   animation: sky-drift 50s linear infinite; animation-delay: -8s; }
+.duo-sky-item.star-1 { top: 13%; right: 24%; font-size: 1.3rem; animation: twinkle 2.4s ease-in-out infinite; }
+.duo-sky-item.star-2 { top: 36%; right: 11%; font-size: 1.1rem; animation: twinkle 3.1s ease-in-out infinite; animation-delay: -1s; }
+.duo-sky-item.star-3 { top: 50%; left: 7%;  font-size: 1rem;   animation: twinkle 2.7s ease-in-out infinite; animation-delay: -0.6s; }
+.duo-sky-item.star-4 { top: 70%; right: 30%; font-size: 1.2rem; animation: twinkle 3.4s ease-in-out infinite; animation-delay: -1.8s; }
+.duo-sky-item.balloon-1 { bottom: 13%; right: 9%;  font-size: 2.2rem; animation: balloon-bob 6s ease-in-out infinite; }
+.duo-sky-item.balloon-2 { bottom: 28%; left: 13%;  font-size: 1.8rem; animation: balloon-bob 7.6s ease-in-out infinite; animation-delay: -2.2s; }
+.duo-sky-item.butterfly { top: 44%; left: 30%; font-size: 1.6rem; animation: butterfly-flutter 9s ease-in-out infinite; }
+
+@keyframes sky-drift { from { transform: translateX(0); } to { transform: translateX(calc(100vw + 240px)); } }
+@keyframes sky-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes twinkle { 0%, 100% { opacity: 0.22; transform: scale(0.82); } 50% { opacity: 1; transform: scale(1.18); } }
+@keyframes balloon-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-18px) rotate(3deg); } }
+@keyframes butterfly-flutter {
+  0%   { transform: translate(0, 0) rotate(0deg); }
+  25%  { transform: translate(40px, -22px) rotate(8deg); }
+  50%  { transform: translate(80px, 6px) rotate(-6deg); }
+  75%  { transform: translate(36px, 26px) rotate(10deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+body.dark .duo-sky-item { opacity: 0.5; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.3)); }
+body.calm .duo-sky-layer { display: none !important; }
+
+/* --- Entradas con rebote juguetón (escalonadas) --- */
+@keyframes kid-bounce-in {
+  0%   { opacity: 0; transform: translateY(14px) scale(0.94); }
+  60%  { opacity: 1; transform: translateY(-4px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.duo-kid-hello,
+.duo-unit-banner,
+.duo-rail-card,
+.duo-playground-card,
+.duo-practice-row,
+.duo-dict-card,
+.duo-read-card,
+.duo-home-search,
+.pato-play {
+  animation: kid-bounce-in 0.5s ease both;
+}
+.duo-unit-section:nth-child(2) .duo-unit-banner { animation-delay: 0.04s; }
+.duo-unit-section:nth-child(3) .duo-unit-banner { animation-delay: 0.08s; }
+.duo-unit-section:nth-child(4) .duo-unit-banner { animation-delay: 0.12s; }
+
+/* --- Botones primarios: tambaleo alegre al pasar el ratón --- */
+@keyframes btn-wobble {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.4deg); }
+  80% { transform: rotate(-0.8deg); }
+}
+.duo-btn-green:hover:not(:disabled),
+.duo-btn-blue:hover:not(:disabled),
+.duo-btn-purple:hover:not(:disabled),
+.duo-btn-orange:hover:not(:disabled),
+.duo-btn-red:hover:not(:disabled) {
+  animation: btn-wobble 0.5s ease;
+}
+
+/* --- Píldora de saludo: degradado caramelo animado --- */
+.duo-kid-hello-hi {
+  background: linear-gradient(90deg, #ff8fab 0%, #ffb86b 35%, #ffe066 70%, #8be9fd 100%);
+  background-size: 220% auto;
+  border-color: #ffd9a0;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  animation: candy-flow 5s linear infinite;
+}
+@keyframes candy-flow { to { background-position: 220% center; } }
+
+/* --- Subrayado arcoíris bajo el título del saludo (legible, no toca el texto) --- */
+.duo-kid-hello-copy h1 { position: relative; }
+.duo-kid-hello-copy h1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 6px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff4b6e, #ff9600, #ffc800, #58cc02, #1cb0f6, #ce82ff);
+  background-size: 220% auto;
+  animation: candy-flow 5s linear infinite;
+}
+
+/* --- Mascota del saludo más saltarina --- */
+.duo-kid-hello-mascot .mascot { animation: hop-soft 2.8s ease-in-out infinite; }
+@keyframes hop-soft {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-10px) rotate(2deg); }
+}
+
+/* --- Nodo actual del camino: latido suave que invita a jugar --- */
+@keyframes pebble-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+.duo-pebble-btn.is-current { animation: pebble-pulse 1.8s ease-in-out infinite; }
+
+/* --- Tarjetas juguetonas: leve inclinación al pasar (efecto cromiño) --- */
+.duo-playground-card { transition: transform 0.16s ease, border-color 0.12s ease; }
+.duo-playground-card:hover { transform: translateY(-3px) rotate(-0.8deg); border-color: var(--duo-green); }
+.duo-playground-card:nth-child(even):hover { transform: translateY(-3px) rotate(0.8deg); }
+
+.duo-dict-card { transition: transform 0.14s ease, border-color 0.12s ease; }
+.duo-dict-card:hover { transform: translateY(-2px) rotate(-0.4deg); border-color: var(--duo-blue-border); }
+.duo-dict-card:nth-child(even):hover { transform: translateY(-2px) rotate(0.4deg); }
+
+/* --- Brillo extra en los nodos completados (estrellitas) --- */
+.duo-pebble-btn.is-done { animation: done-shimmer 3.2s ease-in-out infinite; }
+@keyframes done-shimmer {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.1) drop-shadow(0 0 6px rgba(255, 200, 0, 0.5)); }
+}
+
+/* --- Insignias y recompensas: destello --- */
+.duo-rbox { animation: kid-bounce-in 0.5s ease both; }
+
+/* --- Banderines festivos en la cabecera del patio de juegos --- */
+.duo-unit-banner { position: relative; }
+.duo-unit-banner-text { position: relative; }
+
+/* --- Botones de opciones de ejercicio: pequeño «boing» al seleccionar --- */
+@keyframes option-boing {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.96); }
+  70% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+.option.is-selected { animation: option-boing 0.32s ease; }
+
+/* --- Modo calm: sin añadidos animados --- */
+body.calm .duo-kid-hello-hi,
+body.calm .duo-kid-hello-copy h1::after,
+body.calm .duo-kid-hello-mascot .mascot,
+body.calm .duo-pebble-btn.is-current,
+body.calm .duo-pebble-btn.is-done,
+body.calm .duo-playground-card,
+body.calm .duo-dict-card {
+  animation: none !important;
+}
+
+/* --- En pantallas pequeñas, la capa de cielo es más sutil --- */
+@media (max-width: 720px) {
+  .duo-sky-item.sun { font-size: 2.4rem; top: 1%; }
+  .duo-sky-item.cloud-1 { font-size: 2rem; }
+  .duo-sky-item.cloud-2,
+  .duo-sky-item.cloud-3,
+  .duo-sky-item.cloud-4 { font-size: 1.6rem; }
+  .duo-sky-item.balloon-1,
+  .duo-sky-item.balloon-2 { font-size: 1.5rem; }
+  .duo-sky-item.butterfly { display: none; }
+}
+
+/* ==================================================================
+   📷 FOTOS REALES (Wikimedia Commons) + DICCIONARIO REAL (Wikipedia)
+   Las fotos se cargan por URL con licencia libre; el emoji queda como
+   respaldo si no hay conexión. El tamaño se ajusta al emoji que sustituyen.
+   ================================================================== */
+
+.display-emoji img,
+.option-emoji img,
+.pair-emoji img,
+.duo-story-book-emoji img,
+.duo-node-emoji img,
+.duo-pg-emoji img,
+.action-emoji img {
+  width: 1em;
+  height: 1em;
+  object-fit: cover;
+  border-radius: 0.18em;
+  vertical-align: middle;
+  background: var(--duo-polar);
+}
+.option-emoji img { border-radius: 10px; }
+.pair-emoji img { border-radius: 6px; }
+
+/* Foto real en la ficha del diccionario: llena el recuadro cuadrado */
+.duo-dict-emoji img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 16px;
+  display: block;
+  background: var(--duo-polar);
+}
+
+/* Definición real traída de Wikipedia */
+.duo-dict-realdef {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--duo-blue-soft);
+  border: 2px solid var(--duo-blue-border);
+}
+.duo-dict-realdef-label {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: var(--duo-blue-lip);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.duo-dict-realdef-text {
+  flex: 1;
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  font-weight: 700;
+  color: var(--duo-eel);
+}
+.duo-dict-realdef-link {
+  flex: 0 0 auto;
+  color: var(--duo-blue);
+  font-weight: 900;
+  text-decoration: none;
+  font-size: 0.9rem;
+  padding-top: 2px;
+}
+.duo-dict-realdef-link:hover { text-decoration: underline; }
+
+body.dark .display-emoji img,
+body.dark .option-emoji img,
+body.dark .pair-emoji img,
+body.dark .duo-dict-emoji img {
+  border: 1px solid var(--duo-swan);
+}
+
+/* ==================================================================
+   ✨ MÁS ANIMACIONES (revisión profunda del diseño)
+   Destellos, rebotes, pop de acierto, brillo de cofre, cuentos
+   escalonados, toasts animados, estrellas con halo y más vida en los
+   nodos del camino. Todo se apaga solo en modo calm y reduced-motion.
+   ================================================================== */
+
+/* --- Barra de progreso de lección: destello que la recorre al avanzar --- */
+@keyframes bar-sheen {
+  0%   { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+.duo-lesson-bar-fill::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  left: 0;
+  width: 28%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: bar-sheen 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.duo-lesson-bar.is-hot .duo-lesson-bar-fill::after { animation-duration: 1.6s; }
+
+/* --- Círculo de feedback: rebote alegre al aparecer (correcto) --- */
+@keyframes fb-pop {
+  0%   { transform: scale(0.2); opacity: 0; }
+  55%  { transform: scale(1.18); opacity: 1; }
+  75%  { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+.duo-fb-circle.correct { animation: fb-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+/* --- Opción correcta: pequeño salto celebratorio --- */
+@keyframes option-celebrate {
+  0%, 100% { transform: translateY(0); }
+  35%      { transform: translateY(-7px); }
+  65%      { transform: translateY(-2px); }
+}
+.option.is-correct { animation: option-celebrate 0.5s ease 0.05s; }
+
+/* --- Insignia de check de opción: gira al aparecer --- */
+@keyframes check-spin {
+  from { transform: scale(0) rotate(-120deg); }
+  to   { transform: scale(1) rotate(0deg); }
+}
+.option-check, .choice-check, .chip-badge.chip-ok {
+  animation: check-spin 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* --- Ficha de emparejar: pop al coincidir ydesvanecer suave --- */
+@keyframes pair-match {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.12); filter: brightness(1.15); }
+  100% { transform: scale(0.96); opacity: 0.45; }
+}
+.duo-pair-btn.is-matched { animation: pair-match 0.55s ease both; }
+
+/* --- Cofre del camino: brillo pulsante cuando está listo para abrir --- */
+@keyframes chest-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(255, 200, 0, 0)); transform: translateY(0); }
+  50%      { filter: drop-shadow(0 0 12px rgba(255, 200, 0, 0.7)); transform: translateY(-4px); }
+}
+.duo-chest-node.ready { animation: chest-glow 1.6s ease-in-out infinite; }
+
+/* --- Cuentos: líneas de diálogo entran escalonadas --- */
+@keyframes story-line-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: none; }
+}
+.duo-story-line { animation: story-line-in 0.4s ease both; }
+.duo-story-line:nth-child(1) { animation-delay: 0.04s; }
+.duo-story-line:nth-child(2) { animation-delay: 0.12s; }
+.duo-story-line:nth-child(3) { animation-delay: 0.20s; }
+.duo-story-line:nth-child(4) { animation-delay: 0.28s; }
+.duo-story-line:nth-child(5) { animation-delay: 0.36s; }
+
+/* --- Avatar de cuento: leve flotación --- */
+.duo-story-avatar { animation: float 4.5s ease-in-out infinite; }
+.duo-story-line:nth-child(even) .duo-story-avatar { animation-delay: -2s; }
+
+/* --- Toast: rebote al entrar --- */
+@keyframes toast-in {
+  0%   { opacity: 0; transform: translate(-50%, 22px) scale(0.9); }
+  60%  { opacity: 1; transform: translate(-50%, -4px) scale(1.03); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.toast { animation: toast-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+/* --- Estrellas de resultado: halo dorado pulsante --- */
+@keyframes star-halo {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(255, 200, 0, 0)); }
+  50%      { filter: drop-shadow(0 0 8px rgba(255, 200, 0, 0.8)); }
+}
+.star-row-animated .star.on { animation: star-pop 0.5s ease backwards, star-halo 2.2s ease-in-out 0.5s infinite; }
+
+/* --- Píldora de racha en vivo: latido de llama --- */
+@keyframes flame-flicker {
+  0%, 100% { transform: scale(1) rotate(-1deg); }
+  25%      { transform: scale(1.06) rotate(1deg); }
+  50%      { transform: scale(0.97) rotate(-2deg); }
+  75%      { transform: scale(1.04) rotate(1deg); }
+}
+.streak-pill-live { animation: flame-flicker 1.3s ease-in-out infinite; }
+
+/* --- Botones de navegación: deslizamiento al pasar --- */
+.duo-nav-item { transition: transform 0.16s ease, background 0.12s ease, border-color 0.12s ease, color 0.12s ease; }
+.duo-nav-item:hover:not(.active):not(.duo-mode-toggle) { transform: translateX(3px); }
+
+/* --- Vidas bajas: latido de corazón más marcado --- */
+.duo-hearts-live.low { animation: pulseHeart 0.9s ease-in-out infinite; }
+
+/* --- Mascota en lección: reacciona al estado de feedback --- */
+.duo-character-prompt-row .mascot { transition: transform 0.25s ease; }
+.duo-character-prompt-row .mascot-cheer,
+.duo-character-prompt-row .mascot-excited { animation: hop 0.6s ease-in-out infinite alternate; }
+
+/* --- Relleno de misiones: pulso al completar --- */
+@keyframes quest-complete-flash {
+  0%   { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0); }
+  50%  { box-shadow: 0 0 0 8px rgba(88, 204, 2, 0.25); }
+  100% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0); }
+}
+.duo-quest-item.is-done { animation: quest-complete-flash 1.2s ease; }
+
+/* --- Globos de burbujas del minijuego: flotación individual --- */
+@keyframes bubble-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+.bubble:not(.popped) { animation: bubble-float 2.2s ease-in-out infinite; }
+.bubble:nth-child(2n) { animation-delay: -0.7s; }
+.bubble:nth-child(3n) { animation-delay: -1.4s; }
+
+/* --- Orbe de respiración: escalado más suave y prolongado --- */
+.breath-orb { animation: breathe 4.2s ease-in-out infinite; }
+
+/* --- Tarjetas de opción en hover: leve elevación --- */
+.option { transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease; }
+.option:hover:not(:disabled):not(.is-correct):not(.is-wrong) {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px -10px rgba(0, 0, 0, 0.3);
+}
+
+/* --- Botón «Empezar» flotante del camino: brillo más vivo --- */
+@keyframes start-pill-glow {
+  0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,0.08), 0 0 0 0 rgba(255, 200, 0, 0); }
+  50%      { box-shadow: 0 8px 18px rgba(0,0,0,0.12), 0 0 0 6px rgba(255, 200, 0, 0.18); }
+}
+.duo-floating-start:not(.legendary):not(.jump) { animation: startBounce 1.5s ease-in-out infinite, start-pill-glow 1.5s ease-in-out infinite; }
+
+/* --- Modo calm / reduced-motion: desactivar los nuevos añadidos --- */
+body.calm .duo-lesson-bar-fill::after,
+body.calm .duo-fb-circle.correct,
+body.calm .option.is-correct,
+body.calm .option-check,
+body.calm .choice-check,
+body.calm .chip-badge.chip-ok,
+body.calm .duo-pair-btn.is-matched,
+body.calm .duo-chest-node.ready,
+body.calm .duo-story-line,
+body.calm .duo-story-avatar,
+body.calm .toast,
+body.calm .star-row-animated .star.on,
+body.calm .streak-pill-live,
+body.calm .bubble:not(.popped),
+body.calm .duo-quest-item.is-done,
+body.calm .option:hover:not(:disabled):not(.is-correct):not(.is-wrong),
+body.calm .duo-floating-start:not(.legendary):not(.jump) {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .duo-lesson-bar-fill::after,
+  .duo-fb-circle.correct,
+  .option.is-correct,
+  .duo-pair-btn.is-matched,
+  .duo-chest-node.ready,
+  .duo-story-line,
+  .duo-story-avatar,
+  .toast,
+  .star-row-animated .star.on,
+  .streak-pill-live,
+  .bubble:not(.popped),
+  .duo-quest-item.is-done,
+  .duo-floating-start:not(.legendary):not(.jump) {
+    animation: none !important;
+  }
+  .option:hover:not(:disabled):not(.is-correct):not(.is-wrong) { transform: none !important; }
+}
+
+/* ==================================================================
+   🦆 PATO VENTURA ARRASTRABLE + BURBUJA DE COMENTARIOS
+   Los niños lo mueven por la pantalla; al soltarlo o tocarlo dice un
+   comentario en voz alta con su burbuja. Doble toque lo devuelve al centro.
+   ================================================================== */
+
+.duo-drag-pato {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none; /* evita el scroll mientras se arrastra */
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 30;
+  transition: transform 0.18s ease;
+}
+.duo-drag-pato.is-placed {
+  /* Cuando está colocado por el niño, flota por encima de todo */
+  z-index: 60;
+}
+.duo-drag-pato.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.08) rotate(-2deg);
+  transition: none;
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.22));
+}
+.duo-drag-pato:hover:not(.is-dragging) { transform: translateY(-2px); }
+.duo-drag-pato:focus-visible {
+  outline: 3px solid var(--duo-blue);
+  outline-offset: 6px;
+  border-radius: 16px;
+}
+
+/* Burbuja de comentario: aparece sobre la cabeza de Pato */
+.duo-drag-pato-bubble {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 220px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 2px solid var(--duo-swan);
+  border-bottom-width: 4px;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.3);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--duo-eel);
+  text-align: center;
+  line-height: 1.35;
+  animation: pato-bubble-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  pointer-events: none;
+}
+.duo-drag-pato-bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-right: 2px solid var(--duo-swan);
+  border-bottom: 2px solid var(--duo-swan);
+  transform: rotate(45deg);
+}
+@keyframes pato-bubble-in {
+  0%   { opacity: 0; transform: translate(-50%, 8px) scale(0.7); }
+  60%  { opacity: 1; transform: translate(-50%, -2px) scale(1.05); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* Meneo alegre al soltar tras arrastrar */
+@keyframes pato-wiggle {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-8deg); }
+  40% { transform: rotate(7deg); }
+  60% { transform: rotate(-5deg); }
+  80% { transform: rotate(3deg); }
+}
+.pato-wiggle { animation: pato-wiggle 0.6s ease; }
+
+body.calm .duo-drag-pato.is-dragging { transform: none; filter: none; }
+body.calm .duo-drag-pato-bubble { animation: none; }
+body.calm .pato-wiggle { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .duo-drag-pato.is-dragging { transform: none; filter: none; }
+  .duo-drag-pato-bubble { animation: none; }
+  .pato-wiggle { animation: none; }
+}
+
+/* En móvil, la mascota arrastrable parte un poco más pequeña para no tapar */
+@media (max-width: 720px) {
+  .duo-drag-pato-bubble { max-width: 170px; font-size: 0.8rem; }
+}
+
+/* ==================================================================
+   🧒 DISEÑO SIMPLE Y FÁCIL PARA NIÑOS
+   Una sola columna centrada, navegación con iconos grandes, menos
+   distracción visual y textos más claros. Respeta los modos calm y
+   accesibilidad existentes. Se aplica sobre la estructura .duo-app-shell
+   sin reescribir todos los componentes, solo reorganizando el layout.
+   ================================================================== */
+
+/* Layout de una sola columna: el centro manda, el rail y el sidebar
+   largos se ocultan en escritorio para reducir la carga cognitiva. */
+.duo-app-shell {
+  grid-template-columns: minmax(0, 1fr) !important;
+  max-width: 720px !important;
+}
+.duo-left-sidebar,
+.duo-right-rail,
+.duo-mobile-topbar { display: none !important; }
+
+/* Cabecera simple y compacta: saludo + stats en una fila */
+.duo-kid-simplebar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--duo-snow);
+  border-bottom: 2px solid var(--duo-swan);
+  flex-wrap: wrap;
+}
+body.dark .duo-kid-simplebar { background: var(--duo-snow); }
+.duo-kid-simplebar-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.duo-kid-simplebar .duo-stat-pill {
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 0.95rem;
+}
+.duo-kid-simplebar .duo-stat-pill.flag { padding: 4px 8px; }
+.duo-kid-simplebar .duo-icon-round { width: 40px; height: 40px; }
+.duo-kid-simplebar .duo-top-stats {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  padding: 0;
+  gap: 6px;
+}
+.duo-kid-simplebar .duo-stat-trigger-wrap { position: static; }
+
+/* La columna central ocupa todo el ancho disponible */
+.duo-center-main {
+  max-width: 720px !important;
+  margin: 0 auto;
+  padding: 18px 16px 120px !important;
+  grid-column: 1 !important;
+}
+
+/* Saludo más limpio: una sola fila, sin overflow de elementos */
+.duo-kid-hello {
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 18px;
+}
+.duo-kid-hello-level {
+  margin-left: 0;
+  flex: 0 0 auto;
+}
+.duo-kid-hello-copy h1 { font-size: clamp(1.3rem, 3vw, 1.6rem); }
+.duo-kid-hello-copy p { font-size: 0.9rem; }
+
+/* Navegación inferior grande y clara: icono arriba, etiqueta abajo */
+.duo-kid-tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  gap: 2px;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: var(--duo-snow);
+  border-top: 2px solid var(--duo-swan);
+  box-shadow: 0 -8px 24px -18px rgba(0, 0, 0, 0.4);
+}
+body.dark .duo-kid-tabbar { background: var(--duo-snow); }
+.duo-kid-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  color: var(--duo-hare);
+  font-size: 0.64rem;
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0;
+  border-radius: 12px;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+  position: relative;
+}
+.duo-kid-tab svg { width: 26px; height: 26px; }
+.duo-kid-tab-icon { position: relative; display: flex; align-items: center; justify-content: center; }
+.duo-kid-tab-icon .duo-nav-badge {
+  position: absolute;
+  top: -4px;
+  right: -10px;
+  min-width: 16px;
+  height: 16px;
+  font-size: 0.6rem;
+}
+.duo-kid-tab-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1.1;
+  max-width: 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.duo-kid-tab:hover:not(.active) { background: var(--duo-polar); transform: translateY(-1px); }
+.duo-kid-tab.active {
+  color: var(--duo-green-lip);
+  background: var(--duo-green-soft);
+}
+body.dark .duo-kid-tab.active { color: var(--duo-mask-green); }
+.duo-kid-tab-badge {
+  position: absolute;
+  top: 2px;
+  right: 50%;
+  margin-right: -18px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--duo-red);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--duo-snow);
+}
+
+/* Botón de ajustes flotante: una rueda arriba a la derecha, sencillo */
+.duo-kid-settings-fab {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--duo-swan);
+  border-bottom-width: 4px;
+  background: var(--surface);
+  color: var(--duo-wolf);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.duo-kid-settings-fab:hover { background: var(--duo-polar); transform: rotate(30deg); }
+.duo-kid-settings-fab:active { transform: translateY(2px); border-bottom-width: 2px; }
+
+/* Botones de acción grande y claro: full-width, alta legibilidad */
+.duo-kid-action {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  border: none;
+  border-bottom: 5px solid var(--duo-green-lip);
+  background: var(--duo-green);
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 900;
+  text-transform: none;
+  letter-spacing: 0;
+  transition: transform 0.1s ease, border-bottom-width 0.1s ease, filter 0.12s ease;
+}
+.duo-kid-action:hover:not(:disabled) { filter: brightness(1.05); }
+.duo-kid-action:active:not(:disabled) { transform: translateY(3px); border-bottom-width: 2px; }
+.duo-kid-action:disabled { background: var(--duo-swan); border-bottom-color: var(--duo-hare); color: var(--duo-hare); }
+.duo-kid-action span:first-child { font-size: 1.5rem; }
+
+/* Tarjetas del camino: menos sombras, más aire */
+.duo-unit-banner { padding: 16px 18px; gap: 12px; }
+.duo-unit-banner h2 { font-size: 1.3rem; }
+.duo-pebble-btn { width: 78px; height: 70px; border-bottom-width: 8px; }
+.duo-node-emoji { font-size: 1.8rem; }
+
+/* Buscador del home más grande y amable */
+.duo-home-search .duo-dict-search { padding: 10px 12px 10px 18px; }
+.duo-home-search .duo-dict-search input { font-size: 1.1rem; padding: 10px 4px; }
+
+/* Popover superior simplificado: menos secciones, más aire */
+.duo-top-popover { max-width: 320px; padding: 14px; }
+.duo-top-popover h4 { font-size: 0.78rem; margin-bottom: 8px; }
+
+/* El patio de juegos se ve más claro con tarjetas más grandes */
+.duo-playground-card { padding: 18px 20px; gap: 16px; }
+.duo-pg-emoji { font-size: 2.6rem; }
+.duo-playground-card strong { font-size: 1.1rem; }
+.duo-playground-card small { font-size: 0.88rem; }
+
+/* Reduce el padding inferior del main porque la tabbar ya ocupa espacio */
+@media (min-width: 721px) {
+  .duo-center-main { padding: 22px 20px 110px !important; }
+  .duo-kid-tabbar {
+    max-width: 720px;
+    left: 50%;
+    transform: translateX(-50%);
+    border-radius: 18px 18px 0 0;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .duo-kid-tab { font-size: 0.58rem; padding: 7px 2px; }
+  .duo-kid-tab svg { width: 24px; height: 24px; }
+  .duo-kid-simplebar { padding: 8px 12px; gap: 8px; }
+  .duo-kid-simplebar .duo-stat-pill { font-size: 0.88rem; min-height: 36px; padding: 5px 9px; }
+  .duo-center-main { padding: 14px 12px 100px !important; }
+}
+
+@media (max-width: 380px) {
+  .duo-kid-tab-label-long { display: none; }
+}
+
+/* Modo calm: sin sombras extra en la tabbar */
+body.calm .duo-kid-tabbar { box-shadow: none; }
+body.calm .duo-kid-settings-fab:hover { transform: none; }

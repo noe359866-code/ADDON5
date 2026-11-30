@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { computeAdaptations } from '../adaptations';
-import { Confetti, DuoOwlBuddy, Mascot, StarRow } from '../components';
+import { Confetti, DraggableMascot, DuoOwlBuddy, Mascot, StarRow } from '../components';
 import { bonusModes, levels } from '../data';
 import { DictionarySearchBar } from '../DictionaryView';
 import { DUO_STORIES, UNIT_THEMES, nodesForUnit } from '../duoData';
@@ -8,6 +8,7 @@ import type { DuoStory, PathNodeDef } from '../duoData';
 import { DuoChestSvg, DuoCrownSvg, IconBook, IconCheck, IconLock, IconStar } from '../icons';
 import { t, tf } from '../i18n';
 import { PatoPlay } from '../PatoPlay';
+import { patoSay } from '../patoTalk';
 import { InstallApp } from '../InstallApp';
 import { isUnlocked, nextLevel } from '../progress';
 import { stageColor } from '../stages';
@@ -62,6 +63,8 @@ export function LearnPathView({
       chestsClaimed: [...prev.chestsClaimed, chestKey],
     }));
     onToast(t('chestToast', ui));
+    // Pato Ventura celebra el hallazgo con un comentario en voz alta.
+    patoSay('cheer', { ui, sound: progress.sound, calm: computeAdaptations(progress).calm, lang: progress.learnLang === 'eu' ? 'eu' : progress.learnLang === 'en' ? 'en' : 'es' });
     setSelectedPop(null);
   }
 
@@ -70,7 +73,15 @@ export function LearnPathView({
       {chestBurst > 0 && !progress.calmMode && <Confetti burstKey={chestBurst} count={36} />}
       <section className="duo-kid-hello">
         <div className="duo-kid-hello-mascot">
-          <Mascot mood="wave" size={96} outfit={progress.equippedOutfit} interactive sound={progress.sound} />
+          <DraggableMascot
+            mood="wave"
+            size={96}
+            outfit={progress.equippedOutfit}
+            ui={ui}
+            sound={progress.sound}
+            calm={computeAdaptations(progress).calm}
+            lang={progress.learnLang === 'eu' ? 'eu' : progress.learnLang === 'es' ? 'es' : progress.learnLang === 'en' ? 'en' : 'es'}
+          />
         </div>
         <div className="duo-kid-hello-copy">
           <span className="duo-kid-hello-hi">
@@ -98,7 +109,7 @@ export function LearnPathView({
           <p className="duo-home-search-hint">📖 {t('dictHomeHint', ui)}</p>
         </div>
       )}
-      <PatoPlay ui={ui} sound={progress.sound} calm={computeAdaptations(progress).calm} outfit={progress.equippedOutfit} />
+      <PatoPlay ui={ui} sound={progress.sound} calm={computeAdaptations(progress).calm} outfit={progress.equippedOutfit} lang={progress.learnLang === 'eu' ? 'eu' : progress.learnLang === 'en' ? 'en' : 'es'} />
       <InstallApp ui={ui} />
 
       {levels.map((unit) => {
