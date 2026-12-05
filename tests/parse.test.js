@@ -5,6 +5,7 @@ import {
   extractDataLink, deriveAesKey, parsePlayerPage, findPlayerUrls,
 } from '../src/flixlatam.js';
 import { parseTarget } from '../src/resolve.js';
+import { buildVideoAppUrl, extractVideoAppFrame, extractVideoAppHls } from '../src/videoapp.js';
 import { unpackPacker } from '../src/packer.js';
 import { aesDecryptCbc, sha256Bytes, solvePow, decodeDottedLink } from '../src/crypto.js';
 import {
@@ -161,6 +162,32 @@ test('parseTarget entiende flixlatam:slug', () => {
   assert.deepEqual(parseTarget('series', 'flixlatam:got:1:2'), {
     site: 'flixlatam', kind: 'series', slug: 'got', season: 1, episode: 2,
   });
+});
+
+test('parseTarget entiende enlaces y IDs de VideoApp sin consultar catálogos', () => {
+  const direct = parseTarget('movie', 'https://videoapp.zip/e/movie/550');
+  assert.deepEqual(direct, {
+    site: 'videoapp', url: 'https://videoapp.zip/e/movie/550', kind: 'movie',
+    routeKind: 'movie', tmdbId: '550',
+  });
+  assert.deepEqual(parseTarget('series', 'videoapp:tv:1399:1:2'), {
+    site: 'videoapp', kind: 'series', routeKind: 'tv', tmdbId: '1399', season: 1, episode: 2,
+  });
+  assert.deepEqual(parseTarget('movie', 'videoapp:550'), {
+    site: 'videoapp', kind: 'movie', tmdbId: '550',
+  });
+  assert.equal(buildVideoAppUrl({ tmdbId: '550', kind: 'movie' }), 'https://videoapp.zip/e/movie/550');
+  assert.equal(buildVideoAppUrl({ tmdbId: '1399', kind: 'series', routeKind: 'anime', season: 1, episode: 2 }),
+    'https://videoapp.zip/e/anime/1399/1/2');
+});
+
+test('VideoApp sigue iframe Vimeos y extrae HLS', () => {
+  const frame = extractVideoAppFrame('<iframe id="frame" src="https://vimeos.net/e/abc?x=1&amp;y=2"></iframe>',
+    'https://videoapp.zip/e/movie/550');
+  assert.equal(frame, 'https://vimeos.net/e/abc?x=1&y=2');
+  assert.equal(extractVideoAppFrame('<iframe src="https://evil.example/embed"></iframe>', 'https://videoapp.zip/e/movie/550'), null);
+  assert.equal(extractVideoAppHls('<script>file: "https://cdn.example/media/master.m3u8?sig=ok"</script>'),
+    'https://cdn.example/media/master.m3u8?sig=ok');
 });
 
 test('parseTarget entiende gnulahd', () => {

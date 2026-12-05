@@ -1,9 +1,10 @@
-# FlixLatam + GnulaHD · Add-on de Stremio (solo streams)
+# FlixLatam + GnulaHD + VideoApp · Add-on de Stremio (solo streams)
 
-Add-on de **Stremio** que resuelve únicamente **streams** de estas dos webs:
+Add-on de **Stremio** que resuelve únicamente **streams** de estas webs:
 
 - **flixlatam.com** (vía su reproductor embed69.org)
 - **gnulahd.nu** (redirige a `ww3.gnulahd.nu`)
+- **videoapp.zip** (enlaces de reproductor `/e/...`, con extracción de HLS desde su iframe de Vimeos)
 
 > No incluye catálogos ni metadatos. Es un add-on de recurso `stream` puro: el
 > catálogo lo aporta otro add-on (IMDb, TMDB, Cinemeta…) y este add-on devuelve
@@ -25,11 +26,11 @@ Add-on de **Stremio** que resuelve únicamente **streams** de estas dos webs:
 El `render.yaml` del repositorio ya está preparado para desplegar en Render con
 `npm install` + `npm start` y health check en `/health`.
 
-> En el plan gratuito de Render la instancia **se duerme** a los ~15 minutos sin
-> tráfico y la primera petición puede tardar bastante (Stremio entonces falla al
-> instalar el add-on). El workflow `.github/workflows/keep-awake.yml` hace un ping
-> a `/health` cada 5 minutos para mantenerla despierta; si usas otra URL, define la
-> variable de repositorio `RENDER_URL`.
+> En el plan gratuito de Render la instancia puede dormir tras un periodo sin
+> tráfico y la primera petición tardar más. El workflow `.github/workflows/keep-awake.yml`
+> intenta hacer ping a `/health` cada 5 minutos, pero eso no confirma por sí solo
+> la causa de un fallo de instalación; revisa que `/manifest.json` responda en
+> HTTP 200 y prueba a instalar esa URL directamente.
 
 ## Uso
 
@@ -47,7 +48,15 @@ El add-on acepta estos identificadores en `stream/:type/:id`:
 | Episodio de gnulahd | `https://ww3.gnulahd.nu/the-crown-6x10/` | gnulahd |
 | Alias de gnulahd | `gnulahd:pacifico` | gnulahd |
 | Episodio por alias | `gnulahd:the-crown-6x10` | gnulahd |
+| URL de reproductor | `https://videoapp.zip/e/movie/550` | videoapp.zip |
+| Alias de película VideoApp | `videoapp:550` | videoapp.zip (ID TMDb ya conocido) |
+| Alias de episodio VideoApp | `videoapp:tv:1399:1:2` | videoapp.zip (ID TMDb ya conocido) |
 | slug pelado | `pacifico` | flixlatam y luego gnulahd |
+
+VideoApp se integra sin buscar títulos ni consultar TMDb: hace falta pasar el
+URL de reproductor o el ID TMDb que ya se tenga. Un ID IMDb (`tt...`) no se
+convierte automáticamente a TMDb, para mantener el addon sin proveedores de
+metadatos externos.
 
 Cada stream devuelto incluye `behaviorHints.notWebReady` con los
 `proxyHeaders` (User-Agent y Referer) que exigen los CDN, de modo que Stremio
@@ -101,10 +110,10 @@ Cubren el descifrado AES y XOR de gnulahd, la prueba de trabajo, el
 desempaquetado P.A.C.K.E.R., el parseo de los reproductores, los extractores de
 hosts y dos pipelines completos con HTML sintético (sin red).
 
-Además, `.github/workflows/verify.yml` verifica en vivo desde GitHub Actions
-(que sí tiene salida a internet): arranca el add-on y resuelve casos reales de
-flixlatam y gnulahd, comprobando que los enlaces devueltos responden
-`200 application/vnd.apple.mpegurl`. El resultado se anota en el check run.
+Además, `.github/workflows/verify.yml` prueba desde GitHub Actions (que sí tiene
+salida a internet) casos en vivo de flixlatam, gnulahd y VideoApp. VideoApp puede
+no ofrecer un stream para todos los IDs; el check reporta el resultado de esa
+fuente independientemente de las demás.
 
 ## Aviso
 

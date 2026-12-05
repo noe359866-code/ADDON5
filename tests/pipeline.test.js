@@ -154,3 +154,27 @@ test('pipeline gnulahd: episodio por tarjeta gnrd-epc', async () => {
   assert.equal(streams.length, 1);
   assert.match(streams[0].name, /Subtitulado/);
 });
+
+test('pipeline VideoApp: enlace de película → iframe Vimeos → HLS', async () => {
+  const calls = [];
+  const streams = await resolveStreams('movie', 'https://videoapp.zip/e/movie/550', {
+    fetchImpl: async (url) => {
+      const value = String(url);
+      calls.push(value);
+      if (value === 'https://videoapp.zip/e/movie/550') {
+        return { ok: true, status: 200, url: value,
+          text: async () => '<html><head><title>Fight Club</title></head><iframe id="frame" src="https://vimeos.net/e/abc"></iframe></html>' };
+      }
+      if (value === 'https://vimeos.net/e/abc') {
+        return { ok: true, status: 200, url: value,
+          text: async () => '<script>file: "https://cdn.example/master.m3u8?token=live"</script>' };
+      }
+      throw new Error('Unexpected fetch ' + value);
+    },
+  });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://cdn.example/master.m3u8?token=live');
+  assert.equal(streams[0].title, 'Fight Club');
+  assert.equal(streams[0].behaviorHints.notWebReady, true);
+  assert.deepEqual(calls, ['https://videoapp.zip/e/movie/550', 'https://vimeos.net/e/abc']);
+});

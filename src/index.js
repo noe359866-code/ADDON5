@@ -74,13 +74,12 @@ function createApp() {
       res.json({
         html: '<!doctype html><html lang="es"><head><meta charset="utf-8">'
           + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-          + '<title>FlixLatam + GnulaHD</title>'
+          + '<title>FlixLatam + GnulaHD + VideoApp</title>'
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
-          + '</head><body><h1>FlixLatam + GnulaHD (solo streams)</h1>'
-          + '<p>Este add-on resuelve streams de flixlatam.com y gnulahd.nu. '
-          + 'No incluye catálogos: configúralo con un add-on de catálogo (IMDb/TMDB) '
-          + 'y reproduce la película o serie.</p>'
+          + '</head><body><h1>FlixLatam + GnulaHD + VideoApp (solo streams)</h1>'
+          + '<p>Este add-on resuelve streams de flixlatam.com, gnulahd.nu y videoapp.zip. '
+          + 'No incluye catálogos ni busca metadatos externos; para VideoApp debes pasar un enlace de reproductor o ID TMDb.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`
           + '</body></html>',
         data: { configured: true },

@@ -50,7 +50,7 @@ jobs:
           done
           echo "no arrancó; log:"; cat addon.log; exit 1
 
-      - name: Probar flixlatam y gnulahd en vivo
+      - name: Probar flixlatam, gnulahd y VideoApp en vivo
         env:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs

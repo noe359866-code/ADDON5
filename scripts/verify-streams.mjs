@@ -1,6 +1,7 @@
 // Comprobación en vivo del add-on: arranca contra las webs reales y verifica
 // que /stream/:type/:id devuelve enlaces reproducibles.
-// Se usa desde GitHub Actions, que sí tiene salida a internet.
+// Se usa desde GitHub Actions, que sí tiene salida a internet. Incluye una
+// prueba de VideoApp por ID TMDb ya conocido (sin llamadas a metadatos externos).
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:7000';
 const CHECK_STREAMS = process.env.CHECK_STREAMS === '1';
 
@@ -29,6 +30,11 @@ const casos = [
     nombre: 'imdb · embed69 (episodio)',
     type: 'series',
     id: 'tt0944947:1:1',
+  },
+  {
+    nombre: 'videoapp · película (TMDb 550)',
+    type: 'movie',
+    id: 'videoapp:550',
   },
 ];
 

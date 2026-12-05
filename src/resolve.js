@@ -8,6 +8,7 @@
 //   - slug pelado (se prueba en flixlatam y luego en gnulahd)
 import { resolveFlixlatam } from './flixlatam.js';
 import { resolveGnulahd } from './gnulahd.js';
+import { resolveVideoApp } from './videoapp.js';
 import { extractFromEmbed } from './hosts.js';
 import { parseGnulaPath } from './gnulahd.js';
 import { USER_AGENT } from './http.js';
@@ -64,6 +65,34 @@ function parseGnulahdSlug(value) {
   return { kind: 'movie', slug: String(value) };
 }
 
+function parseVideoAppPath(url, type) {
+  const m = url.pathname.match(/^\/e\/(movie|tv|anime)\/(\d+)(?:\/(\d+)\/(\d+))?\/?$/i);
+  if (!m) return { site: 'videoapp', url: url.href, kind: type };
+  const routeKind = m[1].toLowerCase();
+  const series = routeKind !== 'movie';
+  return {
+    site: 'videoapp', url: url.href, kind: series ? 'series' : 'movie', routeKind,
+    tmdbId: m[2], ...(series ? { season: Number(m[3]), episode: Number(m[4]) } : {}),
+  };
+}
+
+function parseVideoAppId(value) {
+  const parts = String(value).split(':');
+  if (parts.length === 2 && /^\d+$/.test(parts[1])) {
+    return { site: 'videoapp', kind: 'movie', tmdbId: parts[1] };
+  }
+  if (parts.length === 5 && /^(movie|tv|anime)$/i.test(parts[1]) && /^\d+$/.test(parts[2])
+    && /^\d+$/.test(parts[3]) && /^\d+$/.test(parts[4])) {
+    const routeKind = parts[1].toLowerCase();
+    const series = routeKind !== 'movie';
+    return {
+      site: 'videoapp', kind: series ? 'series' : 'movie', routeKind, tmdbId: parts[2],
+      ...(series ? { season: Number(parts[3]), episode: Number(parts[4]) } : {}),
+    };
+  }
+  return { site: 'videoapp', kind: 'movie', tmdbId: '' };
+}
+
 export function parseTarget(type, rawId) {
   const id = decodeId(rawId);
 
@@ -75,6 +104,9 @@ export function parseTarget(type, rawId) {
       return { site: 'embed', url: id, kind: type };
     }
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'videoapp.zip' || host.endsWith('.videoapp.zip')) {
+      return parseVideoAppPath(u, type);
+    }
     if (host === 'flixlatam.com' || host.endsWith('.flixlatam.com')) {
       return { site: 'flixlatam', url: id, ...parseFlixlatamPath(u) };
     }
@@ -87,6 +119,9 @@ export function parseTarget(type, rawId) {
     return { site: 'embed', url: id, kind: type };
   }
 
+  if (id.startsWith('videoapp:')) {
+    return parseVideoAppId(id);
+  }
   if (id.startsWith('flixlatam:')) {
     return { site: 'flixlatam', ...parseFlixlatamSlug(id.slice('flixlatam:'.length)) };
   }
@@ -120,6 +155,8 @@ export async function resolveStreams(type, rawId, opts = {}) {
 
   if (target.site === 'flixlatam' || target.site === 'embed69') {
     streams = await resolveFlixlatam(target, opts);
+  } else if (target.site === 'videoapp') {
+    streams = await resolveVideoApp(target, opts);
   } else if (target.site === 'gnulahd') {
     streams = await resolveGnulahd(target, opts);
   } else if (target.site === 'imdb') {
