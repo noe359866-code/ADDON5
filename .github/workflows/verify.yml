@@ -31,6 +31,7 @@ jobs:
       checks: write
       issues: write
       pull-requests: read
+      contents: write
     env:
       REPORTE_FILE: reporte.md
     steps:
@@ -58,14 +59,22 @@ jobs:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
 
-      - name: Publicar reporte (check run + PR)
+      - name: Publicar reporte (check run + PR + repo)
         if: always()
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/publish-summary.mjs
-          node scripts/publish-report.mjs
+          mkdir -p reports
+          node scripts/publish-summary.mjs > reports/debug.log 2>&1 || true
+          node scripts/publish-report.mjs >> reports/debug.log 2>&1 || true
+          cp reporte.md reports/latest.md 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git add reports
+          git commit -m "ci: reporte de verificación [skip ci]" || true
+          git push origin HEAD:arena/07e8344e-addon5 || true
 
       - name: Log del add-on (si falla)
         if: failure()
