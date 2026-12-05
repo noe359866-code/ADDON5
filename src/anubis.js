@@ -10,7 +10,7 @@
 //   /.within.website/x/cmd/anubis/api/pass-challenge?id=&response=&nonce=&redir=&elapsedTime=
 // con la cookie que acompañó el reto. La respuesta fija la cookie de acceso.
 import crypto from 'node:crypto';
-import { fetchRaw } from './http.js';
+import { fetchRaw, navHeaders } from './http.js';
 
 export function extractAnubisChallenge(html) {
   const text = String(html || '');
@@ -79,9 +79,10 @@ function solveChallenge(challenge) {
 // { text, status, url, headers } o null, igual que fetchText.
 export async function fetchWithAnubis(url, opts = {}) {
   const { referer, headers = {}, timeoutMs = 20000, fetchImpl = globalThis.fetch, trace } = opts;
+  const h = { ...navHeaders(), ...headers };
   const jar = {};
   const startedAt = Date.now();
-  const first = await fetchRaw(url, { referer, headers, timeoutMs, fetchImpl, cookieJar: jar, trace });
+  const first = await fetchRaw(url, { referer, headers: h, timeoutMs, fetchImpl, cookieJar: jar, trace });
   if (!first) return null;
   const challenge = extractAnubisChallenge(first.text);
   if (!challenge) return first;
@@ -106,7 +107,7 @@ export async function fetchWithAnubis(url, opts = {}) {
 
   const pass = await fetchRaw(passUrl, {
     referer,
-    headers,
+    headers: h,
     timeoutMs,
     fetchImpl,
     cookieJar: jar,
@@ -115,6 +116,6 @@ export async function fetchWithAnubis(url, opts = {}) {
   });
   if (!pass) return first;
 
-  const second = await fetchRaw(url, { referer, headers, timeoutMs, fetchImpl, cookieJar: jar, trace });
+  const second = await fetchRaw(url, { referer, headers: h, timeoutMs, fetchImpl, cookieJar: jar, trace });
   return second || first;
 }

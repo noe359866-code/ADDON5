@@ -8,6 +8,21 @@ export function defaultHeaders() {
   };
 }
 
+// Cabeceras de una navegación real: embed69.org (Cloudflare/Anubis) rechaza
+// peticiones que no parecen venir de un navegador.
+export function navHeaders() {
+  return {
+    'User-Agent': USER_AGENT,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.5',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'cross-site',
+    'Sec-Fetch-User': '?1',
+    'Upgrade-Insecure-Requests': '1',
+  };
+}
+
 // Devuelve { text, status, url, headers } o null. Nunca lanza.
 export async function fetchText(url, opts = {}) {
   const {
