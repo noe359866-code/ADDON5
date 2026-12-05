@@ -25,6 +25,12 @@ Add-on de **Stremio** que resuelve únicamente **streams** de estas dos webs:
 El `render.yaml` del repositorio ya está preparado para desplegar en Render con
 `npm install` + `npm start` y health check en `/health`.
 
+> En el plan gratuito de Render la instancia **se duerme** a los ~15 minutos sin
+> tráfico y la primera petición puede tardar bastante (Stremio entonces falla al
+> instalar el add-on). El workflow `.github/workflows/keep-awake.yml` hace un ping
+> a `/health` cada 5 minutos para mantenerla despierta; si usas otra URL, define la
+> variable de repositorio `RENDER_URL`.
+
 ## Uso
 
 El add-on acepta estos identificadores en `stream/:type/:id`:
@@ -50,6 +56,11 @@ sirve el vídeo por su proxy.
 ## Cómo resuelve
 
 **flixlatam / embed69**
+0. `embed69.org` está protegido por **Anubis** (proof of work): si la petición
+   devuelve un 403 con el reto, el add-on resuelve el nonce
+   (`SHA-256(randomData + nonce)` con `difficulty` ceros hex), lo envía a
+   `/.within.website/x/cmd/anubis/api/pass-challenge` con la cookie del reto y
+   repite la petición con la cookie de acceso (`src/anubis.js`).
 1. Localiza el reproductor (`/vidurl/<imdb>/` o `embed69.org/f/<imdb>[-sxexx]`)
    desde la ficha de la película o la serie.
 2. Lee el `dataLink` de la página del reproductor.

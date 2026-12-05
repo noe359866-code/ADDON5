@@ -1,0 +1,21 @@
+# Mantén despierto el servicio gratuito de Render: sin tráfico entrante, el
+# plan free duerme la instancia a los ~15 minutos y la primera petición de
+# Stremio puede tardar lo suficiente como para que el add-on "no instale".
+# Este workflow hace un ping al /health cada pocos minutos.
+name: Mantener Render despierto
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping al add-on desplegado
+        env:
+          RENDER_URL: ${{ vars.RENDER_URL || 'https://addon5.onrender.com' }}
+        run: |
+          curl -fsS -o /dev/null -w 'health: %{http_code} en %{time_total}s\n' "${RENDER_URL}/health"
