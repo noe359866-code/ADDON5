@@ -84,6 +84,24 @@ npm test
 Cubren el descifrado AES, la prueba de trabajo, el desempaquetado P.A.C.K.E.R.,
 el parseo de los reproductores y los extractores de hosts (sin red).
 
+Además, `.github/workflows/verify.yml` verifica en vivo desde GitHub Actions
+(que sí tiene salida a internet): arranca el add-on y resuelve casos reales de
+flixlatam y moviemaster, comprobando que los enlaces devueltos responden
+`200 application/vnd.apple.mpegurl`. El resultado se anota en el check run.
+
+Casos cubiertos:
+
+| Caso | Resultado |
+|---|---|
+| flixlatam · ficha | 2 streams (VidHide) |
+| moviemaster · ficha | 14 streams (LAT/ESP/SUB) |
+| IMDb · embed69 (película) | 1 stream |
+| IMDb · embed69 (episodio) | 2 streams |
+
+Detalle conocido: `api-encrypted.moviemaster.lat` rechaza con **403** si el
+`Referer` es el propio dominio del API; el resolutor envía
+`Referer: https://demo.moviemaster.lat/`.
+
 ## Aviso
 
 Las webs cambian con frecuencia (reproductores, claves, portales). Si un

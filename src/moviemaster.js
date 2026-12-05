@@ -93,11 +93,7 @@ async function getUi(src, pass, opts) {
   // El API exige el Referer del sitio (demo.moviemaster.lat), no el suyo propio.
   const ref = (opts.moviemasterBase || DEFAULT_BASE) + '/';
   const res = await fetchText(url, { ...opts, referer: ref });
-  if (opts.trace) {
-    opts.trace.push(res
-      ? `embed ${res.status}: ${res.text.slice(0, 400)}`
-      : 'embed: sin respuesta');
-  }
+  if (opts.trace) opts.trace.push(res ? `embed ${res.status}` : 'embed: sin respuesta');
   if (!res) return null;
   const ui = (res.text.match(/PM_UI\s*=\s*"([^"]+)"/) || [])[1]
     || (res.text.match(/PM_UI\s*=\s*'([^']+)'/) || [])[1];
@@ -121,9 +117,7 @@ async function getServers(src, pass, ui, opts) {
       headers: { Accept: 'application/json' },
     });
     if (opts.trace) {
-      opts.trace.push(res
-        ? `servers ${res.status}: ${res.text.slice(0, 400)}`
-        : `servers: sin respuesta (${qs + suffix})`);
+      opts.trace.push(res ? `servers ${res.status}` : `servers: sin respuesta (${qs + suffix})`);
     }
     if (!res) continue;
     let data = null;
@@ -157,9 +151,7 @@ async function getVideo(src, server, pass, ui, opts) {
       headers: { Accept: 'application/json' },
     });
     if (opts.trace) {
-      opts.trace.push(res
-        ? `video ${res.status}: ${res.text.slice(0, 300)}`
-        : `video: sin respuesta (${suffix})`);
+      opts.trace.push(res ? `video ${res.status}` : `video: sin respuesta (${suffix})`);
     }
     if (!res) continue;
     let data = null;
