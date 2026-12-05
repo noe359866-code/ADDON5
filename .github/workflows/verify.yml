@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - arena/07e8344e-addon5
+      - main
+      - 'arena/**'
 
 jobs:
   tests:
