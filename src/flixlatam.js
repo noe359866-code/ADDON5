@@ -10,6 +10,7 @@ import { fetchText, resolveUrl, decodeEntities } from './http.js';
 import { USER_AGENT } from './http.js';
 import { sha256Bytes, solvePow, aesDecryptCbc, decodeDottedLink, isDottedLink } from './crypto.js';
 import { extractFromEmbed } from './hosts.js';
+import { fetchWithAnubis } from './anubis.js';
 
 const DEFAULT_BASE = 'https://flixlatam.com';
 
@@ -205,7 +206,9 @@ async function playerPageUrls(target, base, opts) {
 async function playerPagesFromPage(pageUrl, base, opts, target) {
   const res = await fetchText(pageUrl, { ...opts, referer: base + '/' });
   if (!res) return [];
-  const players = findPlayerUrls(res.text).map((u) => resolveUrl(base, u));
+  const players = findPlayerUrls(res.text)
+    .map((u) => resolveUrl(base, u))
+    .filter((u) => /^https?:\/\//i.test(u));
   if (players.length) return players;
   // La ficha puede no llevar el iframe en el HTML (se inyecta por JS): si
   // revela el IMDb, se construye el reproductor de embed69 directamente.
@@ -227,8 +230,13 @@ export async function resolveFlixlatam(target, opts = {}) {
 
   const pageUrls = await playerPageUrls(target, base, opts);
   for (const pageUrl of pageUrls) {
-    const res = await fetchText(pageUrl, { ...opts, referer: base + '/' });
-    if (!res) continue;
+    if (!/^https?:\/\//i.test(pageUrl)) continue;
+    // embed69.org está protegido por Anubis (proof of work): hay que resolver
+    // el reto antes de poder leer la página del reproductor.
+    const res = /embed69\.org/i.test(pageUrl)
+      ? await fetchWithAnubis(pageUrl, { ...opts, referer: base + '/' })
+      : await fetchText(pageUrl, { ...opts, referer: base + '/' });
+    if (!res || res.status < 200 || res.status >= 300) continue;
     const embeds = parsePlayerPage(res.text);
     for (const embed of embeds) {
       if (seenEmbeds.has(embed.url)) continue;

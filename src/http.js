@@ -40,6 +40,54 @@ export async function fetchText(url, opts = {}) {
   }
 }
 
+// FETCH "en crudo": devuelve estado, cuerpo y cabeceras sin lanzar y sin
+// descartar los códigos de error (imprescindible para leer páginas protegidas
+// por Anubis/Cloudflare, que devuelven el reto junto a un 403).
+export async function fetchRaw(url, opts = {}) {
+  const {
+    referer,
+    headers = {},
+    timeoutMs = 15000,
+    fetchImpl = globalThis.fetch,
+    cookieJar,
+    redirect = 'follow',
+    trace,
+  } = opts;
+  if (typeof fetchImpl !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const h = { ...defaultHeaders(), ...(referer ? { Referer: referer } : {}), ...headers };
+    if (cookieJar && Object.keys(cookieJar).length) {
+      h.Cookie = Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; ');
+    }
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      redirect,
+      signal: controller.signal,
+      headers: h,
+    });
+    const text = await res.text();
+    const setCookies = res.headers && typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : (res.headers && res.headers.raw ? (res.headers.raw()['set-cookie'] || []) : []);
+    if (cookieJar) {
+      for (const sc of setCookies) {
+        const pair = String(sc).split(';')[0];
+        const idx = pair.indexOf('=');
+        if (idx > 0) cookieJar[pair.slice(0, idx).trim()] = pair.slice(idx + 1).trim();
+      }
+    }
+    if (trace) trace.push(`fetch ${res.status} ${url}`);
+    return { text, status: res.status, url: res.url || url, headers: res.headers };
+  } catch (err) {
+    if (trace) trace.push(`fetch error ${url} ${String(err && err.message ? err.message : err)}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchJson(url, opts = {}) {
   const res = await fetchText(url, {
     ...opts,
