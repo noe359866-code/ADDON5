@@ -15,7 +15,5 @@ services:
         value: production
       - key: PORT
         value: 10000
-      - key: FLIXLATAM_BASE
-        value: https://flixlatam.com
       - key: GNULAHD_BASE
         value: https://ww3.gnulahd.nu

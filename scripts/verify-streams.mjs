@@ -1,15 +1,11 @@
 // Comprobación en vivo del add-on: arranca contra las webs reales y verifica
 // que /stream/:type/:id devuelve enlaces reproducibles.
-// Se usa desde GitHub Actions, que sí tiene salida a internet.
+// Se usa desde GitHub Actions, que sí tiene salida a internet. Incluye una
+// prueba de VideoApp por ID TMDb ya conocido (sin llamadas a metadatos externos).
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:7000';
 const CHECK_STREAMS = process.env.CHECK_STREAMS === '1';
 
 const casos = [
-  {
-    nombre: 'flixlatam · ficha',
-    type: 'movie',
-    id: 'https%3A%2F%2Fflixlatam.com%2Fpelicula%2Fkill-aCckV8',
-  },
   {
     nombre: 'gnulahd · ficha',
     type: 'movie',
@@ -21,14 +17,9 @@ const casos = [
     id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fel-senor-de-los-anillos-los-anillos-de-poder-1x01%2F',
   },
   {
-    nombre: 'imdb · embed69 (película)',
+    nombre: 'videoapp · película (TMDb 550)',
     type: 'movie',
-    id: 'tt35538033',
-  },
-  {
-    nombre: 'imdb · embed69 (episodio)',
-    type: 'series',
-    id: 'tt0944947:1:1',
+    id: 'videoapp:550',
   },
 ];
 
@@ -91,6 +82,14 @@ for (const caso of casos) {
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
+    } else if (caso.nombre.startsWith('videoapp')) {
+      try {
+        const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
+        const debug = await debugRes.json();
+        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`;
+      } catch {
+        fila.muestra = 'sin streams (debug no disponible)';
+      }
     } else {
       fila.muestra = 'sin streams';
     }
