@@ -91,6 +91,11 @@ async function getUi(src, pass, opts) {
   const sep = src.includes('?') ? '&' : '?';
   const url = src + sep + 'pass=' + encodeURIComponent(pass);
   const res = await fetchText(url, { ...opts, referer: originOf(src) + '/' });
+  if (opts.trace) {
+    opts.trace.push(res
+      ? `embed ${res.status}: ${res.text.slice(0, 400)}`
+      : 'embed: sin respuesta');
+  }
   if (!res) return null;
   const ui = (res.text.match(/PM_UI\s*=\s*"([^"]+)"/) || [])[1]
     || (res.text.match(/PM_UI\s*=\s*'([^']+)'/) || [])[1];
@@ -107,11 +112,23 @@ async function getServers(src, pass, ui, opts) {
   if (ui) suffixes.push('&ui=' + encodeURIComponent(ui));
   suffixes.push('');
   for (const suffix of suffixes) {
-    const data = await fetchJson(origin + '/servers?' + qs + suffix, {
+    const res = await fetchText(origin + '/servers?' + qs + suffix, {
       ...opts,
       referer: origin + '/',
       headers: { Accept: 'application/json' },
     });
+    if (opts.trace) {
+      opts.trace.push(res
+        ? `servers ${res.status}: ${res.text.slice(0, 400)}`
+        : `servers: sin respuesta (${qs + suffix})`);
+    }
+    if (!res) continue;
+    let data = null;
+    try {
+      data = JSON.parse(res.text);
+    } catch {
+      continue;
+    }
     if (data && Array.isArray(data.servers) && data.servers.length) return data.servers;
   }
   return [];
@@ -130,11 +147,23 @@ async function getVideo(src, server, pass, ui, opts) {
   if (pass) suffixes.push('&pass=' + encodeURIComponent(pass));
   suffixes.push('');
   for (const suffix of suffixes) {
-    const data = await fetchJson(base + suffix, {
+    const res = await fetchText(base + suffix, {
       ...opts,
       referer: origin + '/',
       headers: { Accept: 'application/json' },
     });
+    if (opts.trace) {
+      opts.trace.push(res
+        ? `video ${res.status}: ${res.text.slice(0, 300)}`
+        : `video: sin respuesta (${suffix})`);
+    }
+    if (!res) continue;
+    let data = null;
+    try {
+      data = JSON.parse(res.text);
+    } catch {
+      continue;
+    }
     if (data && typeof data.url === 'string' && data.url) return data;
   }
   return null;
