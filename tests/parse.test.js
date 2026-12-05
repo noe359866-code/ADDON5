@@ -186,6 +186,7 @@ test('VideoApp sigue iframe Vimeos y extrae HLS', () => {
     'https://videoapp.zip/e/movie/550');
   assert.equal(frame, 'https://vimeos.net/e/abc?x=1&y=2');
   assert.equal(extractVideoAppFrame('<iframe src="https://evil.example/embed"></iframe>', 'https://videoapp.zip/e/movie/550'), null);
+  assert.equal(extractVideoAppFrame('<img src="https://s1.vimeos.net/i/poster.jpg">', 'https://videoapp.zip/e/movie/550'), null);
   assert.equal(extractVideoAppHls('<script>file: "https://cdn.example/media/master.m3u8?sig=ok"</script>'),
     'https://cdn.example/media/master.m3u8?sig=ok');
 });

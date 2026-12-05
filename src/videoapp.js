@@ -40,12 +40,6 @@ export function extractVideoAppFrame(html, pageUrl) {
     try { url = new URL(decodeHtml(src), pageUrl).href; } catch { continue; }
     if (allowedPageUrl(url)) return url;
   }
-  const raw = text.match(/(?:https?:)?\\?\/?\\?\/?(?:[\w-]+\.)*vimeos\.net\/[\w./?=&%-]+/i);
-  if (raw) {
-    let url;
-    try { url = new URL(decodeHtml(raw[0].replace(/\\/g, '')), pageUrl).href; } catch { return null; }
-    return allowedPageUrl(url) ? url : null;
-  }
   return null;
 }
 
