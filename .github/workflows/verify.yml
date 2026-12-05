@@ -2,7 +2,7 @@ name: Verificar streams reales
 
 # GitHub Actions sí tiene salida a internet, a diferencia del sandbox de
 # desarrollo: aquí se comprueba que el add-on resuelve de verdad contra
-# flixlatam.com y gnulahd.nu, y que los enlaces devueltos responden.
+# gnulahd.nu y videoapp.zip, y que los enlaces devueltos responden.
 on:
   workflow_dispatch:
   push:
@@ -50,7 +50,7 @@ jobs:
           done
           echo "no arrancó; log:"; cat addon.log; exit 1
 
-      - name: Probar flixlatam, gnulahd y VideoApp en vivo
+      - name: Probar GnulaHD y VideoApp en vivo
         env:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs

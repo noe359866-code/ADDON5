@@ -1,9 +1,9 @@
 {
-  "name": "stremio-flixlatam-gnulahd-videoapp",
+  "name": "stremio-gnulahd-videoapp",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Add-on de Stremio que solo resuelve streams de flixlatam.com, gnulahd.nu y videoapp.zip",
+  "description": "Add-on de Stremio que solo resuelve streams de gnulahd.nu y videoapp.zip",
   "engines": {
     "node": ">=18"
   },

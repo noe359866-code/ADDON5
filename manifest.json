@@ -1,8 +1,8 @@
 {
   "id": "com.noe359866.flixlatam.gnulahd",
-  "version": "1.0.0",
-  "name": "FlixLatam + GnulaHD + VideoApp (solo streams)",
-  "description": "Resuelve streams de flixlatam.com, gnulahd.nu y videoapp.zip. No incluye catálogos: solo el recurso stream.",
+  "version": "1.1.0",
+  "name": "GnulaHD + VideoApp (solo streams)",
+  "description": "Resuelve streams de gnulahd.nu y videoapp.zip. No incluye catálogos: solo el recurso stream.",
   "resources": [
     "stream"
   ],
@@ -12,14 +12,13 @@
   ],
   "catalogs": [],
   "idPrefixes": [
-    "tt",
-    "flixlatam:",
     "gnulahd:",
     "videoapp:",
-    "https:",
-    "http:",
-    "https%3A",
-    "http%3A"
+    "https://gnulahd.nu/",
+    "https://www.gnulahd.nu/",
+    "https://ww3.gnulahd.nu/",
+    "https://videoapp.zip/",
+    "https://www.videoapp.zip/"
   ],
   "logo": "https://ww3.gnulahd.nu/wp-content/uploads/2026/05/LOGOorganizacion.jpg",
   "background": "https://image.tmdb.org/t/p/w1280/mkYfn1qcpqjJ3KqjU7JQfn0Hpim.png"

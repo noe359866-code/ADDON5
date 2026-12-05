@@ -7,11 +7,6 @@ const CHECK_STREAMS = process.env.CHECK_STREAMS === '1';
 
 const casos = [
   {
-    nombre: 'flixlatam · ficha',
-    type: 'movie',
-    id: 'https%3A%2F%2Fflixlatam.com%2Fpelicula%2Fkill-aCckV8',
-  },
-  {
     nombre: 'gnulahd · ficha',
     type: 'movie',
     id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fver%2Fpacifico%2F',
@@ -20,16 +15,6 @@ const casos = [
     nombre: 'gnulahd · episodio',
     type: 'series',
     id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fel-senor-de-los-anillos-los-anillos-de-poder-1x01%2F',
-  },
-  {
-    nombre: 'imdb · embed69 (película)',
-    type: 'movie',
-    id: 'tt35538033',
-  },
-  {
-    nombre: 'imdb · embed69 (episodio)',
-    type: 'series',
-    id: 'tt0944947:1:1',
   },
   {
     nombre: 'videoapp · película (TMDb 550)',
