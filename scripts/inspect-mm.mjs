@@ -59,6 +59,20 @@ async function main() {
     headers: { 'User-Agent': UA, Origin: 'https://demo.moviemaster.lat', Referer: 'https://demo.moviemaster.lat/' },
   });
   await probe('embed sin pass', baseEmbed, { headers: { 'User-Agent': UA } });
+  await probe('embed+addon-headers', conPass, {
+    headers: {
+      'User-Agent': UA,
+      Referer: 'https://api-encrypted.moviemaster.lat/',
+      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.5',
+    },
+  });
+  await probe('embed+ref-demo+lang', conPass, {
+    headers: {
+      'User-Agent': UA,
+      Referer: 'https://demo.moviemaster.lat/',
+      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.5',
+    },
+  });
 
   const qs = 'tmdb=1423191&type=movie';
   const origins = ['https://api-encrypted.moviemaster.lat', 'https://api.moviemaster.lat'];
@@ -68,6 +82,16 @@ async function main() {
       await probe(`servers ${origin}${s ? ' +pass' : ''}`, `${origin}/servers?${qs}${s}`, {
         headers: { 'User-Agent': UA, Referer: 'https://demo.moviemaster.lat/', Accept: 'application/json' },
       });
+      if (s) {
+        await probe(`servers ${origin} +pass +addon-headers`, `${origin}/servers?${qs}${s}`, {
+          headers: {
+            'User-Agent': UA,
+            Referer: `${origin}/`,
+            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.5',
+            Accept: 'application/json',
+          },
+        });
+      }
     }
   }
 
