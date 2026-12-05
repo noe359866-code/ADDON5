@@ -97,6 +97,14 @@ for (const caso of casos) {
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
+    } else if (caso.nombre.startsWith('videoapp')) {
+      try {
+        const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
+        const debug = await debugRes.json();
+        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`;
+      } catch {
+        fila.muestra = 'sin streams (debug no disponible)';
+      }
     } else {
       fila.muestra = 'sin streams';
     }
