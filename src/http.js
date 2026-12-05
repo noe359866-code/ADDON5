@@ -25,10 +25,14 @@ export async function fetchText(url, {
       signal: controller.signal,
       headers: { ...defaultHeaders(), ...(referer ? { Referer: referer } : {}), ...headers },
     });
-    if (!res || res.status < 200 || res.status >= 300) return null;
+    if (!res || res.status < 200 || res.status >= 300) {
+      if (opts.trace) opts.trace.push(`fetch ${res ? res.status : 'sin respuesta'} ${url}`);
+      return null;
+    }
     const text = await res.text();
     return { text, status: res.status, url: res.url || url, headers: res.headers };
-  } catch {
+  } catch (err) {
+    if (opts.trace) opts.trace.push(`fetch error ${url} ${String(err && err.message ? err.message : err)}`);
     return null;
   } finally {
     clearTimeout(timer);

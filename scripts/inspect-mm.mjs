@@ -36,11 +36,12 @@ lineas.push(`passUrl: ${passUrl || 'NO ENCONTRADO'}`);
 lineas.push(`contiene PM_UI: ${/PM_UI/.test(html)} · /servers: ${/\/servers/.test(html)} · api.moviemaster: ${/api\.moviemaster\.lat/.test(html)}`);
 
 // Flujo completo con sondeo detallado.
-const pass = await probe('pass', passUrl, { headers: { 'User-Agent': UA, Referer: PAGE } });
+const passAbs = passUrl ? new URL(passUrl, PAGE).href : PAGE;
+const pass = await probe('pass', passAbs, { headers: { 'User-Agent': UA, Referer: PAGE } });
 const passValue = pass ? (() => { try { return JSON.parse(pass.text).pass; } catch { return null; } })() : null;
 lineas.push(`passValue: ${passValue ? passValue.slice(0, 18) + '…' : 'null'}`);
 
-const baseEmbed = embedSrc ? embedSrc[0] : 'https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT';
+const baseEmbed = embedSrc ? embedSrc[0].replace(/&quot;.*$/, '') : 'https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT';
 const variantes = [
   { nombre: 'embed+pass', url: baseEmbed + (baseEmbed.includes('?') ? '&' : '?') + 'pass=' + encodeURIComponent(passValue || '') },
   { nombre: 'embed+pass+ref', url: baseEmbed + (baseEmbed.includes('?') ? '&' : '?') + 'pass=' + encodeURIComponent(passValue || ''), headers: { Referer: 'https://demo.moviemaster.lat/' } },
