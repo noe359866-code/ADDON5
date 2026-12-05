@@ -67,8 +67,9 @@ jobs:
             const r = await fetchWithAnubis(url, {});
             const status = r ? r.status : "null";
             const bytes = r ? r.text.length : 0;
-            const snippet = r ? r.text.replace(/\s+/g, " ").slice(0, 80) : "";
-            console.log("::notice title=anubis::" + url + " primal=" + (raw ? raw.status : "null") + " reto=" + (ch ? ch.algorithm + "/" + ch.difficulty : "no") + " final=" + status + " bytes=" + bytes + " :: " + snippet);
+            const snippet = r ? r.text.replace(/\s+/g, " ").slice(0, 1500) : "";
+            const flags = ["cloudflare", "challenge-platform", "anubis", "just a moment", "captcha"].filter((k) => (r ? r.text : "").toLowerCase().includes(k)).join(",");
+            console.log("::notice title=anubis::" + url + " primal=" + (raw ? raw.status : "null") + " reto=" + (ch ? ch.algorithm + "/" + ch.difficulty : "no") + " final=" + status + " bytes=" + bytes + " flags=" + flags + " body=" + encodeURIComponent(snippet));
           }
           '
 
