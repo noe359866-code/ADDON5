@@ -55,6 +55,19 @@ jobs:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
 
+      - name: Autocomprobación Anubis en vivo (temporal)
+        run: |
+          node --input-type=module -e '
+          import { fetchWithAnubis } from "./src/anubis.js";
+          const urls = ["https://lists.ffmpeg.org/", "https://embed69.org/f/tt35538033/"];
+          for (const url of urls) {
+            const r = await fetchWithAnubis(url, {});
+            const status = r ? r.status : "null";
+            const bytes = r ? r.text.length : 0;
+            console.log("::notice title=anubis::" + url + " status=" + status + " bytes=" + bytes);
+          }
+          '
+
       # El reporte se anota en el check run: los logs de Actions no se pueden
       # descargar desde el sandbox de desarrollo.
       - name: Anotar el reporte en el check run
