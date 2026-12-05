@@ -62,15 +62,12 @@ jobs:
           import { extractAnubisChallenge, fetchWithAnubis } from "./src/anubis.js";
           const urls = ["https://lists.ffmpeg.org/", "https://embed69.org/f/tt35538033/"];
           for (const url of urls) {
-            let raw = null;
-            for (let i = 0; i < 8 && !(raw && raw.status !== 200); i += 1) {
-              raw = await fetchRaw(url, {});
-            }
+            const raw = await fetchRaw(url, { headers: { "User-Agent": "curl/8.0.0", Accept: "*/*" } });
             const ch = raw ? extractAnubisChallenge(raw.text) : null;
             const status = raw ? raw.status : "null";
             const bytes = raw ? raw.text.length : 0;
             const snippet = raw ? raw.text.replace(/\s+/g, " ").slice(0, 2500) : "";
-            const flags = ["cloudflare", "challenge-platform", "anubis", "just a moment", "captcha", "attention required"].filter((k) => (raw ? raw.text : "").toLowerCase().includes(k)).join(",");
+            const flags = ["cloudflare", "challenge-platform", "anubis", "just a moment", "captcha", "attention required", "error 1020", "access denied"].filter((k) => (raw ? raw.text : "").toLowerCase().includes(k)).join(",");
             console.log("::notice title=anubis::" + url + " status=" + status + " bytes=" + bytes + " reto=" + (ch ? ch.algorithm + "/" + ch.difficulty : "no") + " flags=" + flags + " body=" + encodeURIComponent(snippet));
           }
           '
