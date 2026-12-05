@@ -14,7 +14,7 @@ async function main() {
       const res = await fetch(url, { signal: AbortSignal.timeout(25000), ...opts });
       const text = await res.text();
       log(`${nombre}: HTTP ${res.status} ct=${res.headers.get('content-type') || ''} len=${text.length}`);
-      log(`  ${text.slice(0, 600).replace(/\s+/g, ' ')}`);
+      log(`  ${text.slice(0, 300).replace(/\s+/g, ' ')}`);
       return { res, text };
     } catch (err) {
       log(`${nombre}: ERROR ${String(err && err.message ? err.message : err)}`);

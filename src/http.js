@@ -9,12 +9,13 @@ export function defaultHeaders() {
 }
 
 // Devuelve { text, status, url, headers } o null. Nunca lanza.
-export async function fetchText(url, {
-  referer,
-  headers = {},
-  timeoutMs = 12000,
-  fetchImpl = globalThis.fetch,
-} = {}) {
+export async function fetchText(url, opts = {}) {
+  const {
+    referer,
+    headers = {},
+    timeoutMs = 12000,
+    fetchImpl = globalThis.fetch,
+  } = opts;
   if (typeof fetchImpl !== 'function') return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
