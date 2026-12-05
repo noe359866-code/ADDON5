@@ -60,6 +60,7 @@ jobs:
 
       - name: Inspeccionar moviemaster
         if: always()
+        continue-on-error: true
         env:
           INSPECT_FILE: inspect-mm.txt
         run: node scripts/inspect-mm.mjs
