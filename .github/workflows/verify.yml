@@ -63,7 +63,14 @@ jobs:
         continue-on-error: true
         env:
           INSPECT_FILE: inspect-mm.txt
+          TRACE_FILE: inspect-trace.txt
         run: node scripts/inspect-mm.mjs
+
+      - name: Anotar la traza del resolutor
+        if: always()
+        env:
+          REPORTE_FILE: inspect-trace.txt
+        run: node scripts/annotate.mjs
 
       - name: Anotar el reporte en el check run
         if: always()

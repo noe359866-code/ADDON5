@@ -72,15 +72,19 @@ async function main() {
   }
 
   const dbg = await probe('debug', `${BASE}/debug/movie/${encodeURIComponent(PAGE)}`);
+  let traza = 'sin traza';
   if (dbg) {
     try {
       const data = JSON.parse(dbg.text);
-      log(`traza: ${JSON.stringify(data.trace)}`);
-      log(`streams: ${data.streams.length}`);
+      traza = JSON.stringify(data.trace);
+      traza += `\nstreams=${data.streams.length}`;
+      traza += `\nfetches=${JSON.stringify(data.fetches)}`;
     } catch {
-      log(`debug: respuesta no JSON`);
+      traza = 'debug: respuesta no JSON';
     }
   }
+  const fs = await import('node:fs');
+  fs.writeFileSync(process.env.TRACE_FILE || 'inspect-trace.txt', traza + '\n');
   return lineas.join('\n');
 }
 
