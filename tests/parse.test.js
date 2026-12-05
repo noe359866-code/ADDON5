@@ -1,0 +1,139 @@
+// Pruebas de parsing y de criptografía (sin red).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  extractDataLink, deriveAesKey, parsePlayerPage, findPlayerUrls,
+} from '../src/flixlatam.js';
+import { parseDataEmbed, parseEmbedSrc, extractTmdb } from '../src/moviemaster.js';
+import { parseTarget } from '../src/resolve.js';
+import { unpackPacker } from '../src/packer.js';
+import { aesDecryptCbc, sha256Bytes, solvePow, decodeDottedLink } from '../src/crypto.js';
+import { createCipheriv, createHash } from 'node:crypto';
+
+const CHALLENGE = 'RE9NQUlORV9DSEFMTEVOR0U=';
+const SALT = 'c2FsdC1xdWljaw==';
+const AES_KEY = createHash('sha256').update(CHALLENGE + SALT).digest();
+const PLAIN_URL = 'https://cdn.minochinos.test/hls/abc/index.m3u8';
+
+function encryptLink(plain) {
+  const iv = Buffer.alloc(16, 5);
+  const cipher = createCipheriv('aes-256-cbc', AES_KEY, iv);
+  return Buffer.concat([iv, cipher.update(plain, 'utf8'), cipher.final()]).toString('base64');
+}
+
+const PLAYER_HTML = `
+<html><head><title>Reproducir</title></head><body>
+<script>
+const LINK_CHALLENGE = "${CHALLENGE}";
+const LINK_SALT = "${SALT}";
+let dataLink = [{"video_language":"LAT","sortedEmbeds":[{"servername":"minochinos","link":"${encryptLink(PLAIN_URL)}"}]}];
+</script>
+</body></html>`;
+
+test('extractDataLink lee la lista de embebidos', () => {
+  const dataLink = extractDataLink(PLAYER_HTML);
+  assert.ok(Array.isArray(dataLink));
+  assert.equal(dataLink[0].video_language, 'LAT');
+  assert.equal(dataLink[0].sortedEmbeds[0].servername, 'minochinos');
+});
+
+test('deriveAesKey usa LINK_CHALLENGE + LINK_SALT', () => {
+  const key = deriveAesKey(PLAYER_HTML);
+  assert.ok(Buffer.isBuffer(key));
+  assert.equal(key.length, 32);
+});
+
+test('parsePlayerPage descifra el enlace del host', () => {
+  const embeds = parsePlayerPage(PLAYER_HTML);
+  assert.equal(embeds.length, 1);
+  assert.equal(embeds[0].server, 'minochinos');
+  assert.equal(embeds[0].lang, 'LAT');
+  assert.equal(embeds[0].url, PLAIN_URL);
+});
+
+test('findPlayerUrls detecta el reproductor prioritario', () => {
+  const html = `
+    <div data-embed="&lt;iframe src=&quot;/vidurl/tt1234567/&quot; width=&quot;600&quot;&gt;&lt;/iframe&gt;"></div>
+    <iframe src="https://embed69.org/f/tt1234567/"></iframe>
+    <iframe src="https://waaw.to/e/abc"></iframe>`;
+  const urls = findPlayerUrls(html);
+  assert.equal(urls[0], '/vidurl/tt1234567/');
+  assert.ok(urls.includes('https://embed69.org/f/tt1234567/'));
+});
+
+test('solvePow encuentra la clave de la prueba de trabajo', () => {
+  const challenge = 'abc';
+  const salt = 'sal';
+  const key = solvePow(challenge, 4, salt, 5000);
+  assert.ok(key);
+  assert.equal(key.length, 32);
+  assert.deepEqual(key, solvePow(challenge, 4, salt, 5000));
+  assert.equal(solvePow(challenge, 8, salt, 20), null);
+});
+
+test('decodeDottedLink decodifica el formato antiguo', () => {
+  const inner = Buffer.from(JSON.stringify({ link: 'https://ejemplo.com/hls.m3u8' })).toString('base64');
+  const dotted = 'aaa.' + inner.replace(/\+/g, '-').replace(/\//g, '_') + '.bbb';
+  assert.equal(decodeDottedLink(dotted), 'https://ejemplo.com/hls.m3u8');
+});
+
+test('unpackPacker desempaqueta sin eval', () => {
+  const dict = ['hls4', 'file', 'var', 'links'];
+  const payload = "eval(function(p,a,c,k,e,d){e=function(c){return c.toString(36)};if(!''.replace(/^/,String)){while(c--){d[c.toString(36)]=k[c]||c.toString(36)}k=[function(e){return d[e]}];e=function(){return'\\w+'};c=1};while(c--){if(k[c]){p=p.replace(new RegExp('\\b'+e(c)+'\\b','g'),k[c])}}return p}('var\\ links\\ =\\ {hls4:\\ \\'https://h/m.m3u8\\'}\\ ;',62,4,'hls4|file|var|links'.split('|'),0,{}))";
+  const out = unpackPacker(payload);
+  assert.ok(out);
+  assert.match(out, /hls4/);
+});
+
+test('parseDataEmbed lee el reproductor de moviemaster', () => {
+  const html = `<div data-embed="&lt;iframe src=&quot;https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT&quot; data-pass=&quot;/api/player-pass?ref=https://demo.moviemaster.lat/movie/x&quot; allowfullscreen&gt;&lt;/iframe&gt;"></div>`;
+  const emb = parseDataEmbed(html, 'https://demo.moviemaster.lat');
+  assert.equal(emb.src, 'https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT');
+  assert.ok(emb.pass.includes('/api/player-pass'));
+  const parsed = parseEmbedSrc(emb.src);
+  assert.equal(parsed.tmdb, '1423191');
+  assert.equal(parsed.type, 'movie');
+});
+
+test('extractTmdb lee el id de TMDB', () => {
+  assert.deepEqual(extractTmdb('https://www.themoviedb.org/movie/1423191'), { tmdb: '1423191', type: 'movie' });
+  assert.deepEqual(extractTmdb('https://www.themoviedb.org/tv/94605'), { tmdb: '94605', type: 'tv' });
+});
+
+test('parseTarget normaliza urls codificadas', () => {
+  const url = 'https%3A%2F%2Fflixlatam.com%2Fpelicula%2Fkill-aCckV8';
+  const t = parseTarget('movie', url);
+  assert.equal(t.site, 'flixlatam');
+  assert.equal(t.slug, 'kill-aCckV8');
+  assert.equal(t.kind, 'movie');
+});
+
+test('parseTarget entiende tt de episodio', () => {
+  const t = parseTarget('series', 'tt0944947:3:1');
+  assert.equal(t.site, 'imdb');
+  assert.equal(t.imdb, 'tt0944947');
+  assert.equal(t.season, 3);
+  assert.equal(t.episode, 1);
+});
+
+test('parseTarget entiende flixlatam:slug', () => {
+  assert.deepEqual(parseTarget('movie', 'flixlatam:kill-aCckV8'), {
+    site: 'flixlatam', kind: 'movie', slug: 'kill-aCckV8',
+  });
+  assert.deepEqual(parseTarget('series', 'flixlatam:got:1:2'), {
+    site: 'flixlatam', kind: 'series', slug: 'got', season: 1, episode: 2,
+  });
+});
+
+test('sha256 de la clave coincide con el hex esperado', () => {
+  const key = sha256Bytes('abc' + 'sal');
+  assert.equal(key.toString('hex'), createHash('sha256').update('abcsal').digest('hex'));
+});
+
+test('aesDecryptCbc descifra un payload válido', () => {
+  const key = Buffer.alloc(32, 7);
+  const iv = Buffer.alloc(16, 3);
+  const c = createCipheriv('aes-256-cbc', key, iv);
+  const payload = Buffer.concat([iv, c.update('hola-mundo', 'utf8'), c.final()]).toString('base64');
+  assert.equal(aesDecryptCbc(payload, key), 'hola-mundo');
+});

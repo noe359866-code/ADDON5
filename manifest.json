@@ -1,0 +1,25 @@
+{
+  "id": "com.noe359866.flixlatam.moviemaster",
+  "version": "1.0.0",
+  "name": "FlixLatam + MovieMaster (solo streams)",
+  "description": "Resuelve streams reproducibles de flixlatam.com y demo.moviemaster.lat. No incluye catálogos: solo el recurso stream.",
+  "resources": [
+    "stream"
+  ],
+  "types": [
+    "movie",
+    "series"
+  ],
+  "catalogs": [],
+  "idPrefixes": [
+    "tt",
+    "flixlatam:",
+    "moviemaster:",
+    "https:",
+    "http:",
+    "https%3A",
+    "http%3A"
+  ],
+  "logo": "https://flixlatam.com/favicon.ico",
+  "background": "https://demo.moviemaster.lat/content/uploads/brand/social-33e57c904b33.jpg"
+}

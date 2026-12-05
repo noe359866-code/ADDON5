@@ -1,0 +1,115 @@
+// Cliente HTTP mínimo sobre el fetch global, con User-Agent y referer propios.
+export const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
+
+export function defaultHeaders() {
+  return {
+    'User-Agent': USER_AGENT,
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.5',
+  };
+}
+
+// Devuelve { text, status, url, headers } o null. Nunca lanza.
+export async function fetchText(url, {
+  referer,
+  headers = {},
+  timeoutMs = 12000,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchImpl !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { ...defaultHeaders(), ...(referer ? { Referer: referer } : {}), ...headers },
+    });
+    if (!res || res.status < 200 || res.status >= 300) return null;
+    const text = await res.text();
+    return { text, status: res.status, url: res.url || url, headers: res.headers };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchJson(url, opts = {}) {
+  const res = await fetchText(url, {
+    ...opts,
+    headers: { Accept: 'application/json, text/plain, */*', ...(opts.headers || {}) },
+  });
+  if (!res) return null;
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+}
+
+// POST application/x-www-form-urlencoded, devuelve el texto o null.
+export async function postForm(url, body, {
+  referer,
+  headers = {},
+  timeoutMs = 12000,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchImpl !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        ...defaultHeaders(),
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(referer ? { Referer: referer } : {}),
+        ...headers,
+      },
+      body,
+    });
+    if (!res || res.status < 200 || res.status >= 300) return null;
+    return { text: await res.text(), status: res.status, url: res.url || url, headers: res.headers };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function originOf(url) {
+  const m = String(url || '').match(/^(https?:\/\/[^/]+)/i);
+  return m ? m[1] : '';
+}
+
+// Resuelve una URL relativa contra una base.
+export function resolveUrl(base, relative) {
+  const value = String(relative || '');
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith('//')) return 'https:' + value;
+  const origin = originOf(base);
+  if (value.startsWith('/')) return origin + value;
+  const clean = String(base).split('?')[0].split('#')[0];
+  const slash = clean.lastIndexOf('/');
+  return clean.slice(0, slash + 1) + value;
+}
+
+const ENTITIES = {
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#039;': "'",
+  '&#39;': "'",
+  '&apos;': "'",
+  '&nbsp;': ' ',
+  '&amp;': '&',
+};
+
+export function decodeEntities(value) {
+  return String(value || '')
+    .replace(/&lt;|&gt;|&quot;|&#039;|&#39;|&apos;|&nbsp;|&amp;/g, (m) => ENTITIES[m] ?? m);
+}
