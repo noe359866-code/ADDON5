@@ -100,6 +100,27 @@ for (const caso of casos) {
 
 const ok = resultados.filter((r) => r.estado === 'ok').length;
 console.log(`\nResumen: ${ok}/${resultados.length} casos resolvieron streams.`);
+
+// Reporte en markdown (se publica como resumen del check run para poder leerlo
+// sin acceder a los logs de Actions).
+const lineas = [
+  `# Verificación de streams en vivo`,
+  '',
+  `Base: \`${BASE}\` · Fecha: ${new Date().toISOString()}`,
+  '',
+  '| Caso | Estado | Streams | Muestra | Sondeo |',
+  '|---|---|---:|---|---|',
+  ...resultados.map((r) => `| ${r.caso} | ${r.estado === 'ok' ? 'OK' : 'fallo'} | ${r.resueltos} | ${r.muestra || ''} | ${r.sondeo || ''} |`),
+  '',
+  `**Resumen: ${ok}/${resultados.length} casos resolvieron streams.**`,
+];
+try {
+  const fs = await import('node:fs');
+  fs.writeFileSync(process.env.REPORTE_FILE || 'reporte.md', lineas.join('\n') + '\n');
+} catch {
+  /* el reporte es opcional */
+}
+
 if (ok === 0) {
   console.error('NINGÚN CASO RESOLVIÓ STREAMS');
   process.exit(1);

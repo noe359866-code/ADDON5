@@ -8,9 +8,6 @@ on:
   push:
     branches:
       - arena/07e8344e-addon5
-  pull_request:
-    branches:
-      - main
 
 jobs:
   tests:
@@ -30,6 +27,10 @@ jobs:
     name: Resolución real
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      checks: write
+    env:
+      REPORTE_FILE: reporte.md
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -54,6 +55,12 @@ jobs:
         env:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
+
+      - name: Publicar reporte en el check run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish-summary.mjs
 
       - name: Log del add-on (si falla)
         if: failure()
