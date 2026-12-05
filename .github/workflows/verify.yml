@@ -55,23 +55,6 @@ jobs:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
 
-      - name: Autocomprobación Anubis en vivo (temporal)
-        run: |
-          node --input-type=module -e '
-          import { fetchRaw } from "./src/http.js";
-          import { extractAnubisChallenge, fetchWithAnubis } from "./src/anubis.js";
-          const urls = ["https://lists.ffmpeg.org/", "https://embed69.org/f/tt35538033/"];
-          for (const url of urls) {
-            const raw = await fetchRaw(url, { headers: { "User-Agent": "curl/8.0.0", Accept: "*/*" } });
-            const ch = raw ? extractAnubisChallenge(raw.text) : null;
-            const status = raw ? raw.status : "null";
-            const bytes = raw ? raw.text.length : 0;
-            const snippet = raw ? raw.text.replace(/\s+/g, " ").slice(0, 2500) : "";
-            const flags = ["cloudflare", "challenge-platform", "anubis", "just a moment", "captcha", "attention required", "error 1020", "access denied"].filter((k) => (raw ? raw.text : "").toLowerCase().includes(k)).join(",");
-            console.log("::notice title=anubis::" + url + " status=" + status + " bytes=" + bytes + " reto=" + (ch ? ch.algorithm + "/" + ch.difficulty : "no") + " flags=" + flags + " body=" + encodeURIComponent(snippet));
-          }
-          '
-
       # El reporte se anota en el check run: los logs de Actions no se pueden
       # descargar desde el sandbox de desarrollo.
       - name: Anotar el reporte en el check run
