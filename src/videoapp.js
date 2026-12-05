@@ -75,6 +75,13 @@ function titleOf(html) {
   return title ? decodeHtml(title.replace(/<[^>]+>/g, '').trim()) : '';
 }
 
+function safePageLabel(value) {
+  try {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname}`;
+  } catch { return 'URL inválida'; }
+}
+
 function buildVideoAppUrl(target) {
   if (target.url) return target.url;
   const id = String(target.tmdbId || '');
@@ -107,13 +114,13 @@ export async function resolveVideoApp(target, opts = {}) {
       timeoutMs: opts.timeoutMs || 15000,
     });
     if (!page) {
-      log(`sin respuesta ${currentUrl}`);
+      log(`sin respuesta ${safePageLabel(currentUrl)}`);
       return [];
     }
     lastTitle ||= titleOf(page.text);
     const media = extractVideoAppHls(page.text);
     if (media) {
-      log(`HLS encontrado desde ${currentUrl}`);
+      log(`HLS encontrado desde ${safePageLabel(currentUrl)}`);
       return [{
         name: 'VideoApp · HLS',
         title: lastTitle || 'VideoApp',
@@ -129,7 +136,7 @@ export async function resolveVideoApp(target, opts = {}) {
     }
     const frame = extractVideoAppFrame(page.text, page.url || currentUrl);
     if (!frame) {
-      log(`sin iframe de Vimeos en ${currentUrl}`);
+      log(`sin iframe de Vimeos en ${safePageLabel(currentUrl)}`);
       return [];
     }
     currentReferer = page.url || currentUrl;
