@@ -1,0 +1,64 @@
+name: Verificar streams reales
+
+# GitHub Actions sí tiene salida a internet, a diferencia del sandbox de
+# desarrollo: aquí se comprueba que el add-on resuelve de verdad contra
+# flixlatam.com y demo.moviemaster.lat.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/07e8344e-addon5
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  tests:
+    name: Tests unitarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  resolver:
+    name: Resolución real
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      - name: Arrancar el add-on
+        run: |
+          PORT=7000 npm start > addon.log 2>&1 &
+          echo $! > addon.pid
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:7000/health >/dev/null; then
+              echo "add-on activo"; exit 0
+            fi
+            sleep 1
+          done
+          echo "no arrancó; log:"; cat addon.log; exit 1
+
+      - name: Probar flixlatam y moviemaster en vivo
+        env:
+          CHECK_STREAMS: '1'
+        run: node scripts/verify-streams.mjs
+
+      - name: Log del add-on (si falla)
+        if: failure()
+        run: cat addon.log
+
+      - name: Apagar el add-on
+        if: always()
+        run: kill "$(cat addon.pid)" 2>/dev/null || true
