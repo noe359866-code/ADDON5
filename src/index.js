@@ -108,11 +108,20 @@ function createApp() {
       fetchLog.push(String(url));
       return globalThis.fetch(url, init);
     };
+    const trace = [];
     const streams = await resolveStreams(req.params.type, req.params.id, {
       ...runtimeOpts,
       fetchImpl,
+      trace,
     });
-    res.json({ id: req.params.id, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, streams });
+    res.json({
+      id: req.params.id,
+      type: req.params.type,
+      elapsedMs: Date.now() - started,
+      fetches: fetchLog,
+      trace,
+      streams,
+    });
   });
 
   app.use((_req, res) => {

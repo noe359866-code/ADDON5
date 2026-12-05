@@ -174,16 +174,27 @@ export async function resolveMoviemaster(target, opts = {}) {
   const base = opts.moviemasterBase || DEFAULT_BASE;
   const fallbackApi = opts.moviemasterApi || DEFAULT_API;
   const streams = [];
+  const trace = opts.trace || null;
+  const log = (msg) => { if (trace) trace.push(String(msg)); };
 
   const pageUrl = buildPageUrl(target, base);
+  log('pageUrl=' + pageUrl);
   if (!pageUrl) return streams;
 
   const page = await fetchText(pageUrl, { ...opts, referer: base + '/' });
-  if (!page) return streams;
+  if (!page) {
+    log('ficha: sin respuesta');
+    return streams;
+  }
+  log('ficha: ' + page.status + ' bytes=' + page.text.length);
+
+  const infoTmdb = extractTmdb(page.text);
+  log('tmdb en ficha=' + JSON.stringify(infoTmdb));
 
   let embed = parseDataEmbed(page.text, base);
   let src = embed && embed.src;
   const passUrl = embed && embed.pass;
+  log('data-embed=' + JSON.stringify(embed));
 
   if (!src) {
     // Alternativa: deducir el id de TMDB del JSON-LD y construir el embed.
@@ -195,19 +206,27 @@ export async function resolveMoviemaster(target, opts = {}) {
       src = `${fallbackApi}/embed/${type}/${info.tmdb}`
         + (type === 'tv' ? `/${season}/${episode}` : '')
         + '?lang=LAT';
+    log('src deducido=' + src);
     }
   }
-  if (!src) return streams;
+  if (!src) {
+    log('sin src de embed');
+    return streams;
+  }
 
   const origin = originOf(src);
   const pass = await getPass(passUrl, pageUrl, opts);
+  log('pass=' + (pass ? pass.slice(0, 12) + '…' : null));
   const ui = pass ? await getUi(src, pass, opts) : null;
+  log('ui=' + (ui ? ui.slice(0, 12) + '…' : null));
   const servers = await getServers(src, pass, ui, opts);
+  log('servers=' + servers.length);
   if (!servers.length) return streams;
 
   const counted = {};
   for (const server of servers) {
     const data = await getVideo(src, server, pass, ui, opts);
+    log('video ' + (server.id || server.k) + ' -> ' + (data && data.url ? data.url.slice(0, 90) : 'null'));
     if (!data || !data.url) continue;
     const lang = langLabel(server.lang);
     counted[lang] = (counted[lang] || 0) + 1;

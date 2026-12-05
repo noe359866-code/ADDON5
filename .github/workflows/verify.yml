@@ -58,10 +58,22 @@ jobs:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
 
+      - name: Inspeccionar moviemaster
+        if: always()
+        env:
+          INSPECT_FILE: inspect-mm.txt
+        run: node scripts/inspect-mm.mjs
+
       - name: Anotar el reporte en el check run
         if: always()
         env:
           REPORTE_FILE: reporte.md
+        run: node scripts/annotate.mjs
+
+      - name: Anotar la inspección de moviemaster
+        if: always()
+        env:
+          REPORTE_FILE: inspect-mm.txt
         run: node scripts/annotate.mjs
 
       - name: Publicar reporte (check run + PR)
