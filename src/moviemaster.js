@@ -90,7 +90,9 @@ async function getPass(passUrl, referer, opts) {
 async function getUi(src, pass, opts) {
   const sep = src.includes('?') ? '&' : '?';
   const url = src + sep + 'pass=' + encodeURIComponent(pass);
-  const res = await fetchText(url, { ...opts, referer: originOf(src) + '/' });
+  // El API exige el Referer del sitio (demo.moviemaster.lat), no el suyo propio.
+  const ref = (opts.moviemasterBase || DEFAULT_BASE) + '/';
+  const res = await fetchText(url, { ...opts, referer: ref });
   if (opts.trace) {
     opts.trace.push(res
       ? `embed ${res.status}: ${res.text.slice(0, 400)}`
@@ -107,6 +109,7 @@ async function getServers(src, pass, ui, opts) {
   if (!emb) return [];
   const qs = playerParams(emb);
   const origin = originOf(src);
+  const ref = (opts.moviemasterBase || DEFAULT_BASE) + '/';
   const suffixes = [];
   if (pass) suffixes.push('&pass=' + encodeURIComponent(pass));
   if (ui) suffixes.push('&ui=' + encodeURIComponent(ui));
@@ -114,7 +117,7 @@ async function getServers(src, pass, ui, opts) {
   for (const suffix of suffixes) {
     const res = await fetchText(origin + '/servers?' + qs + suffix, {
       ...opts,
-      referer: origin + '/',
+      referer: ref,
       headers: { Accept: 'application/json' },
     });
     if (opts.trace) {
@@ -139,6 +142,7 @@ async function getVideo(src, server, pass, ui, opts) {
   if (!emb) return null;
   const qs = playerParams(emb);
   const origin = originOf(src);
+  const ref = (opts.moviemasterBase || DEFAULT_BASE) + '/';
   const base = origin + '/video?' + qs
     + '&noiframe=1&embed=' + encodeURIComponent(server.id || server.k)
     + '&r=1';
@@ -149,7 +153,7 @@ async function getVideo(src, server, pass, ui, opts) {
   for (const suffix of suffixes) {
     const res = await fetchText(base + suffix, {
       ...opts,
-      referer: origin + '/',
+      referer: ref,
       headers: { Accept: 'application/json' },
     });
     if (opts.trace) {
