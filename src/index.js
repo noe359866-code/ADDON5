@@ -10,12 +10,12 @@ import { fetchText } from './http.js';
 const PORT = Number(process.env.PORT) || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const FLIXLATAM_BASE = process.env.FLIXLATAM_BASE || 'https://flixlatam.com';
-const MOVIEMASTER_BASE = process.env.MOVIEMASTER_BASE || 'https://demo.moviemaster.lat';
+const GNULAHD_BASE = process.env.GNULAHD_BASE || 'https://ww3.gnulahd.nu';
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
 
 const runtimeOpts = {
   flixlatamBase: FLIXLATAM_BASE,
-  moviemasterBase: MOVIEMASTER_BASE,
+  gnulahdBase: GNULAHD_BASE,
 };
 
 // --- Implementación con el SDK oficial --------------------------------------
@@ -65,11 +65,11 @@ function createApp() {
       res.json({
         html: '<!doctype html><html lang="es"><head><meta charset="utf-8">'
           + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-          + '<title>FlixLatam + MovieMaster</title>'
+          + '<title>FlixLatam + GnulaHD</title>'
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
-          + '</head><body><h1>FlixLatam + MovieMaster (solo streams)</h1>'
-          + '<p>Este add-on resuelve streams de flixlatam.com y demo.moviemaster.lat. '
+          + '</head><body><h1>FlixLatam + GnulaHD (solo streams)</h1>'
+          + '<p>Este add-on resuelve streams de flixlatam.com y gnulahd.nu. '
           + 'No incluye catálogos: configúralo con un add-on de catálogo (IMDb/TMDB) '
           + 'y reproduce la película o serie.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`

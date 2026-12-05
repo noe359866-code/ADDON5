@@ -1,7 +1,7 @@
 # Blueprint de Render: un solo servicio web Node que sirve el add-on de Stremio.
 services:
   - type: web
-    name: stremio-flixlatam-moviemaster
+    name: stremio-flixlatam-gnulahd
     runtime: node
     plan: free
     region: oregon
@@ -17,5 +17,5 @@ services:
         value: 10000
       - key: FLIXLATAM_BASE
         value: https://flixlatam.com
-      - key: MOVIEMASTER_BASE
-        value: https://demo.moviemaster.lat
+      - key: GNULAHD_BASE
+        value: https://ww3.gnulahd.nu

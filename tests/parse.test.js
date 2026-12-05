@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import {
   extractDataLink, deriveAesKey, parsePlayerPage, findPlayerUrls,
 } from '../src/flixlatam.js';
-import { parseDataEmbed, parseEmbedSrc, extractTmdb } from '../src/moviemaster.js';
 import { parseTarget } from '../src/resolve.js';
 import { unpackPacker } from '../src/packer.js';
 import { aesDecryptCbc, sha256Bytes, solvePow, decodeDottedLink } from '../src/crypto.js';
+import {
+  decodeGnrdPayload, extractPlayerCiphertext, parsePlayerPayload,
+  extractInlineCredentials, extractEpisodeCards,
+} from '../src/gnulahd.js';
 import { createCipheriv, createHash } from 'node:crypto';
 
 const CHALLENGE = 'RE9NQUlORV9DSEFMTEVOR0U=';
@@ -85,19 +88,54 @@ test('unpackPacker desempaqueta sin eval', () => {
   assert.match(out, /hls4/);
 });
 
-test('parseDataEmbed lee el reproductor de moviemaster', () => {
-  const html = `<div data-embed="&lt;iframe src=&quot;https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT&quot; data-pass=&quot;/api/player-pass?ref=https://demo.moviemaster.lat/movie/x&quot; allowfullscreen&gt;&lt;/iframe&gt;"></div>`;
-  const emb = parseDataEmbed(html, 'https://demo.moviemaster.lat');
-  assert.equal(emb.src, 'https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT');
-  assert.ok(emb.pass.includes('/api/player-pass'));
-  const parsed = parseEmbedSrc(emb.src);
-  assert.equal(parsed.tmdb, '1423191');
-  assert.equal(parsed.type, 'movie');
+test('decodeGnrdPayload descifra Base64 url-safe + XOR gN7d', () => {
+  const json = JSON.stringify({ langs: [{ label: 'Latino', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/abc' }] }] });
+  const raw = Buffer.from(json, 'utf8');
+  const key = Buffer.from('gN7d', 'utf8');
+  const xored = Buffer.alloc(raw.length);
+  for (let i = 0; i < raw.length; i += 1) xored[i] = raw[i] ^ key[i & 3];
+  const b64 = xored.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const decoded = decodeGnrdPayload(b64);
+  assert.equal(decoded, json);
 });
 
-test('extractTmdb lee el id de TMDB', () => {
-  assert.deepEqual(extractTmdb('https://www.themoviedb.org/movie/1423191'), { tmdb: '1423191', type: 'movie' });
-  assert.deepEqual(extractTmdb('https://www.themoviedb.org/tv/94605'), { tmdb: '94605', type: 'tv' });
+test('extractPlayerCiphertext acepta JSON y texto entre comillas', () => {
+  assert.equal(extractPlayerCiphertext('{"p":"ABC"}'), 'ABC');
+  assert.equal(extractPlayerCiphertext('"XYZ"'), 'XYZ');
+  assert.equal(extractPlayerCiphertext('   '), null);
+});
+
+test('parsePlayerPayload lee idiomas y servidores', () => {
+  const decoded = JSON.stringify({
+    langs: [
+      { label: 'LAT', flag: '🇲🇽', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/abc' }] },
+      { label: 'SUB', servers: [{ title: 'Voe', src: 'https://voe.sx/e/zzz' }] },
+    ],
+    dl: [{ name: '1fichier', lang: 'CAST', url: 'https://1fichier.com/?x' }],
+  });
+  const payload = parsePlayerPayload(decoded);
+  assert.equal(payload.langs.length, 2);
+  assert.equal(payload.langs[0].label, 'Latino');
+  assert.equal(payload.langs[0].servers[0].src, 'https://vidara.to/e/abc');
+  assert.equal(payload.langs[1].label, 'Subtitulado');
+  assert.equal(payload.downloads.length, 1);
+  assert.equal(payload.downloads[0].lang, 'Español');
+});
+
+test('extractInlineCredentials lee _gnrdPid y _gnrdTok', () => {
+  const html = `<script>var _gnrdPid = 525774, _gnrdTok = "abcDEF123";</script>`;
+  assert.deepEqual(extractInlineCredentials(html), { pid: '525774', tok: 'abcDEF123' });
+});
+
+test('extractEpisodeCards lee las tarjetas de episodio', () => {
+  const html = `<a class="gnrd-epc" href="/the-crown-6x10/" data-id="9988" data-t="tok1"><span class="gnrd-epc-n">6x10</span></a>`
+    + `<a class="gnrd-epc" href="/the-crown-6x09/" data-id="9987" data-t="tok2" data-s="6" data-e="9"></a>`;
+  const cards = extractEpisodeCards(html);
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].season, 6);
+  assert.equal(cards[0].episode, 10);
+  assert.equal(cards[0].id, '9988');
+  assert.equal(cards[1].episode, 9);
 });
 
 test('parseTarget normaliza urls codificadas', () => {
@@ -122,6 +160,23 @@ test('parseTarget entiende flixlatam:slug', () => {
   });
   assert.deepEqual(parseTarget('series', 'flixlatam:got:1:2'), {
     site: 'flixlatam', kind: 'series', slug: 'got', season: 1, episode: 2,
+  });
+});
+
+test('parseTarget entiende gnulahd', () => {
+  const url = parseTarget('movie', 'https://ww3.gnulahd.nu/ver/pacifico/');
+  assert.equal(url.site, 'gnulahd');
+  assert.equal(url.slug, 'pacifico');
+  const ep = parseTarget('series', 'https://ww3.gnulahd.nu/the-crown-6x10/');
+  assert.equal(ep.site, 'gnulahd');
+  assert.equal(ep.slug, 'the-crown');
+  assert.equal(ep.season, 6);
+  assert.equal(ep.episode, 10);
+  assert.deepEqual(parseTarget('movie', 'gnulahd:pacifico'), {
+    site: 'gnulahd', kind: 'movie', slug: 'pacifico',
+  });
+  assert.deepEqual(parseTarget('series', 'gnulahd:the-crown-2x05'), {
+    site: 'gnulahd', kind: 'series', slug: 'the-crown', season: 2, episode: 5,
   });
 });
 

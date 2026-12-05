@@ -53,6 +53,38 @@ export async function fetchJson(url, opts = {}) {
   }
 }
 
+// POST application/json, devuelve el objeto parseado o null.
+export async function postJson(url, body, {
+  referer,
+  headers = {},
+  timeoutMs = 12000,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchImpl !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        ...defaultHeaders(),
+        'Content-Type': 'application/json',
+        ...(referer ? { Referer: referer } : {}),
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res || res.status < 200 || res.status >= 300) return null;
+    return JSON.parse(await res.text());
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // POST application/x-www-form-urlencoded, devuelve el texto o null.
 export async function postForm(url, body, {
   referer,

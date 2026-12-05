@@ -68,44 +68,89 @@ test('pipeline flixlatam por IMDb', async () => {
   assert.equal(streams[0].url, VIDHIDE_URL);
 });
 
-const mm = {
-  'https://demo.moviemaster.lat/movie/foo-2026': `<html><head>
-    <script type="application/ld+json">{"sameAs":["https://www.themoviedb.org/movie/1423191"]}</script>
-  </head><body>
-    <div data-embed="&lt;iframe src=&quot;https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT&quot; data-pass=&quot;/api/player-pass?ref=x&quot; allowfullscreen&gt;&lt;/iframe&gt;"></div>
-  </body></html>`,
-  'https://demo.moviemaster.lat/api/player-pass?ref=x': '{"ok":true,"pass":"PASE123"}',
-  'https://api-encrypted.moviemaster.lat/embed/movie/1423191?lang=LAT&pass=PASE123':
-    '<html><script>window.PM_UI = "UI-XYZ";</script></html>',
-  'https://api-encrypted.moviemaster.lat/servers?tmdb=1423191&type=movie&pass=PASE123&ui=UI-XYZ':
-    '{"servers":[{"id":"srv1","lang":"LAT","site":"auto"},{"id":"srv2","lang":"ESP"}]}',
-  'https://api-encrypted.moviemaster.lat/video?tmdb=1423191&type=movie&noiframe=1&embed=srv1&r=1&ui=UI-XYZ&pass=PASE123':
-    '{"url":"https://cdn.mm.test/movie/master.m3u8","type":"hls"}',
-  'https://api-encrypted.moviemaster.lat/video?tmdb=1423191&type=movie&noiframe=1&embed=srv2&r=1&ui=UI-XYZ&pass=PASE123':
-    '{"url":"https://cdn.mm.test/movie/master-esp.m3u8","type":"hls"}',
-};
+const XOR_KEY = Buffer.from('gN7d', 'utf8');
+const VIDARA_HLS = 'https://cdn.vidara.test/hls/master.m3u8';
 
-function mmFetch(url) {
-  const u = new URL(String(url));
-  const path = u.pathname;
-  const embed = u.searchParams.get('embed') || '';
-  for (const k of Object.keys(mm)) {
-    const ku = new URL(k);
-    if (ku.pathname !== path) continue;
-    if (embed && ku.searchParams.get('embed') && ku.searchParams.get('embed') !== embed) continue;
-    return { ok: true, status: 200, text: async () => mm[k], url: String(url) };
-  }
-  throw new Error('404 ' + url);
+function xorEncode(json) {
+  const raw = Buffer.from(json, 'utf8');
+  const out = Buffer.alloc(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw[i] ^ XOR_KEY[i & 3];
+  return out.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-test('pipeline moviemaster: ficha → pass → ui → servidores → vídeo', async () => {
-  const streams = await resolveStreams('movie', 'https://demo.moviemaster.lat/movie/foo-2026', {
-    moviemasterBase: 'https://demo.moviemaster.lat',
-    fetchImpl: async (url) => mmFetch(url),
+const gnulaPayload = {
+  langs: [
+    { label: 'Latino', flag: '🇲🇽', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/abc123' }] },
+  ],
+  dl: [],
+};
+const gnulaCipher = xorEncode(JSON.stringify(gnulaPayload));
+
+const gnulaCalls = [];
+const gnulaFetch = async (url, init) => {
+  const method = (init && init.method) || 'GET';
+  const body = init && init.body;
+  gnulaCalls.push(method + ' ' + url + (body ? ' ' + body : ''));
+  const u = String(url);
+  if (method === 'GET' && u === 'https://ww3.gnulahd.nu/ver/pacifico/') {
+    return {
+      ok: true, status: 200, url: u,
+      text: async () => '<html><script>var _gnrdPid = 525774, _gnrdTok = "tokXYZ";</script></html>',
+    };
+  }
+  if (method === 'GET' && u.includes('/wp-json/gnrd/v1/player')) {
+    return { ok: true, status: 200, url: u, text: async () => JSON.stringify({ p: gnulaCipher }) };
+  }
+  if (method === 'POST' && u === 'https://vidara.to/api/stream') {
+    return {
+      ok: true, status: 200, url: u,
+      text: async () => JSON.stringify({ streaming_url: VIDARA_HLS }),
+    };
+  }
+  throw new Error('404 ' + u);
+};
+
+test('pipeline gnulahd: ficha → credenciales → player → Vidara', async () => {
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', {
+    gnulahdBase: 'https://ww3.gnulahd.nu',
+    fetchImpl: gnulaFetch,
   });
-  assert.equal(streams.length, 2);
-  assert.ok(streams.every((s) => /m3u8/.test(s.url)));
-  assert.deepEqual(streams.map((s) => s.name).sort(), [
-    'MovieMaster · Español · Opción 1', 'MovieMaster · Latino · Opción 1',
-  ]);
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, VIDARA_HLS);
+  assert.match(streams[0].name, /GnulaHD/);
+  assert.match(streams[0].name, /Latino/);
+  assert.equal(streams[0].behaviorHints.notWebReady, true);
+  assert.ok(gnulaCalls.some((c) => c.startsWith('GET https://ww3.gnulahd.nu/wp-json/gnrd/v1/player')));
+  assert.ok(gnulaCalls.some((c) => c.startsWith('POST https://vidara.to/api/stream')));
+});
+
+test('pipeline gnulahd: episodio por tarjeta gnrd-epc', async () => {
+  const payload = {
+    langs: [{ label: 'Subtitulado', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/zzz' }] }],
+    dl: [],
+  };
+  const cipher = xorEncode(JSON.stringify(payload));
+  const fetchImpl = async (url, init) => {
+    const method = (init && init.method) || 'GET';
+    const u = String(url);
+    if (method === 'GET' && u === 'https://ww3.gnulahd.nu/the-crown-2x05/') {
+      return {
+        ok: true, status: 200, url: u,
+        text: async () => '<a class="gnrd-epc" href="/the-crown-2x05/" data-id="777" data-t="tok2"></a>',
+      };
+    }
+    if (method === 'GET' && u.includes('/wp-json/gnrd/v1/player')) {
+      return { ok: true, status: 200, url: u, text: async () => JSON.stringify({ p: cipher }) };
+    }
+    if (method === 'POST' && u === 'https://vidara.to/api/stream') {
+      return { ok: true, status: 200, url: u, text: async () => JSON.stringify({ streaming_url: VIDARA_HLS }) };
+    }
+    throw new Error('404 ' + u);
+  };
+  const streams = await resolveStreams('series', 'https://ww3.gnulahd.nu/the-crown-2x05/', {
+    gnulahdBase: 'https://ww3.gnulahd.nu',
+    fetchImpl,
+  });
+  assert.equal(streams.length, 1);
+  assert.match(streams[0].name, /Subtitulado/);
 });

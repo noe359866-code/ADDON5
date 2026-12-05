@@ -11,9 +11,14 @@ const casos = [
     id: 'https%3A%2F%2Fflixlatam.com%2Fpelicula%2Fkill-aCckV8',
   },
   {
-    nombre: 'moviemaster · ficha',
+    nombre: 'gnulahd · ficha',
     type: 'movie',
-    id: 'https%3A%2F%2Fdemo.moviemaster.lat%2Fmovie%2Fresident-evil-noche-cero-2026',
+    id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fver%2Fpacifico%2F',
+  },
+  {
+    nombre: 'gnulahd · episodio',
+    type: 'series',
+    id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fel-senor-de-los-anillos-los-anillos-de-poder-1x01%2F',
   },
   {
     nombre: 'imdb · embed69 (película)',
