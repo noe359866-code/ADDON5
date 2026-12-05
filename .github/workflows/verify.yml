@@ -58,13 +58,17 @@ jobs:
       - name: Autocomprobación Anubis en vivo (temporal)
         run: |
           node --input-type=module -e '
-          import { fetchWithAnubis } from "./src/anubis.js";
+          import { fetchRaw } from "./src/http.js";
+          import { extractAnubisChallenge, fetchWithAnubis } from "./src/anubis.js";
           const urls = ["https://lists.ffmpeg.org/", "https://embed69.org/f/tt35538033/"];
           for (const url of urls) {
+            const raw = await fetchRaw(url, {});
+            const ch = raw ? extractAnubisChallenge(raw.text) : null;
             const r = await fetchWithAnubis(url, {});
             const status = r ? r.status : "null";
             const bytes = r ? r.text.length : 0;
-            console.log("::notice title=anubis::" + url + " status=" + status + " bytes=" + bytes);
+            const snippet = r ? r.text.replace(/\s+/g, " ").slice(0, 80) : "";
+            console.log("::notice title=anubis::" + url + " primal=" + (raw ? raw.status : "null") + " reto=" + (ch ? ch.algorithm + "/" + ch.difficulty : "no") + " final=" + status + " bytes=" + bytes + " :: " + snippet);
           }
           '
 
