@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       checks: write
+      issues: write
+      pull-requests: read
     env:
       REPORTE_FILE: reporte.md
     steps:
@@ -56,11 +58,14 @@ jobs:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs
 
-      - name: Publicar reporte en el check run
+      - name: Publicar reporte (check run + PR)
         if: always()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/publish-summary.mjs
+        run: |
+          node scripts/publish-summary.mjs
+          node scripts/publish-report.mjs
 
       - name: Log del add-on (si falla)
         if: failure()
