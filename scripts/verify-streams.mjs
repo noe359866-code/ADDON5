@@ -56,6 +56,16 @@ const casos = [
     type: 'series',
     id: 'cyneva:tv:1399:1:1',
   },
+  {
+    nombre: 'tungtube · película (IMDb)',
+    type: 'movie',
+    id: 'tt0099685',
+  },
+  {
+    nombre: 'moviebox · película (IMDb)',
+    type: 'movie',
+    id: 'tt0133093',
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -127,12 +137,14 @@ for (const caso of casos) {
     fila.resueltos = streams.length;
     if (streams.length > 0) {
       fila.estado = 'ok';
-      fila.muestra = `${streams[0].name} -> ${streams[0].url}`;
+      // Las muestras se recortan: GitHub trunca las anotaciones en4096
+      // caracteres y con14 filas el reporte entero se salía del límite.
+      fila.muestra = `${streams[0].name} -> ${String(streams[0].url || '')}`.slice(0, 130);
       if (CHECK_STREAMS) {
         const sondeo = await checkStreamUrl(streams[0]);
-        fila.sondeo = sondeo.error
+        fila.sondeo = (sondeo.error
           ? `sondeo: ${sondeo.error}`
-          : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`;
+          : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`).slice(0, 60);
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
@@ -140,7 +152,7 @@ for (const caso of casos) {
       try {
         const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
         const debug = await debugRes.json();
-        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`;
+        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`.slice(0, 240);
       } catch {
         fila.muestra = 'sin streams (debug no disponible)';
       }
@@ -154,6 +166,49 @@ for (const caso of casos) {
   console.log(`${fila.estado === 'ok' ? 'OK  ' : 'FALLO'} ${fila.caso}: ${fila.resueltos} stream(s)`);
   if (fila.muestra) console.log(`      ${fila.muestra}`);
   if (fila.sondeo) console.log(`      ${fila.sondeo}`);
+}
+
+// Aportación propia de los proveedores cuyo caso también lo resuelve el
+// primario (4movie): el trace lleva su línea «<tag>: N streams».
+const aportaciones = [
+  { tag: 'tungtube', id: 'tt0099685', host: 'media.tung.download' },
+  { tag: 'moviebox', id: 'tt0133093', host: 'aoneroom.com' },
+];
+for (const chequeo of aportaciones) {
+  try {
+    const debugRes = await fetch(`${BASE}/debug/movie/${chequeo.id}`, { signal: AbortSignal.timeout(180000) });
+    const debug = await debugRes.json();
+    const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
+    const propia = trace.find((line) => line.startsWith(`${chequeo.tag}:`)) || '';
+    const fetchLine = trace.find((line) => line.includes(chequeo.host)) || '';
+    const match = propia.match(new RegExp(`^${chequeo.tag}: (\\d+) streams`));
+    const aporto = match ? Number(match[1]) > 0 : false;
+    let extra = '';
+    if (chequeo.tag === 'tungtube') {
+      // ¿Cloudflare deja pasar a los servidores? Endpoint real del sitio.
+      try {
+        const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
+        const direct = await fetch('https://media.tung.download/api/streams/movie/278?hevc=1', {
+          headers: { 'User-Agent': ua, Accept: 'application/json', Referer: 'https://media.tung.download/' },
+          signal: AbortSignal.timeout(15000),
+        });
+        const body = await direct.text();
+        extra = ` · real HTTP ${direct.status} ${String(body).slice(0, 50)}`;
+      } catch (err) {
+        extra = ` · real error ${String(err && err.message ? err.message : err).slice(0, 40)}`;
+      }
+    }
+    resultados.push({
+      caso: `${chequeo.tag} · aportación`,
+      estado: aporto ? 'ok' : 'fallo',
+      resueltos: aporto ? Number(match[1]) : 0,
+      muestra: [propia || 'sin línea propia', fetchLine].filter(Boolean).join(' · ').slice(0, 110) + extra,
+      sondeo: '',
+    });
+    console.log(`${aporto ? 'OK  ' : 'FALLO'} ${chequeo.tag} · aportación: ${propia || 'sin datos'}${extra}`);
+  } catch (err) {
+    console.log(`AVISO comprobación ${chequeo.tag}: ${String(err && err.message ? err.message : err)}`);
+  }
 }
 
 const ok = resultados.filter((r) => r.estado === 'ok').length;

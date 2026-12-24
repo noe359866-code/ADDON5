@@ -2,7 +2,7 @@
   "id": "com.noe359866.flixlatam.gnulahd",
   "version": "1.0.0",
   "name": "Raptor",
-  "description": "Resuelve HLS y archivos de video de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn, DramaHQ, movy.sc, 1flow.st y mp4hydra, más enlaces de CineSrc. No incluye catálogos: solo el recurso stream.",
+  "description": "Resuelve HLS y archivos de video de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn, DramaHQ, movy.sc, 1flow.st, mp4hydra, media.tung.download y movieboxonline.net, más enlaces de CineSrc. No incluye catálogos: solo el recurso stream.",
   "resources": [
     "stream"
   ],

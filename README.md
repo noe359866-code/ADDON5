@@ -14,6 +14,12 @@ Add-on de **Stremio** que resuelve streams desde:
 - **1flow.st** (ciudades de wecollege + servidores peak/dcloud de vidzee, HLS)
 - **mp4hydra.org / mp4hydra.top** (MP4 directo por título con failover entre
   dominios; solo películas)
+- **media.tung.download** (TungTube: lista TMDB + `POST /api/play` con HLS
+  directo; los IDs IMDb pasan por Cinemeta. Cloudflare puede responder403 a
+  clientes de datoscenter: en ese caso no aporta streams)
+- **movieboxonline.net** (MovieBox: búsqueda por título con JWT anónimo y
+  MP4360P–1080P vía `subject/play` con respaldo `subject/download`; el CDN
+  exige Referer del sitio)
 
 Las fuentes nativas entregan HLS, MP4 u otros archivos compatibles con
 Stremio; CineSrc solo documenta un iframe y se sirve como `externalUrl` que
@@ -121,6 +127,10 @@ requiere claves ni una compilación adicional.
 | Película 1Flow | `1flow:278` o `https://www.1flow.st/play?id=278&type=movie` |
 | Episodio 1Flow | `1flow:1399:1:2` o `tmdb:1399:1:2` |
 | Película MP4Hydra | `tt0133093` (busca por título) o `https://mp4hydra.org/watch/{slug}` |
+| Película TungTube | `tt0133093` (vía Cinemeta) o `tmdb:278` |
+| Episodio TungTube | `tt0944947:1:2` o `tmdb:1399:1:2` |
+| Película MovieBox | `tt0133093` (título vía Cinemeta) o `https://movieboxonline.net/movies/{slug-id}` |
+| Episodio MovieBox | `tt0944947:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -263,18 +273,23 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (enlaces externos) |
 | `ONEFLOW_BASE` | `https://www.1flow.st` | Base de 1Flow (Referer del metadato) |
+| `TUNGTUBE_BASE` | `https://media.tung.download` | Base de TungTube (API `/api/streams`) |
+| `TUNGTUBE_DISABLED` | *(vacío)* | `1` desactiva TungTube |
+| `MOVIEBOX_API` | `https://h5-api.aoneroom.com` | Backend BFF de MovieBox |
+| `MOVIEBOX_BASE` | `https://movieboxonline.net` | Sitio MovieBox (proxy de descargas y Referer del CDN) |
+| `MOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva MovieBox |
 | `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
-| `RATE_LIMIT_STREAM_PER_MIN` | `30` | Presupuesto de `/stream` por IP y minuto (token bucket) |
+| `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
 | `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |
-| `RATE_LIMIT_DEBUG_PER_MIN` | `30` | Presupuesto de `/debug` |
+| `RATE_LIMIT_DEBUG_PER_MIN` | `60` | Presupuesto de `/debug` |
 | `RATE_LIMIT_MEDIA_PER_MIN` | `600` | Presupuesto de `/media/...` (segmentos HLS en tránsito) |
 | `RATE_LIMIT_DISABLED` | *(vacío)* | `1` desactiva el límite de peticiones |
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
@@ -289,7 +304,7 @@ El servidor está preparado para servir a muchos clientes a la vez:
   un proveedor caído) y las peticiones simultáneas del mismo título comparten
   una sola resolución. LRU con tope de500 entradas.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
-  presupuestos separados — `/stream`30/min, `/debug`30/min, `/media`600/min,
+  presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
   resto300/min — con `Retry-After` y cabeceras `X-RateLimit-*`. Las IPv6 se
   agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
   de un proxy de confianza (bucle interior o red privada).

@@ -12,11 +12,13 @@ import { resolveMovy } from './movy.js';
 import { resolveCineSrc } from './cinesrc.js';
 import { resolveOneFlow } from './oneflow.js';
 import { resolveMp4Hydra } from './mp4hydra.js';
+import { resolveTungTube } from './tungtube.js';
+import { resolveMovieBox } from './moviebox.js';
 
-// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow y
-// MP4Hydra extraen HLS/MP4 reales; CineSrc solo documenta embed y se sirve
-// como enlace externo. Parsean el ID genérico por su cuenta y devuelven []
-// sin red si no lo entienden.
+// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
+// MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales; CineSrc solo
+// documenta embed y se sirve como enlace externo. Parsean el ID genérico por
+// su cuenta y devuelven [] sin red si no lo entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -24,6 +26,8 @@ export const EXTRA_PROVIDERS = {
   cinesrc: resolveCineSrc,
   oneflow: resolveOneFlow,
   mp4hydra: resolveMp4Hydra,
+  tungtube: resolveTungTube,
+  moviebox: resolveMovieBox,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

@@ -92,6 +92,25 @@ jobs:
           echo "::error::Beamup no autorizó la clave efímera tras sync-github-keys. Revisa que $PUBLIC_HOST esté accesible y que https://github.com/$BEAMUP_GITHUB_USER.keys publique la clave."
           exit 1
 
+      - name: Fijar PUBLIC_BASE_URL (logo y fondo absolutos)
+        env:
+          BEAMUP_URL: ${{ steps.key.outputs.url }}
+        run: |
+          # El router de Beamup entrega a la app un Host interno (el nombre de
+          # la app, sin dominio), de modo que el manifiesto publicaba logo y
+          # fondo rotos (https://<app>/assets/…). PUBLIC_BASE_URL fija el
+          # origen público; el nombre de la app es el subdominio menos el
+          # dominio padre. Si la app todavía no existe (primer despliegue), se
+          # avisa y se continúa: el push de después la crea.
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+              "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "PUBLIC_BASE_URL=$BEAMUP_URL"; then
+            echo "PUBLIC_BASE_URL=$BEAMUP_URL fijado en la app $app"
+          else
+            echo "::warning::No se pudo fijar PUBLIC_BASE_URL en $app (¿primera creación?). El manifiesto usará el Host de la petición."
+          fi
+
       - name: Empujar a Beamup
         id: deploy
         env:
@@ -136,7 +155,7 @@ jobs:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
         run: |
           curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
-          node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); console.log(m.id, m.version);'
+          node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); if (!/^https:\/\/[^/]+\.[^/]+\/assets\/logo\.png$/.test(m.logo||"")) { console.error("logo absoluto inválido (host interno):", m.logo); process.exit(1); } if (!/^https:\/\/[^/]+\.[^/]+\/assets\/hero\.jpg$/.test(m.background||"")) { console.error("fondo absoluto inválido:", m.background); process.exit(1); } console.log(m.id, m.version, m.logo);'
 
       - name: Revocar la clave efímera
         if: always()
