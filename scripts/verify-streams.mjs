@@ -177,15 +177,46 @@ try {
   const aporto = match ? Number(match[1]) > 0 : false;
   const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
   const consultado = fetches.some((entry) => String(entry?.url ?? entry).includes('media.tung.download'));
+  // Sondeo directo con cabeceras de navegador completas + cookies de la
+  // portada: el addon recibe403, hace falta ver qué acepta la API.
+  let directo = '';
+  try {
+    const site = 'https://media.tung.download';
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+    const home = await fetch(`${site}/`, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(15000), redirect: 'follow' });
+    const cookie = (typeof home.headers.getSetCookie === 'function' ? home.headers.getSetCookie() : [])
+      .map((part) => String(part).split(';')[0]).join('; ');
+    const direct = await fetch(`${site}/api/streams?type=movie&imdb=tt0099685`, {
+      headers: {
+        'User-Agent': ua,
+        Accept: 'application/json, text/plain, */*',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        Referer: `${site}/`,
+        Origin: site,
+        'sec-ch-ua': '"Chromium";v="126", "Not(A:Brand";v="24"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"Windows"',
+        'sec-fetch-dest': 'empty',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'same-site',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await direct.text();
+    directo = ` · directo HTTP ${direct.status} ${body.slice(0, 170)}`;
+  } catch (err) {
+    directo = ` · directo error ${String(err && err.message ? err.message : err)}`;
+  }
   resultados.push({
     caso: 'tungtube · aportación',
     estado: aporto ? 'ok' : 'fallo',
     resueltos: aporto ? Number(match[1]) : 0,
     muestra: [propia || (consultado ? 'fetch sin línea tungtube' : 'sin fetch a media.tung.download'), fetchLine]
-      .filter(Boolean).join(' · ').slice(0, 300),
+      .filter(Boolean).join(' · ').slice(0, 170) + directo,
     sondeo: '',
   });
-  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}${fetchLine ? ` (${fetchLine})` : ''}`);
+  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}${fetchLine ? ` (${fetchLine})` : ''}${directo}`);
 } catch (err) {
   console.log(`AVISO comprobación tungtube: ${err && err.message ? err.message : err}`);
 }
