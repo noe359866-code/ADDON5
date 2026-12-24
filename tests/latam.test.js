@@ -113,12 +113,10 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
   assert.equal(await getTitleInfoByTmdb('550', 'movie', { fetchImpl }), null);
 });
 
-test('EXTRA_PROVIDERS registra los latinos, VidSrc y 2Embed (Unlimplay retirado)', () => {
-  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed']) {
+test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
+  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
-  // Unlimplay solo entregaba el embed como enlace externo: prohibido.
-  assert.equal(EXTRA_PROVIDERS.unlimplay, undefined);
 });
 
 /* -------------------------------- Cuevana3K ------------------------------- */
@@ -299,12 +297,9 @@ test('2Embed sin IMDb (numérico pelado) no resuelve', async () => {
   assert.deepEqual(streams, []);
 });
 
-test('Unlimplay: embed externo por IMDb sin tocar la red', async () => {
+test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
   const noNet = async () => { throw new Error('sin red'); };
-  const movie = await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet });
-  assert.equal(movie[0].externalUrl, 'https://unlimplay.com/f/embed/movie/tt0137523');
-
-  const series = await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet });
-  assert.equal(series[0].externalUrl, 'https://unlimplay.com/f/embed/tv/tt0944947/2/3');
-  assert.match(series[0].title, /S02E03/);
+  // Con la red muerta el extractor no sale y no se cae al embed externo.
+  assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet }), []);
+  assert.deepEqual(await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet }), []);
 });

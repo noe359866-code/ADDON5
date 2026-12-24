@@ -9,6 +9,9 @@ import { resolveCinejoy } from './cinejoy.js';
 import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
 import { resolveMapple } from './mapple.js';
+import { resolveCineSrc } from './cinesrc.js';
+import { resolveZoryva } from './zoryva.js';
+import { resolveUnlimplay } from './unlimplay.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -33,11 +36,13 @@ import { validateStreams } from './validate.js';
 // JSON con IDs genéricos, sin duplicar al primario cuando el ID ya es
 // cyneva:. Kaizoku y FrameXTV extraen HLS/MP4 de sus APIs JSON; Cinejoy,
 // el HLS de su puerta wing; Mapple, el de sus hosters tras sesión con PoW.
-// Retirados por entregar solo embeds (está prohibido entregar enlaces
-// externos): CineSrc, Zoryva y Unlimplay no están registrados, y cualquier
-// externalUrl que otro proveedor genere como respaldo se descarta antes de
-// entregar (ver el filtro tras el dedupe). Parsean el ID genérico por su
-// cuenta y devuelven [] sin red si no lo entienden.
+// CineSrc, Zoryva y Unlimplay vuelven con extractores directos de su
+// reproductor (server actions de Next.js en CineSrc, /api/extract en
+// Zoryva, /f.php?_hlsextract=1 en Unlimplay): sin medio directo no
+// entregan nada. Cualquier externalUrl que otro proveedor genere como
+// respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
+// Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
+// entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -56,6 +61,9 @@ export const EXTRA_PROVIDERS = {
   kaizoku: resolveKaizoku,
   framextv: resolveFrameXTV,
   mapple: resolveMapple,
+  cinesrc: resolveCineSrc,
+  zoryva: resolveZoryva,
+  unlimplay: resolveUnlimplay,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
@@ -190,11 +198,11 @@ function deadlineMsOf(opts) {
 // Corte duro por proveedor: ningún proveedor (primario o extra) puede
 // tardar más de este tiempo en responder; si se pasa, sus streams se
 // descartan aunque lleguen después (la promesa sigue en segundo plano,
-// pero ya no entra en la respuesta). 5000 ms por defecto;
+// pero ya no entra en la respuesta). 7000 ms por defecto;
 // STREAM_PROVIDER_MAX_MS lo ajusta y 0 lo desactiva (entonces manda el
 // deadline global). Con el corte activo, la espera extra al primario
 // (cap) tampoco puede estirarse más allá de este límite.
-const DEFAULT_PROVIDER_MAX_MS = 5000;
+const DEFAULT_PROVIDER_MAX_MS = 7000;
 
 function providerMaxMsOf(opts) {
   const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
@@ -251,7 +259,7 @@ function primaryCapMsOf(opts, deadlineMs) {
  * no hay ningún stream y el primario sigue en curso, se le espera hasta el
  * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
  * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
- * Además, con STREAM_PROVIDER_MAX_MS activo (5000 ms por defecto) ningún
+ * Además, con STREAM_PROVIDER_MAX_MS activo (7000 ms por defecto) ningún
  * proveedor puede tardar más de ese corte: el que se pasa se descarta
  * aunque responda después (y el cap al primario queda acotado por el
  * mismo corte). 0 desactiva el corte y manda solo el deadline global.

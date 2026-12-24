@@ -37,7 +37,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
   // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
   assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
-  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed']) {
+  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'cinesrc', 'zoryva', 'unlimplay']) {
     assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
   }
   assert.match(html, /lang="es"/);

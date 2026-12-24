@@ -10,7 +10,9 @@ Add-on de **Stremio** que resuelve streams desde:
 - **7movies.mn** (calidades MP4, HLS y subtítulos vía VidLink; respaldo de descargas directas)
 - **dramahq.tv** (m3u8/MP4 de la página de reproducción, películas, doramas y animes)
 - **movy.sc** (HLS Auto y calidades de sus servidores, payload cifrado MVM1)
-- **cinesrc.st** (reproductor embebido por ID TMDb, como enlace externo)
+- **cinesrc.st** (extractor directo de su reproductor: telemetría + server action de Next.js; HLS/MP4/MKV)
+- **zoryva.me** (extractor directo vía su API `/api/extract`; HLS/MP4/MKV/WebM)
+- **unlimplay.com** (extractor directo latino: token de sesión del embed + `/f.php?_hlsextract=1`; HLS/MP4)
 - **1flow.st** (ciudades de wecollege + servidores peak/dcloud de vidzee, HLS)
 - **mp4hydra.org / mp4hydra.top** (MP4 directo por título con failover entre
   dominios; solo películas)
@@ -205,6 +207,12 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
 | Película Mapple | `tmdb:278`, `mapple:278` o `https://mapple.fun/watch/movie/278` (HLS/MP4 directos de sus hosters) |
 | Episodio Mapple | `tmdb:1399:1:1`, `mapple:1399:1:1` o `https://mapple.fun/watch/tv/1399-1-1` |
+| Película CineSrc | `tmdb:278`, `cinesrc:278` o `https://cinesrc.st/embed/movie/278` (HLS/MP4/MKV directos vía server action) |
+| Episodio CineSrc | `tmdb:1399:1:1` o `https://cinesrc.st/embed/tv/1399?s=1&e=1` |
+| Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (directos de su API `/api/extract`) |
+| Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
+| Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (latino; directos vía `/f.php?_hlsextract=1`) |
+| Episodio Unlimplay | `tt0944947:1:1` o `unlimplay:tt0944947:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -281,9 +289,15 @@ resto en ventanas de3. Entrega playlist Auto (HLS hasta4K) y calidades con
 las cabeceras `okhttp` + Referer/Origin que el CDN exige, más subtítulos del
 payload o de `subtitles.vidy.st`.
 
-**CineSrc**: retirado. Su documentación solo exponía un iframe embebido por
-ID TMDb, sin endpoint de URLs directas, y entregar embeds está prohibido;
-ya no está registrado en el fan-out.
+**CineSrc**: extractor directo de su reproductor. Pide el token de
+telemetría a `/api/signature`, cifra el blob `v1.1~…` (AES-256-GCM tras XOR
+con su clave RSA-OAEP-SHA256) con el fingerprint del reproductor y llama al
+embed como server action de Next.js —el `Next-Action` se descubre en los
+chunks del sitio porque rota en cada despliegue—, probando los servidores
+nebula, storm, frost, breeze, rain y mist. La respuesta viene cifrada en
+AES-GCM con la clave fija del reproductor (`version.iv.ciphertext`) y trae
+las URLs directas (HLS/MP4/MKV/WebM…) con calidad. Si nada sale no entrega
+nada (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
 
 **Cinejoy**: extractor directo HLS. Su reproductor habla con la puerta
 `api.wing.st`, que sella cada petición con `crush.wasm` (clave efímera ECIES,
@@ -295,9 +309,13 @@ subtítulos `vtt`, descartando másteres 404/410. Si la puerta no responde
 no entrega nada (embeds prohibidos). Acepta también las fichas del catálogo
 (`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan por Cinemeta.
 
-**Zoryva**: retirado. Solo exponía un embed público por ID TMDb, sin
-endpoint de URLs directas, y entregar embeds está prohibido; ya no está
-registrado en el fan-out.
+**Zoryva**: extractor directo. Su embed consume `GET /api/extract` con
+`mediaType`, `externalId` (TMDb), `title`, `imdbId` y temporada/episodio,
+que responde `{result: {videos[], servers[], headers}}` con las URLs
+directas (HLS/MP4/MKV/WebM…) y los headers que exigen, más subtítulos. Se
+descartan los servidores rotos o desactivados y las entradas sin pinta de
+medio directo. Si el API no da fuentes no entrega nada (embeds prohibidos).
+Los IDs IMDb pasan por Cinemeta.
 
 **Kaizoku**: extractor directo HLS/MP4. Su API JSON pública
 (`api.kaizoku.site`) entrega por rondas de servidores (polaris; luego
@@ -364,8 +382,17 @@ descarta antes de entregar (en el resolver, vengan del primario o de un
 extra), así que un proveedor que solo sabe dar un enlace no entrega nada. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
-desactiva); todos comparten el corte por proveedor de 5 s
+desactiva); todos comparten el corte por proveedor de 7 s
 (`STREAM_PROVIDER_MAX_MS`).
+
+**Unlimplay**: extractor directo latino. Descarga el embed
+(`/f/embed/movie|tv/{imdb}`), lee el token de sesión que publica
+(`ULP_SESSION_TOKEN`, HMAC de unos 5 minutos) y el mapa de proveedores
+(`finalizePlayer`), y pide a cada uno sus streams con
+`POST /f.php?_hlsextract=1` (`X-ULP-Token`) a su API de extracción, que
+devuelve HLS/MP4 directos. Sin token o sin fuentes no entrega nada (embeds
+prohibidos). El host bloquea el tráfico de datacenters (403 en CI): en ese
+caso simplemente no aporta streams.
 
 ### Proveedores retirados o no verificados
 
@@ -420,9 +447,9 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
-| `STREAM_PROVIDER_MAX_MS` | `5000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 5 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
 | `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
@@ -453,6 +480,9 @@ proxy no conserva ningún host reconocible.
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |
+| `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
+| `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
+| `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
 | `DISCORD_PROMO` | *(activo)* | `0` oculta la invitación a Discord que encabeza `/stream` |
 | `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
@@ -488,7 +518,7 @@ El servidor está preparado para servir a muchos clientes a la vez:
   hasta desplomarse (contador `streamShed` en `/api/metrics`).
 - **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
   primario y extras corren en paralelo. Ningún proveedor puede tardar
-  más de 5 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
+  más de 7 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
   descarta aunque llegue después, y los lentos de forma reiterada acaban
   cayendo en su circuit breaker, así que ni siquiera se les paga ese
   corte en cada título. Con el corte desactivado (`0`), la respuesta

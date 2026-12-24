@@ -259,20 +259,19 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
-  // Retirados por entregar solo embeds (prohibido): fuera del manifiesto.
-  for (const gone of ['cinesrc:', 'zoryva:', 'unlimplay:']) {
-    assert.ok(!manifest.idPrefixes.includes(gone), gone);
+  // CineSrc, Zoryva y Unlimplay volvieron con extractores directos.
+  for (const back of ['cinesrc:', 'zoryva:', 'unlimplay:']) {
+    assert.ok(manifest.idPrefixes.includes(back), back);
   }
 });
 
-// ——— Proveedores de solo embed (CineSrc, Zoryva, Unlimplay): retirados.
-// Está prohibido entregar embeds/enlaces externos, así que ya no están
-// registrados en el fan-out y nunca entregan nada. ———
+// ——— CineSrc, Zoryva y Unlimplay: extractores directos registrados. Sin
+// red no sale directo y no entregan nada (nunca el embed externo). ———
 
-test('los proveedores de solo embed ya no entregan nada (embeds prohibidos)', async () => {
+test('CineSrc, Zoryva y Unlimplay sin red no entregan nada (embeds prohibidos)', async () => {
   const sinRed = async () => { throw new Error('sin red'); };
   for (const name of ['cinesrc', 'zoryva', 'unlimplay']) {
-    assert.equal(EXTRA_PROVIDERS[name], undefined, name);
+    assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
     assert.deepEqual(await resolveStreams('movie', 'tmdb:278', { providers: [name], fetchImpl: sinRed }), [], name);
     assert.deepEqual(await resolveStreams('series', `${name}:1399:1:2`, { providers: [name], fetchImpl: sinRed }), [], name);
   }
