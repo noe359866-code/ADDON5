@@ -41,7 +41,7 @@ const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url))
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);

@@ -17,6 +17,9 @@ Add-on de **Stremio** que resuelve streams desde:
 - **media.tung.download** (TungTube: lista TMDB + `POST /api/play` con HLS
   directo; los IDs IMDb pasan por Cinemeta. Cloudflare puede responder403 a
   clientes de datoscenter: en ese caso no aporta streams)
+- **movieboxonline.net** (MovieBox: búsqueda por título con JWT anónimo y
+  MP4360P–1080P vía `subject/play` con respaldo `subject/download`; el CDN
+  exige Referer del sitio)
 
 Las fuentes nativas entregan HLS, MP4 u otros archivos compatibles con
 Stremio; CineSrc solo documenta un iframe y se sirve como `externalUrl` que
@@ -126,6 +129,8 @@ requiere claves ni una compilación adicional.
 | Película MP4Hydra | `tt0133093` (busca por título) o `https://mp4hydra.org/watch/{slug}` |
 | Película TungTube | `tt0133093` (vía Cinemeta) o `tmdb:278` |
 | Episodio TungTube | `tt0944947:1:2` o `tmdb:1399:1:2` |
+| Película MovieBox | `tt0133093` (título vía Cinemeta) o `https://movieboxonline.net/movies/{slug-id}` |
+| Episodio MovieBox | `tt0944947:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -268,7 +273,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
@@ -276,6 +281,9 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `ONEFLOW_BASE` | `https://www.1flow.st` | Base de 1Flow (Referer del metadato) |
 | `TUNGTUBE_BASE` | `https://media.tung.download` | Base de TungTube (API `/api/streams`) |
 | `TUNGTUBE_DISABLED` | *(vacío)* | `1` desactiva TungTube |
+| `MOVIEBOX_API` | `https://h5-api.aoneroom.com` | Backend BFF de MovieBox |
+| `MOVIEBOX_BASE` | `https://movieboxonline.net` | Sitio MovieBox (proxy de descargas y Referer del CDN) |
+| `MOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva MovieBox |
 | `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |

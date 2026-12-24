@@ -61,6 +61,11 @@ const casos = [
     type: 'movie',
     id: 'tt0099685',
   },
+  {
+    nombre: 'moviebox · película (IMDb)',
+    type: 'movie',
+    id: 'tt0133093',
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

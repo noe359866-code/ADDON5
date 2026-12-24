@@ -49,6 +49,7 @@
     { id: 'oneflow', name: '1Flow', initials: '1', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs TMDb; ciudades de wecollege y servidores peak/dcloud.', formats: ['HLS'], example: '1flow:278' },
     { id: 'mp4hydra', name: 'MP4Hydra', initials: 'M', color: 'orange', status: 'active', label: 'Activo', description: 'Películas por título (IMDb) en .org/.top con MP4 directo.', formats: ['MP4'], example: 'mp4hydra:the-matrix' },
     { id: 'tungtube', name: 'TungTube', initials: 'T', color: 'pink', status: 'active', label: 'Activo', description: 'Lista TMDB + /api/play con HLS directo; IMDb vía Cinemeta.', formats: ['HLS'], example: 'tt0133093' },
+    { id: 'moviebox', name: 'MovieBox', initials: 'M', color: 'cyan', status: 'active', label: 'Activo', description: 'movieboxonline.net: búsqueda por título y MP4360P–1080P con Referer.', formats: ['MP4'], example: 'tt0133093' },
     { id: 'uniquestream', name: 'UniqueStream', initials: 'U', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Anime; requiere enlaces o IDs propios y puede necesitar relay.', formats: ['HLS'], example: 'uniquestream:series:C5goYEDN' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -165,13 +166,14 @@
       if (['uniquestreamanime', 'animeuniquestream'].includes(alias[1])) return 'uniquestream';
       return providers.some((provider) => provider.id === alias[1]) ? alias[1] : '';
     }
-    if (/^(?:https?:\/\/|(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top))|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)/i.test(value)) {
+    if (/^(?:https?:\/\/|(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
         if (host === 'anime.uniquestream.net') return 'uniquestream'; if (host === 'gnulahd.nu' || host.endsWith('.gnulahd.nu') || host === 'gnula.nu' || host.endsWith('.gnula.nu')) return 'gnulahd';
         if (host === 'movy.sc' || host === 'movy.sx') return 'movy'; if (host === 'cinesrc.st') return 'cinesrc';
         if (host === '1flow.st') return 'oneflow'; if (host === 'mp4hydra.org' || host === 'mp4hydra.top') return 'mp4hydra';
+        if (host === 'movieboxonline.net') return 'moviebox';
       } catch { /* invalid URL */ }
     }
     return '';
@@ -210,7 +212,7 @@
     const provider = $('resolver-provider').value;
     if (!raw) throw new Error('Introduce un ID o un enlace.');
     const known = providerFrom(raw);
-    if (known && /^(?:(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top))|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)(?:\/|$)/i.test(raw)) raw = `https://${raw}`;
+    if (known && /^(?:(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)(?:\/|$)/i.test(raw)) raw = `https://${raw}`;
     if (/^https?:\/\//i.test(raw)) {
       try { const url = new URL(raw); if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(); if (type === 'series' && known && !/\/\d+\/\d+\/?$/.test(url.pathname) && !url.searchParams.has('season') && !url.searchParams.has('s')) { url.searchParams.set('season', $('resolver-season').value); url.searchParams.set('episode', $('resolver-episode').value); } raw = url.href; } catch { throw new Error('El enlace no es válido.'); }
       return { raw, type };
