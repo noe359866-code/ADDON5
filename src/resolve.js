@@ -14,6 +14,7 @@ import { resolveZoryva } from './zoryva.js';
 import { resolveUnlimplay } from './unlimplay.js';
 import { resolveMoanaTV } from './moanatv.js';
 import { resolveChillflix } from './chillflix.js';
+import { resolveKissbae } from './kissbae.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -49,6 +50,9 @@ import { applyLanguageConfig } from './languages.js';
 // + Levi vía Rivestream con doblajes etiquetados; sin pase anti-bot solo
 // responde Levi) y Chillflix de /api/stream-cache y /api/cinepro/sources
 // de chillflix.pw, descartando la respuesta señuelo «advertise».
+// KissBae resuelve vía VidBolt por TMDB (token de página → /api/resolve)
+// y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
+// VidLy y VidLux, con sus cifrados). Solo temporada 1.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -72,6 +76,7 @@ export const EXTRA_PROVIDERS = {
   unlimplay: resolveUnlimplay,
   moanatv: resolveMoanaTV,
   chillflix: resolveChillflix,
+  kissbae: resolveKissbae,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

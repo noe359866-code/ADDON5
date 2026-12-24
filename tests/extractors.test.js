@@ -4,13 +4,14 @@
 // Sin directo nunca se entrega el embed externo (prohibido).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { resolveStreams } from '../src/resolve.js';
 import { resolveCineSrc } from '../src/cinesrc.js';
 import { resolveUnlimplay, extractUlpToken, extractFinalizePlayerUrls } from '../src/unlimplay.js';
 import { resolveZoryva, parseZoryvaExtract } from '../src/zoryva.js';
 import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
+import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -374,4 +375,153 @@ test('MoanaTV y Chillflix responden por la vía del resolver (registrados)', asy
   };
   const viaChill = await resolveStreams('movie', 'chillflix:278', { providers: ['chillflix'], fetchImpl: chillImpl });
   assert.ok(viaChill.length, 'Chillflix registrado en el resolver');
+});
+
+
+// ——— KissBae: VidBolt directo por TMDB y servidores de la página watch ———
+
+const KB_MASTER = '#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=subs,NAME=English,LANGUAGE=en,URI="subs/en.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=100\nv.mp4';
+
+function vidlyEncrypt(text) {
+  const data = Buffer.from(text, 'utf8');
+  const nonce = randomBytes(12);
+  const key = Buffer.from('vY7#qL2!mZ9@wK4$', 'utf8');
+  const state = new Array(4);
+  for (let n = 0; n < 4; n += 1) {
+    let s = (0x811c9dc5 ^ Math.imul(0x9e3779b9, n)) >>> 0;
+    for (const b of key) s = Math.imul((s ^ b) >>> 0, 0x1000193) >>> 0;
+    for (const b of nonce) s = Math.imul((s ^ b) >>> 0, 0x1000193) >>> 0;
+    state[n] = s;
+  }
+  let stream = 0;
+  const out = Buffer.from(data);
+  for (let i = 0; i < out.length; i += 1) {
+    if (i % 4 === 0) {
+      let e = (state[0] + state[1]) >>> 0;
+      state[0] = (state[1] ^ (state[1] >>> 9)) >>> 0;
+      state[1] = (state[2] + (state[2] << 3)) >>> 0;
+      state[3] = (state[3] + 1) >>> 0;
+      e = (e + state[3]) >>> 0;
+      state[2] = (((state[2] << 21) | (state[2] >>> 11)) + e) >>> 0;
+      stream = e;
+    }
+    out[i] ^= (stream >>> ((i & 3) * 8)) & 0xff;
+  }
+  return 'v1.' + Buffer.concat([nonce, out]).toString('base64url');
+}
+
+function vidluxEncrypt(payload) {
+  const key = createHash('sha256').update('vidlux-stream-encryption-2026-secure-key').digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final(), cipher.getAuthTag()]);
+  return Buffer.concat([iv, ct]).toString('base64');
+}
+
+function kissbaeVidboltFetch() {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname.startsWith('/embed/')) {
+      return new Response('<script>window.__vbTok="tok-kb-1"</script>', {
+        headers: { 'set-cookie': 'vb_sess=abc; Path=/; HttpOnly' },
+      });
+    }
+    if (url.pathname === '/api/resolve') {
+      assert.equal(init.headers['x-vb-token'], 'tok-kb-1');
+      assert.match(init.headers.Cookie || '', /vb_sess=abc/);
+      return json({
+        stream: {
+          server: 'VidBolt Prime',
+          sources: [{ url: 'https://cdn.kb.example/v/playlist.m3u8', kind: 'hls', quality: '1080p', master: KB_MASTER }],
+        },
+      });
+    }
+    if (url.pathname === '/v/subs/en.m3u8') {
+      return new Response('#EXTM3U\n#EXTINF:10,\nen.vtt\n#EXT-X-ENDLIST', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+    }
+    if (/\.m3u8$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    return json({ ok: false });
+  };
+  return { calls, fetchImpl };
+}
+
+test('KissBae directo: VidBolt por TMDB con token, cookie y subtítulo resuelto', async () => {
+  const { fetchImpl } = kissbaeVidboltFetch();
+  const out = await resolveKissbae('series', 'kissbae:tv:289517:1:2', { fetchImpl });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].url, 'https://cdn.kb.example/v/playlist.m3u8');
+  assert.match(out[0].name, /KissBae.*VidBolt Prime.*HLS.*1080p/);
+  assert.equal(out[0].subtitles?.[0]?.url, 'https://cdn.kb.example/v/subs/en.vtt');
+  assert.equal(out[0].behaviorHints.proxyHeaders.request.Referer, 'https://vidbolt.pro/');
+  assert.ok(out.every((s) => !s.externalUrl));
+});
+
+test('KissBae: temporada 2 no entrega nada (el sitio solo indexa la 1)', async () => {
+  const fetchImpl = async () => { throw new Error('no debería llamar a la red'); };
+  assert.deepEqual(await resolveKissbae('series', 'kissbae:tv:289517:2:1', { fetchImpl }), []);
+});
+
+function kissbaeWatchFetch(initialEpisode = 1) {
+  const watchHtml = `<html><script>window.__data={"initialEpisodeNumber":${initialEpisode},"servers":[{"embedUrl":"https:\\/\\/vidozen.xyz\\/embed\\/vz99"},{"embedUrl":"https:\\/\\/vidly.pro\\/e\\/vl77"},{"embedUrl":"https:\\/\\/vidlux.xyz\\/e\\/lx55"}]}</script></html>`;
+  return async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'vidbolt.pro' && url.pathname.startsWith('/embed/')) {
+      return textResponse('<html>sin token</html>'); // fuerza el paso por la watch
+    }
+    if (url.pathname.startsWith('/watch/')) return textResponse(watchHtml);
+    if (url.hostname === 'vidozen.xyz') {
+      return textResponse('<script>window.VZ = {"src":"https://cdn.kb.example/vz/master.m3u8","type":"hls","subs":[{"label":"English","lang":"en","src":"https://subs.kb.example/en.vtt"}]};</script>');
+    }
+    if (url.hostname === 'vidly.pro' && url.pathname.startsWith('/e/')) {
+      return textResponse('<script>var cfg={"token":"tokvidly1"}</script>');
+    }
+    if (url.hostname === 'vidly.pro' && url.pathname === '/api/sources') {
+      const body = vidlyEncrypt(JSON.stringify({
+        provider: { id: 'p1' },
+        streams: [{ url: 'https://cdn.kb.example/vl/movie.m3u8', type: 'hls', quality: '720p', language: 'ko' }],
+        subtitles: [{ url: 'https://subs.kb.example/ko.vtt', lang: 'ko' }],
+      }));
+      return new Response(body, { headers: { 'content-type': 'text/plain' } });
+    }
+    if (url.hostname === 'vidlux.xyz' && url.pathname.startsWith('/e/')) {
+      return textResponse('<script>var requestToken="toklux1";</script>');
+    }
+    if (url.hostname === 'vidlux.xyz' && url.pathname === '/api/extract/nebula') {
+      return json({
+        encrypted: true,
+        data: vidluxEncrypt({
+          server: 'nebula',
+          streams: [{ file: 'https://cdn.kb.example/lux/movie.mp4', type: 'mp4', quality: '1080p' }],
+          captions: [{ file: 'https://subs.kb.example/es.vtt', language: 'es' }],
+        }),
+      });
+    }
+    return json({ ok: false });
+  };
+}
+
+test('KissBae watch: Vidozen, VidLy (cifrado v1) y VidLux (AES-GCM) de la lista del sitio', async () => {
+  const out = await resolveKissbae('series', 'https://kissbae.com/watch/show-x-289517?ep=1', { fetchImpl: kissbaeWatchFetch() });
+  assert.ok(out.some((s) => s.name.includes('Vidozen') && s.url.endsWith('/vz/master.m3u8')), out.map((s) => s.name).join(' / '));
+  assert.ok(out.some((s) => s.name.includes('VidLy') && s.url.endsWith('/vl/movie.m3u8')));
+  const lux = out.find((s) => s.name.includes('VidLux'));
+  assert.ok(lux && lux.url.endsWith('/lux/movie.mp4'));
+  assert.equal(lux.subtitles?.[0]?.language, 'es');
+  assert.ok(out.every((s) => !s.externalUrl));
+  assert.deepEqual(parseKissbaeUrl('https://kissbae.com/watch/show-x-289517?ep=3'),
+    { slug: 'show-x-289517', tmdbId: '289517', episode: 3 });
+});
+
+test('KissBae watch: episodio inicial distinto al pedido bloquea la entrega', async () => {
+  const out = await resolveKissbae('series', 'https://kissbae.com/watch/show-x-289517?ep=1', { fetchImpl: kissbaeWatchFetch(2) });
+  assert.deepEqual(out, []);
+});
+
+test('KissBae responde por la vía del resolver (registrado)', async () => {
+  const { fetchImpl } = kissbaeVidboltFetch();
+  const out = await resolveStreams('series', 'kissbae:tv:289517:1:1', { providers: ['kissbae'], fetchImpl });
+  assert.ok(out.length, 'KissBae registrado en el resolver');
+  assert.ok(out.every((s) => s.url && !s.externalUrl));
 });

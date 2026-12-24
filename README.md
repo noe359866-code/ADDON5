@@ -217,6 +217,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio MoanaTV | `moanatv:tv:1396:1:1` |
 | Película Chillflix | `chillflix:278` o `https://www.chillflix.pw/embed/movie/278` (directos vía stream-cache/cinepro) |
 | Episodio Chillflix | `chillflix:tv:1396:1:1` |
+| Película KissBae | `kissbae:278` o una URL `https://kissbae.com/movie/<slug>-<tmdb>` (directos vía VidBolt/watch; solo temporada 1) |
+| Episodio KissBae | `kissbae:tv:289517:1:2` o `https://kissbae.com/watch/<slug>?ep=2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -417,6 +419,17 @@ Rivestream, CineVerse, …), que devuelven HLS/MP4 directos con cabeceras de
 reproducción. A clientes sin sesión válida la API responde un par de
 fuentes «advertise» (token con scope advertise): se descartan siempre.
 
+**KissBae**: dramas asiáticos. Su backend principal, VidBolt, indexa por
+TMDB: la página `/embed/movie|tv/<tmdb>…` publica un token de un solo uso
+(`__vbTok`) que se cambia en `/api/resolve` por fuentes firmadas (la
+respuesta trae la playlist master, de la que se resuelven los
+subtítulos). Con un enlace del sitio (`/watch/<slug>`, slug =
+`<nombre>-<tmdbId>`) se leen además los servidores de su propia lista:
+Vidozen (master en el estado `window.VZ`), VidZen, VidLy (payload
+`v1.*` cifrado) y VidLux (`/api/extract`, a veces AES-256-GCM). El sitio
+solo indexa la primera temporada: temporada > 1 no entrega nada, y el
+episodio pedido se verifica contra el de la página watch.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -480,6 +493,7 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
 | Ghostflix (`ghostflix.st`) | El reproductor VidBolt devolvió `404` y la API pública `403`/errores en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 | Catflix (`catflix.mov`) | La web actual es una app SvelteKit cuyo API interno no es público (rutas de datos 404, sin protocolo en extractores públicos); la versión antigua era otro sitio (`catflix.su`). Sin medio directo verificable no se registra: nunca se entregan embeds. |
+| Stellar (`stellar.rip`) | El reproductor exige pasar la verificación de navegador de Cloudflare y resolver un puzzle en el cliente («Verifying your browser»); la única implementación pública lo hace con una ventana Electron oculta. Sin navegador real no hay extractor HTTP: no se registra. |
 | BingeAPI (`bingeapi.com`) | API pública solo para embeber iframes (`bingeapi.st/embed/…`), con página antibot para hosting/datacenter; no hay endpoint público de fuentes. Sin extractor directo no se registra (embeds prohibidos). |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 
@@ -559,6 +573,7 @@ proxy no conserva ningún host reconocible.
 | `MOANATV_PASS` | *(vacío)* | Pase anti-bot (~2 h) de la API de MoanaTV; sin él solo responde Levi |
 | `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
 | `CHILLFLIX_BASE` | `https://www.chillflix.pw` | Base del reproductor de Chillflix (embed + API de fuentes) |
+| `KISSBAE_BASE` | `https://kissbae.com` | Base de KissBae (páginas watch) |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
