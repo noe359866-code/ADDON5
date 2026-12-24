@@ -164,6 +164,25 @@ for (const caso of casos) {
   if (fila.sondeo) console.log(`      ${fila.sondeo}`);
 }
 
+// TungTube: el caso anterior también lo cubre el primario (4movie resuelve
+// tt…), así que se comprueba aparte que su API fue consultada de verdad.
+try {
+  const debugRes = await fetch(`${BASE}/debug/movie/tt0099685`, { signal: AbortSignal.timeout(180000) });
+  const debug = await debugRes.json();
+  const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
+  const consultado = fetches.some((entry) => String(entry?.url ?? entry).includes('media.tung.download'));
+  resultados.push({
+    caso: 'tungtube · API consultada',
+    estado: consultado ? 'ok' : 'fallo',
+    resueltos: fetches.length,
+    muestra: consultado ? 'GET media.tung.download/api/streams visto en el trace' : 'sin fetch a media.tung.download en el trace',
+    sondeo: '',
+  });
+  console.log(`${consultado ? 'OK  ' : 'FALLO'} tungtube · API consultada`);
+} catch (err) {
+  console.log(`AVISO comprobación tungtube: ${err && err.message ? err.message : err}`);
+}
+
 const ok = resultados.filter((r) => r.estado === 'ok').length;
 console.log(`\nResumen: ${ok}/${resultados.length} casos resolvieron streams.`);
 

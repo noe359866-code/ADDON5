@@ -154,8 +154,8 @@ jobs:
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
         run: |
-        curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
-        node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); if (!/^https:\/\/[^/]+\.[^/]+\/assets\/logo\.png$/.test(m.logo||"")) { console.error("logo absoluto inválido (host interno):", m.logo); process.exit(1); } if (!/^https:\/\/[^/]+\.[^/]+\/assets\/hero\.jpg$/.test(m.background||"")) { console.error("fondo absoluto inválido:", m.background); process.exit(1); } console.log(m.id, m.version, m.logo);'
+          curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
+          node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); if (!/^https:\/\/[^/]+\.[^/]+\/assets\/logo\.png$/.test(m.logo||"")) { console.error("logo absoluto inválido (host interno):", m.logo); process.exit(1); } if (!/^https:\/\/[^/]+\.[^/]+\/assets\/hero\.jpg$/.test(m.background||"")) { console.error("fondo absoluto inválido:", m.background); process.exit(1); } console.log(m.id, m.version, m.logo);'
 
       - name: Revocar la clave efímera
         if: always()
