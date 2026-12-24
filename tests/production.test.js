@@ -4,6 +4,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { gunzipSync } from 'node:zlib';
 import { createApp } from '../src/index.js';
+import { createRateLimiter } from '../src/rate-limit.js';
 
 async function withServer(options, callback) {
   const server = createApp(options).listen(0, '127.0.0.1');
@@ -63,6 +64,20 @@ test('las respuestas llevan cabeceras de seguridad y el manifiesto se cachea poc
     const stream = await fetch(`${base}/stream/movie/tt0000001`);
     assert.match(stream.headers.get('cache-control'), /max-age=30, s-maxage=120/);
   });
+});
+
+test('el presupuesto por defecto de /stream es holgado para Stremio', () => {
+  const limiter = createRateLimiter();
+  assert.equal(limiter.limits.stream, 120, 'Stremio necesita margen: abrir títulos y saltar episodio no debe tropezar');
+  assert.equal(limiter.limits.debug, 60);
+  assert.equal(limiter.limits.web, 300);
+  assert.equal(limiter.limits.media, 600);
+  //120 peticiones seguidas sin esperar caben en el cubo inicial.
+  const ip = '203.0.113.7';
+  for (let i = 0; i < 120; i += 1) {
+    assert.equal(limiter.take('stream', ip).ok, true, `petición ${i + 1}`);
+  }
+  limiter.dispose();
 });
 
 test('el límite por IP responde429 con Retry-After en /stream', async () => {

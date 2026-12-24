@@ -1,8 +1,10 @@
 // Límite de peticiones por IP con token bucket: memoria constante por cliente
 // y reposición continua (sin ráfagas al cerrar la ventana).
 //
-// - `/stream` y `/debug` son caros (lanzan el pipeline contra proveedores):
-//   presupuesto ajustado.
+// - `/stream` y `/debug` son caros (lanzan el pipeline contra proveedores),
+//   pero Stremio reconsulta en cada título/episodio y un cliente que prueba
+//   repetidamente no debe quedarse sin streams: presupuesto holgado (120/min)
+//   que sigue acotando el abuso.
 // - `/media/...` son segmentos HLS en tránsito: presupuesto generoso para no
 //   cortar una reproducción en marcha.
 // - El resto (web, manifiesto) usa un presupuesto amplio.
@@ -12,7 +14,7 @@
 // la primera X-Forwarded-For. Las IPv6 se agrupan por /64 para que un mismo
 // cliente no multiplique sus cuotas.
 
-const DEFAULTS = { stream: 30, web: 300, debug: 30, media: 600 };
+const DEFAULTS = { stream: 120, web: 300, debug: 60, media: 600 };
 const MAX_BUCKETS = 50_000;
 const STALE_MS = 120_000;
 

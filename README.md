@@ -272,9 +272,9 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
-| `RATE_LIMIT_STREAM_PER_MIN` | `30` | Presupuesto de `/stream` por IP y minuto (token bucket) |
+| `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
 | `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |
-| `RATE_LIMIT_DEBUG_PER_MIN` | `30` | Presupuesto de `/debug` |
+| `RATE_LIMIT_DEBUG_PER_MIN` | `60` | Presupuesto de `/debug` |
 | `RATE_LIMIT_MEDIA_PER_MIN` | `600` | Presupuesto de `/media/...` (segmentos HLS en tránsito) |
 | `RATE_LIMIT_DISABLED` | *(vacío)* | `1` desactiva el límite de peticiones |
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
@@ -289,7 +289,7 @@ El servidor está preparado para servir a muchos clientes a la vez:
   un proveedor caído) y las peticiones simultáneas del mismo título comparten
   una sola resolución. LRU con tope de500 entradas.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
-  presupuestos separados — `/stream`30/min, `/debug`30/min, `/media`600/min,
+  presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
   resto300/min — con `Retry-After` y cabeceras `X-RateLimit-*`. Las IPv6 se
   agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
   de un proxy de confianza (bucle interior o red privada).
