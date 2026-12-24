@@ -133,7 +133,7 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     // poder diagnosticar cambios de contrato desde el reporte en vivo.
     opts.trace.push(streams.length
       ? `tungtube: ${streams.length} streams`
-      : `tungtube:0 streams respuesta=${String(JSON.stringify(data) || String(data)).slice(0, 300)}`);
+      : `tungtube: 0 streams respuesta=${String(JSON.stringify(data) || String(data)).slice(0, 300)}`);
   }
   return streams;
 }

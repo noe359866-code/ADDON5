@@ -136,7 +136,7 @@ test('el trace anota la aportación de TungTube', async () => {
   const failing = async () => { throw new Error('500 del servidor'); };
   await resolveTungTube('movie', 'tt0133093', { fetchImpl: failing, trace: errTrace });
   // fetchJson degrada a null en error de red: queda el diagnóstico del cuerpo.
-  assert.ok(errTrace.some((line) => /^tungtube:0 streams respuesta=/.test(line)), `trace: ${errTrace.join(' | ')}`);
+  assert.ok(errTrace.some((line) => /^tungtube: 0 streams respuesta=/.test(line)), `trace: ${errTrace.join(' | ')}`);
 });
 
 test('el fan-out incluye TungTube tras el primario y deduplica', async () => {

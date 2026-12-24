@@ -171,8 +171,8 @@ try {
   const debugRes = await fetch(`${BASE}/debug/movie/tt0099685`, { signal: AbortSignal.timeout(180000) });
   const debug = await debugRes.json();
   const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
-  const propia = trace.find((line) => line.startsWith('tungtube: ')) || '';
-  const match = propia.match(/^tungtube: (\d+) streams$/);
+  const propia = trace.find((line) => line.startsWith('tungtube:')) || '';
+  const match = propia.match(/^tungtube: (\d+) streams/);
   const aporto = match ? Number(match[1]) > 0 : false;
   const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
   const consultado = fetches.some((entry) => String(entry?.url ?? entry).includes('media.tung.download'));
