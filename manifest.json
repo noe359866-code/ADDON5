@@ -89,7 +89,14 @@
     "kissbae:",
     "https://kissbae.com/",
     "https://www.kissbae.com/",
-    "https://vidbolt.pro/"
+    "https://vidbolt.pro/",
+    "bingebox:",
+    "https://bingebox.st/",
+    "https://www.bingebox.st/",
+    "https://popcornmovies.st/",
+    "https://www.popcornmovies.st/",
+    "https://api.vidpop.st/",
+    "https://cdn.vidpop.st/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",

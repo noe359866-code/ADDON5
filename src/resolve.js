@@ -15,6 +15,7 @@ import { resolveUnlimplay } from './unlimplay.js';
 import { resolveMoanaTV } from './moanatv.js';
 import { resolveChillflix } from './chillflix.js';
 import { resolveKissbae } from './kissbae.js';
+import { resolveBingeBox } from './bingebox.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -52,6 +53,9 @@ import { applyLanguageConfig } from './languages.js';
 // de chillflix.pw, descartando la respuesta señuelo «advertise».
 // KissBae resuelve vía VidBolt por TMDB (token de página → /api/resolve)
 // y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
+// BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
+// /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
+// para la IP del servidor (BINGEBOX_CF_CLEARANCE), sin ella no aporta.
 // VidLy y VidLux, con sus cifrados). Solo temporada 1.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
@@ -77,6 +81,7 @@ export const EXTRA_PROVIDERS = {
   moanatv: resolveMoanaTV,
   chillflix: resolveChillflix,
   kissbae: resolveKissbae,
+  bingebox: resolveBingeBox,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

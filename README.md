@@ -219,6 +219,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Chillflix | `chillflix:tv:1396:1:1` |
 | Película KissBae | `kissbae:278` o una URL `https://kissbae.com/movie/<slug>-<tmdb>` (directos vía VidBolt/watch; solo temporada 1) |
 | Episodio KissBae | `kissbae:tv:289517:1:2` o `https://kissbae.com/watch/<slug>?ep=2` |
+| Película BingeBox | `bingebox:278` o `https://bingebox.st/watch/movie/278` (necesita cf_clearance válida en el servidor) |
+| Episodio BingeBox | `bingebox:tv:1396:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -430,6 +432,16 @@ Vidozen (master en el estado `window.VZ`), VidZen, VidLy (payload
 solo indexa la primera temporada: temporada > 1 no entrega nada, y el
 episodio pedido se verifica contra el de la página watch.
 
+**BingeBox** (espejo de PopcornMovies): la página `/watch/<movie|tv>/<tmdb>`
+publica un `playToken` firmado en su payload RSC (se verifica que el
+título y, en series, la temporada/episodio servidos sean los pedidos);
+con ese token, `/api/sources` (cabecera `x-play-token`, sin Referer)
+devuelve fuentes directas firmadas en `vidpop.st` que exigen Referer del
+sitio al reproducir. Todo el sitio está tras el desafío gestionado de
+Cloudflare: sin una cookie `cf_clearance` válida para la IP y el
+User-Agent del servidor (`BINGEBOX_CF_CLEARANCE` + `BINGEBOX_UA`, acuñada
+desde la propia máquina del servidor) responde 403 y no entrega nada.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -574,6 +586,9 @@ proxy no conserva ningún host reconocible.
 | `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
 | `CHILLFLIX_BASE` | `https://www.chillflix.pw` | Base del reproductor de Chillflix (embed + API de fuentes) |
 | `KISSBAE_BASE` | `https://kissbae.com` | Base de KissBae (páginas watch) |
+| `BINGEBOX_BASE` | `https://popcornmovies.st` | Base de BingeBox/PopcornMovies (espejos) |
+| `BINGEBOX_CF_CLEARANCE` | *(vacío)* | Cookie `cf_clearance` de Cloudflare válida para la IP del servidor; sin ella BingeBox responde 403 |
+| `BINGEBOX_UA` | *(Chrome 155)* | User-Agent con el que se acuñó la `cf_clearance` |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |

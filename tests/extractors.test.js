@@ -12,6 +12,7 @@ import { resolveZoryva, parseZoryvaExtract } from '../src/zoryva.js';
 import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
 import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
+import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -523,5 +524,87 @@ test('KissBae responde por la vía del resolver (registrado)', async () => {
   const { fetchImpl } = kissbaeVidboltFetch();
   const out = await resolveStreams('series', 'kissbae:tv:289517:1:1', { providers: ['kissbae'], fetchImpl });
   assert.ok(out.length, 'KissBae registrado en el resolver');
+  assert.ok(out.every((s) => s.url && !s.externalUrl));
+});
+
+
+// ——— BingeBox/PopcornMovies: playToken del RSC → /api/sources (x-play-token) ———
+
+const BB_TOKEN = '1799000000000.' + 'b'.repeat(40);
+
+function bingeRsc({ tmdbId = 278, season = 1, episode = 1 } = {}) {
+  return `<script>self.__next_f.push([1,"{\\"tmdbId\\":${tmdbId},\\"season\\":${season},\\"episode\\":${episode},\\"playToken\\":\\"${BB_TOKEN}\\"}"])</script>`;
+}
+
+function bingeboxFetch({ season = 1, episode = 1, watchStatus = 200 } = {}) {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname.startsWith('/watch/')) {
+      if (watchStatus !== 200) return new Response('challenge', { status: watchStatus });
+      return textResponse(bingeRsc({ season, episode }));
+    }
+    if (url.pathname === '/api/sources') {
+      return json({
+        sources: [
+          { label: 'Lyra', url: 'https://api.vidpop.st/s/lyra.m3u8', kind: 'hls', quality: 'fhd' },
+          { label: 'Orion', url: 'https://cdn.vidpop.st/s/orion.mp4', kind: 'mp4', quality: '4k' },
+          { label: 'Vega', url: 'https://api.vidpop.st/s/vega.m3u8', kind: 'hls', quality: '' },
+          { label: 'Lyra', url: 'https://api.vidpop.st/s/lyra.m3u8', kind: 'hls', quality: 'fhd' },
+        ],
+        subtitles: [
+          { url: 'https://subs.bb.example/en.vtt', language: 'en', label: 'English' },
+          { url: 'https://subs.bb.example/es.vtt', language: 'es', label: 'Español' },
+        ],
+      });
+    }
+    if (url.pathname === '/s/vega.m3u8') {
+      return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\nv.m3u8', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+    }
+    if (/\.m3u8$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    if (/\.mp4$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    return json({ ok: false });
+  };
+  return { calls, fetchImpl };
+}
+
+test('BingeBox directo: playToken verificado, fuentes con calidades y subtítulos', async () => {
+  const { calls, fetchImpl } = bingeboxFetch();
+  const out = await resolveBingeBox('movie', 'bingebox:278', { fetchImpl, bingeboxCfClearance: 'clr-9' });
+  assert.equal(out.length, 3, 'dedupe por URL');
+  assert.ok(out.some((s) => s.name === 'BingeBox · Lyra · HLS · 1080p'));
+  assert.ok(out.some((s) => s.name === 'BingeBox · Orion · MP4 · 2160p'));
+  assert.ok(out.some((s) => s.name === 'BingeBox · Vega · HLS · 720p'), 'calidad desde la master');
+  const sourcesCall = calls.find((c) => c.url.pathname === '/api/sources');
+  assert.equal(sourcesCall.init.headers['x-play-token'], BB_TOKEN);
+  assert.equal(sourcesCall.init.headers.Referer, undefined, 'con Referer el sitio da 403');
+  const watchCall = calls.find((c) => c.url.pathname.startsWith('/watch/'));
+  assert.match(watchCall.init.headers.Cookie || '', /cf_clearance=clr-9/);
+  assert.equal(out[0].behaviorHints.proxyHeaders.request.Referer, 'https://popcornmovies.st/');
+  assert.equal(out[0].subtitles?.length, 2);
+  assert.ok(out.every((s) => !s.externalUrl));
+});
+
+test('BingeBox: episodio distinto en el RSC no entrega nada ni pide fuentes', async () => {
+  const { calls, fetchImpl } = bingeboxFetch({ season: 1, episode: 2 });
+  const out = await resolveBingeBox('series', 'bingebox:tv:278:1:1', { fetchImpl });
+  assert.deepEqual(out, []);
+  assert.ok(!calls.some((c) => c.url.pathname === '/api/sources'));
+});
+
+test('BingeBox: watch con 403 (sin cf_clearance válida) devuelve []', async () => {
+  const { fetchImpl } = bingeboxFetch({ watchStatus: 403 });
+  assert.deepEqual(await resolveBingeBox('movie', 'tmdb:278', { fetchImpl }), []);
+  assert.deepEqual(parseBingeboxUrl('https://bingebox.st/watch/show/1396?s=2&e=3'),
+    { tmdbId: '1396', kind: 'series', season: 2, episode: 3 });
+  assert.deepEqual(parseBingeboxUrl('https://popcornmovies.st/movie/278'),
+    { tmdbId: '278', kind: 'movie', season: undefined, episode: undefined });
+});
+
+test('BingeBox responde por la vía del resolver (registrado)', async () => {
+  const { fetchImpl } = bingeboxFetch();
+  const out = await resolveStreams('movie', 'bingebox:278', { providers: ['bingebox'], fetchImpl });
+  assert.ok(out.length, 'BingeBox registrado en el resolver');
   assert.ok(out.every((s) => s.url && !s.externalUrl));
 });
