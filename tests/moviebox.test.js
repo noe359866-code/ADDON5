@@ -220,6 +220,7 @@ test('bases configurables y fan-out con MovieBox', async () => {
   const streams = await resolveStreams('movie', 'tt0133093', {
     providers: ['sevenmovies', 'dramahq', 'movy', 'cinesrc', 'oneflow', 'mp4hydra', 'tungtube', 'moviebox'],
     fetchImpl,
+    validateMs: 0,
   });
   assert.ok(calls.some((c) => c.url.includes('h5-api.aoneroom.com')), 'MovieBox consultado');
   assert.equal(streams.filter((s) => s.url === 'https://cdn.mb.example/fanout.mp4').length, 1);

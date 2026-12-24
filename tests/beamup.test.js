@@ -34,21 +34,25 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   assert.doesNotMatch(workflow, /BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/);
   // Crea la clave, la autoriza en Beamup, la usa y la revoca siempre.
   assert.match(workflow, /beamup-deploy\.js register/);
-  // Beamup no tiene panel de variables: DEBUG_TOKEN llega como secreto de
-  // GitHub y el workflow lo fija con dokku config:set, como PUBLIC_BASE_URL.
+  // DEBUG_TOKEN llega como secreto de GitHub y el workflow lo fija con
+  // dokku config:set (es lo único que va como variable de la app).
   assert.match(workflow, /secrets\.DEBUG_TOKEN/);
   assert.match(workflow, /config:set --no-restart[^\n]*DEBUG_TOKEN=/);
   assert.match(workflow, /beamup-sync-keys\.js/);
   assert.match(workflow, /if: always\(\)[\s\S]*beamup-deploy\.js revoke/);
   assert.match(workflow, /\/manifest\.json/);
-  // PUBLIC_BASE_URL debe reasegurarse DESPUÉS del push: en el primer
-  // despliegue la app no existe aún para el config:set previo y el
-  // manifiesto salía con el Host interno (logo sin dominio → check rojo).
+  // Sin variables para publicar: ni la variable de Dokku PUBLIC_BASE_URL ni
+  // las GitHub Variables del workflow. La app reconstruye el dominio público
+  // de Beamup desde su Host interno (`<hash12>-<proyecto>`) en requestOrigin
+  // (logo, fondo, sitemap), y el check posterior al push lo verifica tal
+  // cual se sirve. Antes el logo salía con el Host interno sin dominio.
+  assert.doesNotMatch(workflow, /PUBLIC_BASE_URL/);
+  assert.doesNotMatch(workflow, /vars\./);
+  assert.match(read('../src/index.js'), /BEAMUP_APP_LABEL/);
+  assert.match(read('../src/index.js'), /\.baby-beamup\.club/);
   const pushAt = workflow.indexOf('Empujar a Beamup');
-  const fixAt = workflow.indexOf('Garantizar PUBLIC_BASE_URL tras el push');
   const checkAt = workflow.indexOf('Comprobar manifiesto publicado');
-  assert.ok(pushAt > 0 && fixAt > pushAt && checkAt > fixAt, 'orden push → PUBLIC_BASE_URL → comprobación');
-  assert.match(workflow, /config:get[^\n]*PUBLIC_BASE_URL/);
+  assert.ok(pushAt > 0 && checkAt > pushAt, 'orden push → comprobación del manifiesto');
   // El nombre de la app es solo la primera etiqueta DNS. Con [A-Za-z0-9.-]+
   // el sed era greedy y capturaba «abc123-addon5.baby-beamup» (parte del
   // dominio): el config:set apuntaba a una app inexistente y el paso

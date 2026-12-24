@@ -208,6 +208,7 @@ test('el fan-out incluye TungTube tras el primario y deduplica', async () => {
   const streams = await resolveStreams('movie', 'tt0133093', {
     providers: ['sevenmovies', 'dramahq', 'movy', 'cinesrc', 'oneflow', 'mp4hydra', 'tungtube'],
     fetchImpl,
+    validateMs: 0,
   });
   assert.ok(calls.some((c) => c.url.includes('media.tung.download')), 'TungTube consultado');
   const hits = streams.filter((s) => s.url === 'https://cdn.tung.example/unico.m3u8');

@@ -4,7 +4,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { gunzipSync } from 'node:zlib';
 import { createApp, webConcurrency } from '../src/index.js';
-import { createRateLimiter } from '../src/rate-limit.js';
+import { createRateLimiter, clientIp } from '../src/rate-limit.js';
 import { createStreamCache } from '../src/cache.js';
 import { fetchText, MAX_BODY_BYTES, readTextCapped } from '../src/http.js';
 
@@ -107,19 +107,19 @@ test('el manifiesto usa el dominio público aunque el proxy mande Host interno',
 
 test('el presupuesto por defecto de /stream es holgado para Stremio', () => {
   const limiter = createRateLimiter();
-  assert.equal(limiter.limits.stream, 120, 'Stremio necesita margen: abrir títulos y saltar episodio no debe tropezar');
+  assert.equal(limiter.limits.stream, 600, 'los clientes precargan y reintentan (Nuvio): abrir títulos no debe tropezar con el límite');
   assert.equal(limiter.limits.debug, 60);
   assert.equal(limiter.limits.web, 300);
   assert.equal(limiter.limits.media, 600);
-  //120 peticiones seguidas sin esperar caben en el cubo inicial.
+  //600 peticiones seguidas sin esperar caben en el cubo inicial.
   const ip = '203.0.113.7';
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < 600; i += 1) {
     assert.equal(limiter.take('stream', ip).ok, true, `petición ${i + 1}`);
   }
   limiter.dispose();
 });
 
-test('el límite por IP responde429 con Retry-After en /stream', async () => {
+test('el límite de /stream responde vacío 200 con Retry-After (sin 429 visible)', async () => {
   const resolve = async () => [{ url: 'https://cdn.example/video.mp4' }];
   await withServer({ resolve, rateLimits: { stream: 2, web: 1000, debug: 1000, media: 1000 } }, async (base) => {
     for (let i = 0; i < 2; i += 1) {
@@ -130,14 +130,44 @@ test('el límite por IP responde429 con Retry-After en /stream', async () => {
       assert.equal(ok.headers.get('x-ratelimit-remaining'), null);
     }
     const limited = await fetch(`${base}/stream/movie/tt1111111`);
-    assert.equal(limited.status, 429);
+    // /stream limitado NO devuelve 429: clientes como Nuvio muestran el
+    // código crudo («solo da 429») y el add-on parece roto. Vacío 200 +
+    // Retry-After + no-store, como la saturación de caché.
+    assert.equal(limited.status, 200);
+    assert.deepEqual((await limited.json()).streams, []);
     assert.ok(Number(limited.headers.get('retry-after')) >= 1);
+    assert.match(limited.headers.get('cache-control') || '', /no-store/);
     assert.equal(limited.headers.get('x-ratelimit-limit'), null);
     assert.equal(limited.headers.get('x-ratelimit-remaining'), null);
-    assert.equal((await limited.json()).error, 'rate limited');
     // El resto de rutas sigue funcionando con su propio presupuesto.
     assert.equal((await fetch(`${base}/health`)).status, 200);
   });
+});
+
+test('clientIp tras proxy toma la primera IP pública de X-Forwarded-For', () => {
+  const fakeReq = ({ socketIp, headers = {} }) => ({
+    socket: { remoteAddress: socketIp },
+    get: (name) => headers[String(name).toLowerCase()] || '',
+  });
+  // Cadena con IP interna del propio proxy primero: manda la pública.
+  assert.equal(
+    clientIp(fakeReq({ socketIp: '127.0.0.1', headers: { 'x-forwarded-for': '10.0.0.5, 203.0.113.9' } })),
+    '203.0.113.9',
+  );
+  assert.equal(
+    clientIp(fakeReq({ socketIp: '172.17.0.1', headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.5' } })),
+    '203.0.113.9',
+  );
+  // Sin XFF, X-Real-IP rescata al cliente real.
+  assert.equal(
+    clientIp(fakeReq({ socketIp: '127.0.0.1', headers: { 'x-real-ip': '198.51.100.4' } })),
+    '198.51.100.4',
+  );
+  // Sin proxy de confianza se ignora XFF (suplantable) y manda el socket.
+  assert.equal(
+    clientIp(fakeReq({ socketIp: '203.0.113.50', headers: { 'x-forwarded-for': '1.2.3.4' } })),
+    '203.0.113.50',
+  );
 });
 
 test('/api/metrics está desactivado sin token y autenticado con él', async () => {
@@ -194,7 +224,7 @@ test('la caché resuelve una sola vez y coalesce peticiones simultáneas', async
     await new Promise((resolveWait) => setTimeout(resolveWait, 40));
     return [{ url: 'https://cdn.example/one.mp4' }];
   };
-  await withServer({ resolve, rateLimits: { disabled: true } }, async (base) => {
+  await withServer({ resolve, rateLimits: { disabled: true }, discordPromo: false }, async (base) => {
     const first = await fetch(`${base}/stream/movie/tt2222222`);
     assert.deepEqual(await first.json(), { streams: [{ url: 'https://cdn.example/one.mp4' }] });
     const second = await fetch(`${base}/stream/movie/tt2222222`);
@@ -369,7 +399,7 @@ test('/stream responde vacío sin cachear cuando la caché está saturada', asyn
     if (id === 'agentelento') await gate;
     return [{ url: `https://cdn.example/${id}.mp4` }];
   };
-  await withServer({ resolve, cache: { maxConcurrent: 1 }, rateLimits: { disabled: true } }, async (base) => {
+  await withServer({ resolve, cache: { maxConcurrent: 1 }, rateLimits: { disabled: true }, discordPromo: false }, async (base) => {
     const slow = fetch(`${base}/stream/movie/agentelento.json`);
     await new Promise((resolveWait) => setTimeout(resolveWait, 80));
     const shed = await fetch(`${base}/stream/movie/otrotema.json`);

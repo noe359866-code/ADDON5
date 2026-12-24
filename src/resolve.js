@@ -4,7 +4,12 @@ import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmov
 import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
 import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
 import { resolveSvStream } from './svstream.js';
-import { resolveCyneva } from './cyneva.js';
+import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
+import { resolveCinejoy } from './cinejoy.js';
+import { resolveZoryva } from './zoryva.js';
+import { resolveKaizoku } from './kaizoku.js';
+import { resolveFrameXTV } from './framextv.js';
+import { resolveMapple } from './mapple.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -20,13 +25,21 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { resolveUnlimplay } from './unlimplay.js';
+import { validateStreams } from './validate.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
 // MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales; CineSrc solo
 // documenta embed y se sirve como enlace externo. Los latinos (Cuevana3K,
 // HomeCine, Cuevana3) buscan por título y extraen los hosts de sus embeds
 // (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su cadena RCP y
-// 2Embed/Unlimplay sirven el embed como enlace externo. Parsean el ID
+// 2Embed/Unlimplay sirven el embed como enlace externo. Cinejoy y Zoryva
+// son embeds por ID TMDb (externos); Cyneva entra en el fan-out con un
+// adaptador (resolveCynevaExtra) que reutiliza su API JSON con IDs
+// genéricos, sin duplicar al primario cuando el ID ya es cyneva:. Kaizoku
+// y FrameXTV son reproductores propios por TMDb (externos; en Kaizoku la
+// serie enlaza a su ficha, sin deep-link de episodio). Mapple extrae el
+// HLS/MP4 de sus hosters propios tras su sesión con token y reto PoW.
+// Parsean el ID
 // genérico por su cuenta y devuelven [] sin red si no lo entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
@@ -43,6 +56,12 @@ export const EXTRA_PROVIDERS = {
   vidsrc: resolveVidSrc,
   '2embed': resolveTwoEmbed,
   unlimplay: resolveUnlimplay,
+  cinejoy: resolveCinejoy,
+  zoryva: resolveZoryva,
+  cyneva: resolveCynevaExtra,
+  kaizoku: resolveKaizoku,
+  framextv: resolveFrameXTV,
+  mapple: resolveMapple,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
@@ -174,6 +193,48 @@ function deadlineMsOf(opts) {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_DEADLINE_MS;
 }
 
+// Corte duro por proveedor: ningún proveedor (primario o extra) puede
+// tardar más de este tiempo en responder; si se pasa, sus streams se
+// descartan aunque lleguen después (la promesa sigue en segundo plano,
+// pero ya no entra en la respuesta). 2000 ms por defecto;
+// STREAM_PROVIDER_MAX_MS lo ajusta y 0 lo desactiva (entonces manda el
+// deadline global). Con el corte activo, la espera extra al primario
+// (cap) tampoco puede estirarse más allá de este límite.
+const DEFAULT_PROVIDER_MAX_MS = 2000;
+
+function providerMaxMsOf(opts) {
+  const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_PROVIDER_MAX_MS;
+}
+
+// Entrega estricta de directos: solo verificados (contenedor confirmado)
+// y sin redirecciones. STREAM_KEEP_UNVERIFIED=1 conserva los dudosos
+// detrás de los verificados (comportamiento anterior) y
+// STREAM_ALLOW_REDIRECTS=1 deja que la sonda siga 3xx en vez de
+// descartarlos. Las opciones opts.keepUnverified / opts.allowRedirects
+// mandan sobre las variables.
+function keepUnverifiedOf(opts) {
+  const v = opts.keepUnverified ?? opts.streamKeepUnverified;
+  if (v !== undefined) return !!v;
+  const env = process.env.STREAM_KEEP_UNVERIFIED;
+  return env === '1' || env === 'true';
+}
+
+function allowRedirectsOf(opts) {
+  const v = opts.allowRedirects ?? opts.streamAllowRedirects;
+  if (v !== undefined) return !!v;
+  const env = process.env.STREAM_ALLOW_REDIRECTS;
+  return env === '1' || env === 'true';
+}
+
+// Presupuesto de la validación de streams (src/validate.js): 2000 ms por
+// defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código.
+function validateBudgetOf(opts) {
+  if (opts.validate === false || opts.streamValidate === false) return 0;
+  const n = Number(opts.validateMs ?? opts.streamValidateMs ?? process.env.STREAM_VALIDATE_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 10000) : 2000;
+}
+
 // Tope para esperar SOLO al primario cuando al vencer el deadline aún no hay
 // ningún stream: devolver [] a los 9 s descarta proveedores legítimos cuyo
 // presupuesto propio es mayor (CinemaOS admite 15 s con reintento lector).
@@ -196,6 +257,10 @@ function primaryCapMsOf(opts, deadlineMs) {
  * no hay ningún stream y el primario sigue en curso, se le espera hasta el
  * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
  * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
+ * Además, con STREAM_PROVIDER_MAX_MS activo (2000 ms por defecto) ningún
+ * proveedor puede tardar más de ese corte: el que se pasa se descarta
+ * aunque responda después (y el cap al primario queda acotado por el
+ * mismo corte). 0 desactiva el corte y manda solo el deadline global.
  */
 // Circuit breaker por proveedor extra: si agota su presupuesto varias veces
 // seguidas (proveedor caído o colgado), se deja de llamarle durante un
@@ -227,6 +292,21 @@ function positiveInt(value, fallback) {
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
+  const providerMaxMs = providerMaxMsOf(opts);
+  const startedAt = Date.now();
+  // Etiqueta del primario para trazas/métricas (su site según el ID pedido).
+  let primaryLabel = 'primario';
+  try { primaryLabel = parseTarget(type, rawId).site || primaryLabel; } catch { /* etiqueta genérica */ }
+  // ¿Algún proveedor fue cortado por pasarse del corte por proveedor? Su
+  // resultado se marca parcial (TTL corto de caché) aunque el resto haya
+  // terminado dentro del deadline global.
+  let cutBySlow = false;
+  const isBudgetError = (error) => error?.message === 'provider budget exceeded';
+  const noteSlow = (label) => {
+    cutBySlow = true;
+    if (typeof opts.metrics?.countProviderSlow === 'function') opts.metrics.countProviderSlow(label);
+    if (Array.isArray(opts.trace)) opts.trace.push(`proveedor lento descartado: ${label} (>${providerMaxMs} ms)`);
+  };
   const breakerThreshold = positiveInt(opts.breakerThreshold, 5);
   const breakerCooldownMs = positiveInt(opts.breakerCooldownMs, 20000);
   const slots = new Array(names.length + 1).fill(null);
@@ -246,7 +326,12 @@ export async function resolveStreams(type, rawId, opts = {}) {
     jobs.push(job);
     return job;
   };
-  const primaryJob = track(0, Promise.resolve().then(() => resolvePrimary(type, rawId, opts)));
+  const primaryPromise = Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
+  const primaryJob = track(0, providerMaxMs > 0 ? withBudget(primaryPromise, providerMaxMs) : primaryPromise, {
+    onFailure: (error) => {
+      if (providerMaxMs > 0 && isBudgetError(error)) noteSlow(primaryLabel);
+    },
+  });
   names.forEach((name, index) => {
     const fn = EXTRA_PROVIDERS[name];
     if (typeof fn !== 'function') return;
@@ -256,13 +341,14 @@ export async function resolveStreams(type, rawId, opts = {}) {
       if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} en enfriamiento`);
       return;
     }
-    const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs);
+    const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs, providerMaxMs > 0 ? providerMaxMs : Infinity);
     track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget), {
       onSuccess: () => {
         state.failures = 0;
         state.openUntil = 0;
       },
-      onFailure: () => {
+      onFailure: (error) => {
+        if (providerMaxMs > 0 && budget === providerMaxMs && isBudgetError(error)) noteSlow(name);
         state.failures += 1;
         if (state.failures >= breakerThreshold) {
           state.failures = 0;
@@ -283,7 +369,8 @@ export async function resolveStreams(type, rawId, opts = {}) {
   ]);
   clearTimeout(timer);
   if (timedOut && !primaryDone && !slots.some((slot) => slot?.length)) {
-    const capMs = primaryCapMsOf(opts, deadlineMs);
+    let capMs = primaryCapMsOf(opts, deadlineMs);
+    if (providerMaxMs > 0) capMs = Math.min(capMs, Math.max(deadlineMs, providerMaxMs));
     const remaining = capMs - deadlineMs;
     if (remaining > 0) {
       let capTimer;
@@ -301,8 +388,43 @@ export async function resolveStreams(type, rawId, opts = {}) {
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  const out = dedupe(slots.flatMap((slot) => slot || []));
-  if (timedOut) {
+  let out = dedupe(slots.flatMap((slot) => slot || []));
+  // Validación previa a la entrega (src/validate.js): sondeo de cada stream
+  // directo con sus propias cabeceras, sin seguir redirecciones; se
+  // descartan los muertos objetivos (404/410, errores disfrazados,
+  // playlists sin segmentos), los que redirigen y —en modo estricto por
+  // defecto— los no verificados: solo salen compatibles confirmados
+  // (HLS/MKV/MP4/…) servidos directamente, más los externos. Presupuesto
+  // propio acotado; si el
+  // fan-out ya consumió el deadline esperando al primario (cap), se omite
+  // para no sumar latencia a una respuesta ya lenta.
+  const validateMs = validateBudgetOf(opts);
+  if (validateMs > 0 && out.length) {
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs <= deadlineMs + 4000) {
+      const keepUnverified = keepUnverifiedOf(opts);
+      const { streams: validated, stats } = await validateStreams(out, {
+        fetchImpl: opts.fetchImpl,
+        trace: opts.trace,
+        budgetMs: validateMs,
+        timeoutMs: opts.probeTimeoutMs,
+        concurrency: opts.validateConcurrency,
+        strict: !keepUnverified,
+        allowRedirects: allowRedirectsOf(opts),
+      });
+      if (Array.isArray(opts.trace)) {
+        const parts = [`${stats.ok} verificados`, `${stats.external} externos`, `${stats.discarded} descartados`];
+        if (stats.inconclusive) parts.push(keepUnverified ? `${stats.inconclusive} dudosos detrás` : `${stats.inconclusive} no verificados descartados`);
+        if (stats.redirects) parts.push(`${stats.redirects} por redirección`);
+        opts.trace.push(`validación: ${parts.join(', ')}`);
+      }
+      if (typeof opts.metrics?.countValidated === 'function') opts.metrics.countValidated(stats);
+      out = validated;
+    } else if (Array.isArray(opts.trace)) {
+      opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
+    }
+  }
+  if (timedOut || cutBySlow) {
     // Marca no enumerable: la caché de /stream acorta el TTL de los
     // parciales (no son el resultado completo) y JSON.stringify no la ve,
     // así que nunca llega al cliente.

@@ -2,9 +2,10 @@
 // y reposición continua (sin ráfagas al cerrar la ventana).
 //
 // - `/stream` y `/debug` son caros (lanzan el pipeline contra proveedores),
-//   pero Stremio reconsulta en cada título/episodio y un cliente que prueba
-//   repetidamente no debe quedarse sin streams: presupuesto holgado (120/min)
-//   que sigue acotando el abuso.
+//   pero los clientes reconsultan en cada título/episodio y algunos (Nuvio)
+//   precargan y reintentan en ráfaga: presupuesto muy holgado (600/min) que
+//   sigue acotando el abuso sin que un cliente normal lo toque. El coste
+//   real lo acotan la caché, el deadline y los circuit breakers.
 // - `/media/...` son segmentos HLS en tránsito: presupuesto generoso para no
 //   cortar una reproducción en marcha.
 // - El resto (web, manifiesto) usa un presupuesto amplio.
@@ -14,7 +15,7 @@
 // la primera X-Forwarded-For. Las IPv6 se agrupan por /64 para que un mismo
 // cliente no multiplique sus cuotas.
 
-const DEFAULTS = { stream: 120, web: 300, debug: 60, media: 600 };
+const DEFAULTS = { stream: 600, web: 300, debug: 60, media: 600 };
 const MAX_BUCKETS = 50_000;
 const STALE_MS = 120_000;
 
@@ -35,11 +36,28 @@ function isTrustedProxyAddress(raw) {
     || /^f[cd]/.test(raw);
 }
 
+function isPrivateOrLocal(ip) {
+  return isTrustedProxyAddress(ip)
+    || /^169\.254\./.test(ip)
+    || /^fe80:/i.test(ip)
+    || ip === '::1'
+    || ip === '::';
+}
+
 export function clientIp(req) {
   const raw = String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '').toLowerCase() || 'unknown';
   if (isTrustedProxyAddress(raw)) {
-    const forwarded = String(req.get('x-forwarded-for') || '').split(',')[0].trim().replace(/^::ffff:/i, '');
+    const chain = String(req.get('x-forwarded-for') || '')
+      .split(',')
+      .map((part) => part.trim().replace(/^::ffff:/i, '').toLowerCase())
+      .filter(Boolean);
+    // Primera dirección pública de la cadena: si un proxy interno encabeza
+    // la lista y tomáramos [0] sin más, todos los clientes compartirían el
+    // cubo de esa IP interna y el 429 sería global.
+    const forwarded = chain.find((ip) => !isPrivateOrLocal(ip)) || chain[0];
     if (forwarded) return groupIp(forwarded);
+    const realIp = String(req.get('x-real-ip') || '').trim().replace(/^::ffff:/i, '').toLowerCase();
+    if (realIp) return groupIp(realIp);
   }
   return groupIp(raw);
 }
@@ -103,8 +121,15 @@ export function createRateLimiter(options = {}) {
  * Middleware por categoría; notifica a `onLimited` para las métricas.
  * No se anuncian cabeceras X-RateLimit-*: revelar el límite y el saldo en
  * cada respuesta describe la configuración interna y facilita sondear el
- * presupuesto ajeno. Solo el 429 lleva Retry-After, que es lo que el
- * cliente necesita para reintentar.
+ * presupuesto ajeno. Solo la respuesta limitada lleva Retry-After, que es
+ * lo que el cliente necesita para reintentar.
+ *
+ * Excepción `/stream`: al limitar se responde 200 con lista vacía (como la
+ * saturación de caché), no un 429 JSON. Clientes como Nuvio muestran el
+ * código HTTP crudo y el usuario ve «solo da 429» con el add-on entero
+ * roto; la lista vacía es el idioma de Stremio para «sin streams ahora
+ * mismo» y `no-store` evita que el cliente clave ese vacío. El límite
+ * sigue protegiendo igual: el trabajo contra proveedores no se lanza.
  */
 export function rateLimitMiddleware(limiter, category, onLimited) {
   return (req, res, next) => {
@@ -113,6 +138,10 @@ export function rateLimitMiddleware(limiter, category, onLimited) {
     if (result.ok) return next();
     onLimited?.();
     res.setHeader('Retry-After', String(result.retryAfterSec));
+    if (category === 'stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ streams: [] });
+    }
     return res.status(429).json({ error: 'rate limited', retryAfter: result.retryAfterSec });
   };
 }

@@ -12,6 +12,22 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 }
 
+// La validación de streams sondea las URLs finales: las rutas de medio no
+// declaradas sirven un medio válido mínimo (playlist o cabecera MP4) para
+// que la sonda las verifique como vivas, igual que un CDN real.
+const MEDIA_PATH = /\.(?:m3u8|mpd|mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mts|mpg|mpeg|wmv|flv|ogv|3gp)$/i;
+function mediaFixture(pathname) {
+  if (/\.m3u8$/i.test(pathname)) {
+    return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+  }
+  if (/\.mpd$/i.test(pathname)) {
+    return new Response('<?xml version="1.0"?><MPD></MPD>', { headers: { 'content-type': 'application/dash+xml' } });
+  }
+  const buf = Buffer.alloc(64, 0);
+  buf.write('ftypisom', 4, 'ascii');
+  return new Response(buf, { status: 206, headers: { 'content-type': 'video/mp4' } });
+}
+
 function mock(routes = {}) {
   const calls = [];
   const fetchImpl = async (input, init) => {
@@ -21,6 +37,7 @@ function mock(routes = {}) {
     if (route instanceof Error) throw route;
     if (typeof route === 'function') return route(url, init);
     if (route !== undefined) return json(route);
+    if (MEDIA_PATH.test(url.pathname)) return mediaFixture(url.pathname);
     return json({ ok: false, streams: [] });
   };
   return { calls, fetchImpl };
@@ -134,6 +151,7 @@ test('4movie consulta sus APIs en paralelo y deduplica firmas sin perder audios'
     '/api/hubcloud': { ok: true, streams: [{ url: 'https://cdn.example/disabled-hubcloud.m3u8', type: 'hls' }] },
     '/api/mars': { ok: true, streams: [{ rawUrl: hlsNewToken, url: `/api/hls-proxy?url=${encodeURIComponent(hlsNewToken)}`, type: 'hls', quality: '720p' }] },
     '/api/jupiter': () => new Response('<html>no</html>', { status: 200 }),
+    '/api/hls-proxy': () => mediaFixture('https://cdn.example/x.m3u8'),
   });
   const streams = await resolveStreams('movie', '4movie:278', { fetchImpl });
   assert.equal(streams.length, 4);

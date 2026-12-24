@@ -18,7 +18,14 @@ export function createMetrics() {
     streamEmpty: 0,
     resolveErrors: 0,
     streamShed: 0,
+    streamValidated: 0,
+    streamDiscarded: 0,
+    streamRedirected: 0,
+    providerSlowDiscarded: 0,
   };
+
+  // Descartados por pasarse del corte por proveedor, desglosados por nombre.
+  const slowProviders = {};
 
   // Latencia del event loop (deriva de un temporizador de 1 s): si el proceso
   // se satura, este número crece antes de que las peticiones empiecen a
@@ -52,6 +59,7 @@ export function createMetrics() {
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       counters: { ...counters },
+      ...(Object.keys(slowProviders).length ? { slowProviders: { ...slowProviders } } : {}),
       eventLoop: { lagMs, maxLagMs },
       ...(extra.cache ? { cache: extra.cache } : {}),
       ...(extra.limiter ? { limiter: extra.limiter } : {}),
@@ -67,6 +75,16 @@ export function createMetrics() {
     },
     countResolveError: () => { counters.resolveErrors += 1; },
     countShed: () => { counters.streamShed += 1; },
+    countProviderSlow: (name) => {
+      counters.providerSlowDiscarded += 1;
+      const key = String(name || 'desconocido');
+      slowProviders[key] = (slowProviders[key] || 0) + 1;
+    },
+    countValidated: (stats) => {
+      counters.streamValidated += Number(stats?.ok) || 0;
+      counters.streamDiscarded += Number(stats?.discarded) || 0;
+      counters.streamRedirected += Number(stats?.redirects) || 0;
+    },
     snapshot,
   };
 }

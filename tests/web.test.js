@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createApp } from '../src/index.js';
@@ -77,7 +78,10 @@ test('los recursos estáticos y las rutas stream/debug (con token) siguen accesi
       assert.match(response.headers.get('content-type'), type, path);
     }
     const stream = await fetch(`${base}/stream/movie/ghostflix%3A550.json`);
-    assert.deepEqual(await stream.json(), { streams: [] });
+    // Proveedor retirado: sin streams; solo encabeza la invitación a Discord.
+    const streamData = await stream.json();
+    assert.equal(streamData.streams.length, 1);
+    assert.equal(streamData.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
     const debug = await fetch(`${base}/debug/movie/ghostflix%3A550`, { headers: { Authorization: 'Bearer debug-test' } });
     const data = await debug.json();
     assert.equal(data.id, 'ghostflix:550');
@@ -161,7 +165,10 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
       const response = await fetch(`${base}${path}`);
       assert.equal(response.status, 200, path);
       const data = await response.json();
-      assert.equal(data.streams.length, 1, path);
+      // Primero la invitación a Discord; después, el stream resuelto.
+      assert.equal(data.streams.length, 2, path);
+      assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku', path);
+      assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8', path);
       assert.equal(seen.at(-1), expectedId, path);
     }
     // /debug con el sufijo pegado: antes «tt0137523.json» se buscaba como
@@ -180,5 +187,68 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
       seen.push(id);
       return [{ name: 'Stub HLS', title: 'Stub', url: 'https://cdn.example/movie.m3u8' }];
     },
+  });
+});
+
+test('el primer resultado de /stream es la invitación a Discord', async () => {
+  const stub = async () => [{ name: 'Stub HLS', title: 'Stub', url: 'https://cdn.example/movie.m3u8' }];
+  await withServer(async (base) => {
+    const response = await fetch(`${base}/stream/movie/tt0111161.json`);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.streams.length, 2);
+    assert.equal(data.streams[0].name, 'Discord');
+    assert.match(data.streams[0].title, /Únete a nuestro grupo de Discord/);
+    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
+    assert.equal(data.streams[0].url, undefined, 'es un enlace externo, no un medio');
+    assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8');
+  }, { cache: false, resolve: stub });
+
+  // Sin streams también encabeza: es donde se pide contenido.
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0000000.json`)).json();
+    assert.equal(data.streams.length, 1);
+    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
+  }, { cache: false, resolve: async () => [] });
+
+  // Se puede cambiar la invitación o apagar el promo por opción.
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
+    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/AbC123');
+  }, { cache: false, resolve: stub, discordInviteUrl: 'https://discord.gg/AbC123' });
+
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
+    assert.equal(data.streams.length, 1);
+    assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8');
+  }, { cache: false, resolve: stub, discordPromo: false });
+});
+
+test('el manifiesto reconstruye el dominio de Beamup sin PUBLIC_BASE_URL', async () => {
+  // En Beamup la petición llega con Host interno (`<hash12>-<proyecto>`, sin
+  // dominio): el logo y el fondo deben publicarse con el dominio público
+  // reconstruido, sin ninguna variable fijada. Un Host local no se toca.
+  function rawManifest(base, host) {
+    return new Promise((resolvePromise, rejectPromise) => {
+      const { port } = new URL(base);
+      const req = http.request(
+        { hostname: '127.0.0.1', port, path: '/manifest.json', headers: { Host: host } },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => { body += chunk; });
+          res.on('end', () => resolvePromise(JSON.parse(body)));
+        },
+      );
+      req.on('error', rejectPromise);
+      req.end();
+    });
+  }
+  await withServer(async (base) => {
+    const beamup = await rawManifest(base, '0123abcd5678-addon5');
+    assert.equal(beamup.logo, 'https://0123abcd5678-addon5.baby-beamup.club/assets/logo.png');
+    assert.equal(beamup.background, 'https://0123abcd5678-addon5.baby-beamup.club/assets/hero.jpg');
+    const local = await rawManifest(base, 'localhost:7000');
+    assert.equal(local.logo, 'http://localhost:7000/assets/logo.png');
+    assert.equal(local.background, 'http://localhost:7000/assets/hero.jpg');
   });
 });

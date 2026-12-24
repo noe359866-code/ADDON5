@@ -22,6 +22,22 @@ function encryptVidy(data, seed, mediaId) {
   return out.toString('base64url');
 }
 
+// La validación de streams sondea las URLs finales: las rutas de medio no
+// declaradas sirven un medio válido mínimo (playlist o cabecera MP4) para
+// que la sonda las verifique como vivas, igual que un CDN real.
+const MEDIA_PATH = /\.(?:m3u8|mpd|mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mts|mpg|mpeg|wmv|flv|ogv|3gp)$/i;
+function mediaFixture(pathname) {
+  if (/\.m3u8$/i.test(pathname)) {
+    return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+  }
+  if (/\.mpd$/i.test(pathname)) {
+    return new Response('<?xml version="1.0"?><MPD></MPD>', { headers: { 'content-type': 'application/dash+xml' } });
+  }
+  const buf = Buffer.alloc(64, 0);
+  buf.write('ftypisom', 4, 'ascii');
+  return new Response(buf, { status: 206, headers: { 'content-type': 'video/mp4' } });
+}
+
 function mock(routes = {}) {
   const calls = [];
   const fetchImpl = async (input, init) => {
@@ -32,6 +48,7 @@ function mock(routes = {}) {
     if (route instanceof Response) return route;
     if (typeof route === 'function') return route(url, init);
     if (route !== undefined) return json(route);
+    if (MEDIA_PATH.test(url.pathname)) return mediaFixture(url.pathname);
     return json({ ok: false, streams: [] });
   };
   return { calls, fetchImpl };

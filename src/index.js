@@ -37,6 +37,9 @@ const CINEMAOS_READER_BASE = process.env.CINEMAOS_READER_BASE || '';
 const JINA_API_KEY = process.env.JINA_API_KEY || '';
 // Deadline global de /stream (ver resolve.js); sin variable manda el defecto.
 const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
+// Corte por proveedor (ver resolve.js): 0 lo desactiva, por eso se conserva
+// el 0 explícito en vez del patrón `|| undefined` de arriba.
+const STREAM_PROVIDER_MAX_MS = process.env.STREAM_PROVIDER_MAX_MS === undefined ? undefined : Number(process.env.STREAM_PROVIDER_MAX_MS);
 const STREAM_PRIMARY_CAP_MS = Number(process.env.STREAM_PRIMARY_CAP_MS) || undefined;
 // Circuit breakers de proveedores extra (ver resolve.js).
 const PROVIDER_BREAKER_THRESHOLD = Number(process.env.PROVIDER_BREAKER_THRESHOLD) || undefined;
@@ -64,7 +67,7 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv,mapple')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -81,11 +84,31 @@ const runtimeOpts = {
   cynevaTimeoutMs: CYNEVA_TIMEOUT_MS,
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   deadlineMs: STREAM_DEADLINE_MS,
+  providerMaxMs: STREAM_PROVIDER_MAX_MS,
   primaryCapMs: STREAM_PRIMARY_CAP_MS,
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
   publicBase: PUBLIC_BASE_URL,
 };
+
+// Primer resultado de /stream: invitación a la comunidad. Se antepone tras
+// resolver (nunca entra en la caché ni lo reordena la validación) y se
+// desactiva con DISCORD_PROMO=0 o la opción discordPromo:false de
+// createApp; la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
+const DEFAULT_DISCORD_INVITE = 'https://discord.gg/4kaAgKnCku';
+
+export function discordPromoStream(options = {}) {
+  if (options.discordPromo === false || options.discordPromo === '0' || process.env.DISCORD_PROMO === '0') return null;
+  const raw = String(options.discordInviteUrl || process.env.DISCORD_INVITE_URL || DEFAULT_DISCORD_INVITE).trim();
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== 'https:') return null;
+  return {
+    name: 'Discord',
+    title: `Únete a nuestro grupo de Discord\n${url.hostname}${url.pathname}`,
+    externalUrl: url.href,
+  };
+}
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -153,6 +176,12 @@ function mountWeb(app) {
   });
 }
 
+// Etiqueta DNS interna de una app de Beamup: `<hash12>-<proyecto>` (sha256
+// del usuario truncado + nombre del proyecto, ver scripts/beamup-deploy.js).
+// A la app le llega esa etiqueta como Host, sin dominio; el dominio público
+// bajo el que Beamup la sirve es siempre baby-beamup.club.
+const BEAMUP_APP_LABEL = /^[a-f0-9]{12}-[a-z0-9][a-z0-9-]*$/i;
+
 function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
   // Candidatos a host público, en orden: proxies delante suelen mandar el
@@ -169,7 +198,17 @@ function requestOrigin(req) {
   const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
   const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
   if (!host || !/^https?$/.test(proto)) return '';
-  try { const url = new URL(`${proto}://${host}`); return url.username || url.password ? '' : url.origin; } catch { return ''; }
+  try {
+    const url = new URL(`${proto}://${host}`);
+    if (url.username || url.password) return '';
+    // Sin variables: en Beamup la app solo recibe su etiqueta interna
+    // (`<hash12>-<proyecto>`); el dominio público se reconstruye aquí
+    // (logo, fondo, sitemap y enlaces) sin fijar PUBLIC_BASE_URL.
+    if (!url.hostname.includes('.') && BEAMUP_APP_LABEL.test(url.hostname)) {
+      return `https://${url.hostname.toLowerCase()}.baby-beamup.club`;
+    }
+    return url.origin;
+  } catch { return ''; }
 }
 
 export async function serveUniqueHls(req, res, opts = {}) {
@@ -235,6 +274,7 @@ export function createApp(options = {}) {
   // /debug expone fetches y trace del pipeline (endpoints internos de cada
   // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
   const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
+  const promoStream = discordPromoStream(options);
 
   app.disable('x-powered-by');
   // La API no recibe cuerpos con significado (todo son GET): el límite es
@@ -358,16 +398,22 @@ export function createApp(options = {}) {
     }
     const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
     try {
-      const opts = { ...runtimeOpts, publicBase, providers: providerList };
+      const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
       const key = `${type}|${id}|${publicBase}`;
-      const streams = streamCache
+      const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);
-      metrics.countStream(!streams?.length);
+      const streams = Array.isArray(resolved) ? resolved : [];
+      metrics.countStream(!streams.length);
       // Corto para el cliente, un poco mayor para el borde: el resultado ya
       // viene cacheado15 min en memoria, el borde no debe multiplicarlo.
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
-      return res.json({ streams });
+      // La invitación a Discord encabeza siempre la lista (fuera de la
+      // caché: se antepone aquí, en cada respuesta).
+      const withPromo = promoStream && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
+        ? [promoStream, ...streams]
+        : streams;
+      return res.json({ streams: withPromo });
     } catch (err) {
       if (err instanceof CacheShedError) {
         // Saturación: se responde vacío y sin cachear antes que encolar más
@@ -443,6 +489,7 @@ export function createApp(options = {}) {
         providers: providerList,
         fetchImpl,
         trace,
+        metrics,
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ id: debugId, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams });

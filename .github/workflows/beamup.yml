@@ -11,10 +11,10 @@ name: Desplegar en Beamup
 #     Valor:  fine-grained con "Git SSH keys → Read and write" (Resource owner:
 #             tu usuario) o clásico con el scope "admin:public_key"
 #
-# Opcionales en la pestaña Variables:
-#   BEAMUP_HOST       defecto a.baby-beamup.club
-#   USERNAME_GITHUB   defecto: el propietario del repositorio
-#   PROJECT_NAME      defecto: addon5
+# Sin variables que configurar: host, usuario (propietario del repo) y
+# proyecto (addon5) van escritos en el env del job. El logo y el fondo del
+# manifiesto tampoco necesitan ninguna variable: la app reconstruye sola el
+# dominio público de Beamup desde su Host interno (ver requestOrigin).
 on:
   workflow_dispatch:
 
@@ -32,9 +32,11 @@ jobs:
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.BEAMUP_GH_TOKEN }}
-      PUBLIC_HOST: ${{ vars.BEAMUP_HOST || 'a.baby-beamup.club' }}
-      BEAMUP_GITHUB_USER: ${{ vars.USERNAME_GITHUB || github.repository_owner }}
-      BEAMUP_PROJECT: ${{ vars.PROJECT_NAME || 'addon5' }}
+      # Sin variables que configurar: valores fijos (los mismos defaults de
+      # siempre). Cámbialos aquí si algún día cambia el despliegue.
+      PUBLIC_HOST: a.baby-beamup.club
+      BEAMUP_GITHUB_USER: ${{ github.repository_owner }}
+      BEAMUP_PROJECT: addon5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -92,32 +94,13 @@ jobs:
           echo "::error::Beamup no autorizó la clave efímera tras sync-github-keys. Revisa que $PUBLIC_HOST esté accesible y que https://github.com/$BEAMUP_GITHUB_USER.keys publique la clave."
           exit 1
 
-      - name: Fijar PUBLIC_BASE_URL (logo y fondo absolutos)
-        env:
-          BEAMUP_URL: ${{ steps.key.outputs.url }}
-        run: |
-          # El router de Beamup entrega a la app un Host interno (el nombre de
-          # la app, sin dominio), de modo que el manifiesto publicaba logo y
-          # fondo rotos (https://<app>/assets/…). PUBLIC_BASE_URL fija el
-          # origen público; el nombre de la app es el subdominio menos el
-          # dominio padre. Si la app todavía no existe (primer despliegue), se
-          # avisa y se continúa: el push de después la crea.
-          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
-          if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
-              "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "PUBLIC_BASE_URL=$BEAMUP_URL"; then
-            echo "PUBLIC_BASE_URL=$BEAMUP_URL fijado en la app $app"
-          else
-            echo "::warning::No se pudo fijar PUBLIC_BASE_URL en $app (¿primera creación?). El manifiesto usará el Host de la petición."
-          fi
-
       - name: Fijar DEBUG_TOKEN si existe el secreto
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
           BEAMUP_DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
         run: |
-          # Beamup no tiene panel de variables: igual que PUBLIC_BASE_URL, el
-          # token fijo se fija con dokku config:set --no-restart. Sin secreto
+          # El token fijo se fija con dokku config:set --no-restart (el logo
+          # ya no necesita nada de esto: se deriva solo, sin variables). Sin secreto
           # no se toca nada y /debug usa el token temporal del log de arranque
           # (ver src/index.js). En el primer despliegue la app aún no existe:
           # avisar y continuar; al re-ejecutar el workflow ya quedará fijado.
@@ -172,29 +155,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
-
-      - name: Garantizar PUBLIC_BASE_URL tras el push
-        env:
-          BEAMUP_URL: ${{ steps.key.outputs.url }}
-        run: |
-          # Primer despliegue: la app no existía cuando se intentó fijar
-          # PUBLIC_BASE_URL antes del push (el config:set previo falló con
-          # aviso), así que el manifiesto salió con el Host interno —sin
-          # dominio— y la comprobación del logo/fondo falló. Ahora la app ya
-          # existe: si el valor no está fijado, se fija y dokku reinicia la
-          # app con él; los reintentos del curl siguiente absorben el reinicio.
-          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
-          current=$(ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
-              "dokku@$PUBLIC_HOST" config:get "$app" PUBLIC_BASE_URL 2>/dev/null | tr -d '\r' || true)
-          if [ "$current" = "$BEAMUP_URL" ]; then
-            echo "PUBLIC_BASE_URL ya estaba fijado ($BEAMUP_URL); sin reinicio extra."
-          else
-            echo "Fijando PUBLIC_BASE_URL=$BEAMUP_URL en $app (dokku reinicia la app)…"
-            ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
-              "dokku@$PUBLIC_HOST" config:set "$app" "PUBLIC_BASE_URL=$BEAMUP_URL"
-          fi
 
       - name: Comprobar manifiesto publicado
         env:

@@ -83,7 +83,7 @@ test('SvStream consulta una sola API y conserva episodio y cabeceras', async () 
     calls.push({ url, init });
     return json({ providers: [{ provider: 'p0', sources: [{ url: 'https://lapdog.cfd/x/episode', type: 'hls', quality: 'auto' }] }] });
   };
-  const streams = await resolveStreams('series', 'svstream:tv:1399:1:2', { fetchImpl });
+  const streams = await resolveStreams('series', 'svstream:tv:1399:1:2', { fetchImpl, validateMs: 0 });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://streamstart.cfd/Zelos/tv/1399/1/2?verify=false&b=svstream');
   assert.equal(calls[0].init.headers.Referer, 'https://svstream.cc/');
@@ -116,7 +116,7 @@ test('Cyneva consulta JSON de episodios y acepta el sobre data.sources', async (
     calls.push(String(url));
     return json({ data: { sources: [{ url: 'https://cdn.example/episode.m3u8', kind: 'hls', quality: '720p', serverName: 'VidRock' }] } });
   };
-  const streams = await resolveStreams('series', 'cyneva:tv:1399:1:2', { fetchImpl });
+  const streams = await resolveStreams('series', 'cyneva:tv:1399:1:2', { fetchImpl, validateMs: 0 });
   assert.equal(calls.length, 1);
   assert.equal(calls[0], 'https://api.cyneva.space/api/v1/streams/tv/1399?season=1&episode=2&lang=en&mode=balanced&hevc=0');
   assert.match(streams[0].title, /S01E02/);
@@ -142,7 +142,7 @@ test('UniqueStream interpreta enlaces y aliases internos sin confundirlos con TM
 
 test('UniqueStream solo devuelve HLS validado y usa el proxy para cabeceras y claves', async () => {
   const { calls, fetchImpl } = uniqueFetch();
-  const streams = await resolveStreams('series', 'uniquestream:watch:T5HGWmie', { fetchImpl, publicBase: 'https://addon.example' });
+  const streams = await resolveStreams('series', 'uniquestream:watch:T5HGWmie', { fetchImpl, publicBase: 'https://addon.example', validateMs: 0 });
   assert.equal(calls.length, 3);
   assert.equal(calls[2].init.headers['x-am-media-id'], mediaId);
   assert.equal(calls[2].init.headers['Sec-Fetch-Mode'], 'cors');

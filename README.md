@@ -63,10 +63,13 @@ Configúralo una sola vez: crea un PAT — fine-grained con permiso de cuenta
 **Git SSH keys → Read and write** y _Resource owner_ tu usuario, o clásico con
 el scope `admin:public_key` — y guárdalo como secreto `BEAMUP_GH_TOKEN` en
 Settings → Secrets and variables → Actions; después ejecuta el workflow
-manualmente. Las variables opcionales son `BEAMUP_HOST` (por defecto
-`a.baby-beamup.club`), `USERNAME_GITHUB` (por defecto el propietario del repo)
-y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
-despliega y comprueba `/manifest.json`; no se dispara automáticamente.
+manualmente. **Sin variables que configurar**: el host
+(`a.baby-beamup.club`), el propietario del repo y el proyecto (`addon5`) van
+fijos en el workflow, y el logo y el fondo del manifiesto tampoco necesitan
+ninguna variable —la app reconstruye sola el dominio público de Beamup
+(`<hash>-addon5.baby-beamup.club`) desde el Host interno con el que le llega
+la petición (ver `requestOrigin` en `src/index.js`). El workflow ejecuta las
+pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 
 **Variables en Beamup (p. ej. `DEBUG_TOKEN`).** El panel de Beamup no tiene
 sección de variables de entorno, pero la app corre sobre Dokku y admite las
@@ -75,8 +78,8 @@ dos vías siguientes, sin tocar el panel:
 1. **Secreto de GitHub (recomendado para un token fijo).** Crea el secreto
    `DEBUG_TOKEN` en Settings → Secrets and variables → Actions (un valor
    largo y aleatorio). El workflow **Desplegar en Beamup** lo fija en la app
-   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…`, igual que ya
-   hace con `PUBLIC_BASE_URL`, y el push posterior lo aplica. En el primer
+   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…` y el push
+   posterior lo aplica. En el primer
    despliegue la app aún no existe y el paso avisa: re-ejecuta el workflow
    para fijarlo. El nombre `<app>` es el primer segmento del subdominio
    (p. ej. `abc123-addon5` en `https://abc123-addon5.baby-beamup.club`).
@@ -198,16 +201,35 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio 2Embed | `tt0944947:1:1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (embed externo siempre, sin scraping) |
 | Episodio Unlimplay | `tt0944947:1:1` |
+| Película Cinejoy | `tmdb:278`, `cinejoy:278` o `https://cinejoy.pk/movie/278-...` (HLS directo vía su puerta `api.wing.st`; enlace externo de respaldo) |
+| Episodio Cinejoy | `tmdb:1399:1:1` o `https://cinejoy.pk/watch/tv/1399/1/1` |
+| Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (enlace externo) |
+| Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
+| Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
+| Película Kaizoku | `tmdb:278`, `kaizoku:278` o `https://kaizoku.site/movie/278` (HLS/MP4 directos de su API; enlace externo de respaldo) |
+| Episodio Kaizoku | `tmdb:1399:1:1` o `https://kaizoku.site/show/1399` (ficha con selector de episodios) |
+| Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (HLS/MP4 directos de su API; enlace externo de respaldo) |
+| Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
+| Película Mapple | `tmdb:278`, `mapple:278` o `https://mapple.fun/watch/movie/278` (HLS/MP4 directos de sus hosters; enlace externo de respaldo) |
+| Episodio Mapple | `tmdb:1399:1:1`, `mapple:1399:1:1` o `https://mapple.fun/watch/tv/1399-1-1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
 en la ruta `/stream`: por ejemplo, `http://localhost:7000/stream/movie/cinemaos%3A278.json`.
 Los episodios de 4movie, CinemaOS, SvStream y Cyneva usan temporada y episodio;
 para un alias de serie sin episodio se usa `1:1`. La temporada `0` se admite
-para especiales. `svstream:` y `cyneva:` son explícitos: no se agregan a los
-IDs IMDb de Stremio ni se consultan si se solicita otro proveedor.
+para especiales. `svstream:` es explícito: no se agrega a los IDs IMDb de
+Stremio. Cyneva, en cambio, además de su primario propio se consulta en el
+fan-out para IDs genéricos (tt…/tmdb:…); con prefijo `cyneva:` responde solo
+el primario, sin pagar la misma consulta dos veces.
 
 ## Resolución
+
+El primer resultado de `/stream` es siempre la invitación a la comunidad de
+Discord (`https://discord.gg/4kaAgKnCku`): «Únete a nuestro grupo de
+Discord», donde se puede pedir contenido. Después van los streams resueltos.
+Se antepone al responder (no entra en caché ni lo pisa la validación) y se
+puede desactivar o cambiar con `DISCORD_PROMO` / `DISCORD_INVITE_URL`.
 
 **4movie**: consulta en paralelo solo Castle (`castle` / EARTH), STAR (`cb`) y
 Mars (`mars`, solo películas). Castle y Mars devolvieron HLS; STAR devolvió
@@ -236,6 +258,8 @@ la propia respuesta incluya un master con resolución 4K.
 página del reproductor. Resuelve las rutas de proxy HLS con su token vigente y
 acepta también archivos directos. Conserva subtítulos y la calidad publicada
 por la fuente; el nombre «CineJoy Ultra 4K» no se convierte en una etiqueta 4K.
+También se consulta como proveedor extra del fan-out para IDs genéricos,
+reutilizando esta misma API (`resolveCynevaExtra`).
 
 **GnulaHD**: lee las credenciales del reproductor desde la ficha, consulta su
 endpoint y descifra el payload XOR. Solo consulta Vidara (API `streaming_url`)
@@ -269,6 +293,55 @@ endpoint de URLs directas, así que se sirve como `externalUrl`
 (`cinesrc.st/embed/movie|tv/{tmdb}[?s=&e=]`) que Stremio abre en su
 reproductor. Los IDs IMDb pasan por Cinemeta.
 
+**Cinejoy**: extractor directo HLS. Su reproductor habla con la puerta
+`api.wing.st`, que sella cada petición con `crush.wasm` (clave efímera ECIES,
+cabecera de 98 bytes) y responde cifrado en AES-GCM (AAD `lumen-gate-v2`):
+el extractor reproduce ese protocolo en Node (el WASM se descarga en runtime
+y se cachea, sin vendorizar), recorre los servidores activos —los 4K primero,
+luego Nebula, luego el resto— y entrega la playlist `.m3u8` con sus
+subtítulos `vtt`, descartando másteres 404/410. Si la puerta no responde se
+cae al enlace externo al reproductor (`/watch/movie|tv/{tmdb}[/{s}/{e}]`;
+deniega además iframes). Acepta también las fichas del catálogo
+(`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan por Cinemeta.
+
+**Zoryva**: embed público por ID TMDb según su documentación
+(`zoryva.me/embed/movie/{tmdb}` y `/embed/tv/{tmdb}/{s}/{e}`), sin endpoint de
+URLs directas: se sirve como `externalUrl` con la URL limpia documentada. Su
+ruta de anime usa IDs AniList (otra familia) y no se sirve. Los IDs IMDb
+pasan por Cinemeta.
+
+**Kaizoku**: extractor directo HLS/MP4. Su API JSON pública
+(`api.kaizoku.site`) entrega por rondas de servidores (polaris; luego
+neptune/spica; rigel/hermes; asteria/enceladus) las fuentes de
+`/api/streams/movies/sources/{tmdb}?type=movie|tv[&season=&episode=]`
+(`type: "mp4"` = MP4 directo, el resto HLS) con subtítulos; un 429 de
+enfriamiento salta el servidor sin reintentar. Si la API no da fuentes se
+cae al enlace externo anterior: la película a su reproductor
+(`/watch/movie/{tmdb}`) y la serie a su ficha (`/show/{tmdb}`; no hay
+deep-link de episodio en sus páginas, las rutas de watch de series devuelven
+404). Su sección de anime usa slugs de AniList, no derivables desde
+TMDb/IMDb: no se sirve. Los IDs IMDb pasan por Cinemeta.
+
+**FrameXTV**: extractor directo HLS/MP4. Su API JSON (`api.framextv.cc`)
+lista los servidores disponibles en `/api/providers` (con lista de reserva si
+el listado falla) y entrega por servidor en
+`/api/stream?type=movie|tv&id={tmdb}[&season=&episode=]` las fuentes con
+calidad, servidor y subtítulos. Si la API no da fuentes se cae al enlace
+externo al reproductor propio (`/watch/{tmdb}` en películas y
+`/watch/{tmdb}/{s}/{e}` en episodios; fichas en `/movie/{tmdb}` y
+`/tv/{tmdb}`). Los IDs IMDb pasan por Cinemeta.
+
+**Mapple**: extractor directo HLS/MP4 de sus hosters propios. Reproduce la
+sesión de su reproductor sin navegador: cookie de la portada,
+`POST /api/request-token` y `POST /api/playback-init` (con reto PoW
+SHA-256 si el servidor lo pide: `sha256(challenge+nonce)` con la dificultad
+en ceros a la cabeza); por hoster (Zeus, Poseidon, Athena…) firma la ruta en
+`/api/encrypt` y recoge `data.stream_url` en `stream-encrypted`, con los
+subtítulos de la API pública de Wyzie. Las tandas de seis hosters paran en
+cuanto hay seis fuentes. Si la sesión no sale se cae al enlace externo a
+`/watch/movie/{tmdb}` o `/watch/tv/{tmdb}-{s}-{e}` (su URL canónica de
+episodio). Los IDs IMDb pasan por Cinemeta.
+
 **1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
 `api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»
 propio de este sitio (`src/vidy-decrypt.js`) y sus parámetros (title, mediaType,
@@ -284,10 +357,25 @@ automático (`MP4HYDRA_BASE` fija uno). Solo películas: las series devuelven
 lista vacía.
 
 Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
-reproducción requeridas. Los archivos directos como MP4 o MKV se entregan sin
+reproducción requeridas. Antes de entregar, cada URL directa se sondea
+con un presupuesto corto (`STREAM_VALIDATE_MS`, 2 s) y sin seguir
+redirecciones. Solo se entregan archivos compatibles servidos
+directamente: HLS, MKV, MP4 y demás contenedores son verificados por la
+sonda (magia de contenedor, playlist con segmento vivo o manifiesto
+DASH, siempre con respuesta directa 2xx). Se descartan los muertos
+objetivos (404/410, cuerpo vacío, HTML o JSON de error disfrazado,
+playlist sin segmentos o segmento caído), los que redirigen (cualquier
+3xx, aunque el destino sirva un medio válido) y los no verificados
+(403, timeout o formato no confirmado desde el servidor). Con
+`STREAM_KEEP_UNVERIFIED=1` los no verificados se conservan detrás de
+los verificados —para hosts que bloquean IPs de datacenter pero sirven
+bien al usuario final— y con `STREAM_ALLOW_REDIRECTS=1` se aceptan las
+redirecciones. Los streams `externalUrl` (embeds) nunca se sondean y se
+entregan tras los directos verificados. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
-desactiva); todos comparten un presupuesto de10 s por consulta.
+desactiva); todos comparten el corte por proveedor de 2 s
+(`STREAM_PROVIDER_MAX_MS`).
 
 ### Proveedores retirados o no verificados
 
@@ -322,7 +410,9 @@ El soporte condicional reescribe playlists y claves AES-128 a través del propio
 add-on para mantener la misma IP de resolución y reproducción; no devuelve
 páginas, iframes, DRM ni publicidad. Las claves se desenvuelven en memoria y
 nunca se almacenan. Para usarlo desde un despliegue, el add-on debe ser accesible
-por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
+por una URL pública; la app la deriva de cada petición (en Beamup, del Host
+interno) y solo hay que fijarla con `PUBLIC_BASE_URL` en despliegues cuyo
+proxy no conserva ningún host reconocible.
 
 ## Configuración
 
@@ -340,9 +430,13 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
-| `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento |
-| `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s) |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv,mapple` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
+| `STREAM_PROVIDER_MAX_MS` | `2000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 2 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
+| `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
+| `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
+| `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
 | `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |
@@ -359,7 +453,23 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `MOVIEBOX_BASE` | `https://movieboxonline.net` | Sitio MovieBox (proxy de descargas y Referer del CDN) |
 | `MOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva MovieBox |
 | `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
-| `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
+| `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
+| `HOMECINE_BASE` | `https://www3.homecine.to` | Base de HomeCine |
+| `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
+| `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (enlaces externos) |
+| `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (enlaces externos) |
+| `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras y enlaces externos) |
+| `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (enlaces externos) |
+| `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (enlaces externos) |
+| `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (enlaces externos) |
+| `KAIZOKU_API_BASE` | `https://api.kaizoku.site` | API de fuentes directas de Kaizoku |
+| `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
+| `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
+| `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters y enlaces externos) |
+| `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
+| `DISCORD_PROMO` | *(activo)* | `0` oculta la invitación a Discord que encabeza `/stream` |
+| `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
+| `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxy de UniqueStream); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
 | `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |
@@ -389,23 +499,29 @@ El servidor está preparado para servir a muchos clientes a la vez:
   distintos en vuelo, las nuevas reciben el stale si existe y en último
   caso un `{"streams":[]}` sin cachear al instante — mejor que encolar
   hasta desplomarse (contador `streamShed` en `/api/metrics`).
-- **Deadline global de `/stream`** (`src/resolve.js`): primario y extras
-  corren en paralelo, pero la respuesta sale a más tardar a los9 s
-  (`STREAM_DEADLINE_MS`) con lo que haya llegado. Antes se esperaba al
-  proveedor más lento y Stremio descartaba la respuesta por tardía,
-  dejando la lista vacía aunque otro proveedor ya tuviera streams. Un
-  primario que falla tampoco descarta el resto. Excepción: si a los9 s no
-  ha llegado ningún stream y el primario sigue trabajando, se le espera
-  hasta `STREAM_PRIMARY_CAP_MS` (25 s por defecto) en vez de responder
-  vacío — es el caso de CinemaOS, cuyo presupuesto propio es de15 s.
-  Cada proveedor extra lleva **circuit breaker**: tras
-  `PROVIDER_BREAKER_THRESHOLD` agotamientos seguidos se le deja de llamar
-  durante `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de
-  sonda), para no pagar su timeout en cada título nuevo durante una caída.
+- **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
+  primario y extras corren en paralelo. Ningún proveedor puede tardar
+  más de 2 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
+  descarta aunque llegue después, y los lentos de forma reiterada acaban
+  cayendo en su circuit breaker, así que ni siquiera se les paga ese
+  corte en cada título. Con el corte desactivado (`0`), la respuesta
+  sale a más tardar al deadline global (`STREAM_DEADLINE_MS`, 9 s) con
+  lo que haya llegado —antes se esperaba al proveedor más lento y
+  Stremio descartaba la respuesta por tardía, dejando la lista vacía
+  aunque otro proveedor ya tuviera streams— y si a los 9 s no ha llegado
+  ningún stream se espera al primario hasta `STREAM_PRIMARY_CAP_MS`
+  (25 s), el caso de CinemaOS, cuyo presupuesto propio es de 15 s. Un
+  primario que falla tampoco descarta el resto. Cada proveedor extra
+  lleva **circuit breaker**: tras `PROVIDER_BREAKER_THRESHOLD`
+  agotamientos seguidos se le deja de llamar durante
+  `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de sonda),
+  para no pagar su timeout en cada título nuevo durante una caída.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
-  presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
-  resto300/min — con `Retry-After` en el429 (sin cabeceras `X-RateLimit-*`:
-  no se anuncia el presupuesto). Las IPv6 se
+  presupuestos separados — `/stream` 600/min, `/debug` 60/min, `/media` 600/min,
+  resto 300/min — con `Retry-After` en el 429 (sin cabeceras `X-RateLimit-*`:
+  no se anuncia el presupuesto). En `/stream`, al limitarse se responde 200
+  vacío con `no-store` en vez de 429, para que clientes como Nuvio no
+  muestren el error. Las IPv6 se
   agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
   de un proxy de confianza (bucle interior o red privada).
 - **`GET /health`** devuelve solo `{ ok: true }` sin caché; `app.json`
