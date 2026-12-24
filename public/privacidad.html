@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0a08">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Política de privacidad de Raptor: qué datos se tratan, cuáles no, y cómo borrarlos.">
+  <title>Privacidad · Raptor</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="preload" href="/assets/inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+  <header class="legal-header">
+    <a class="legal-brand" href="/"><img src="/assets/logo.png" alt=""> Raptor</a>
+    <nav class="legal-nav" aria-label="Políticas">
+      <a href="/">Inicio</a>
+      <a href="/privacidad" class="active">Privacidad</a>
+      <a href="/terminos">Términos</a>
+      <a href="/cookies">Cookies</a>
+      <a href="/dmca">Derechos de autor</a>
+    </nav>
+  </header>
+
+  <main class="legal-content" id="contenido">
+    <p class="legal-kicker">POLÍTICAS</p>
+    <h1>Política de privacidad</h1>
+    <p class="legal-updated">Última actualización: 24 de diciembre de 2026</p>
+
+    <p>Raptor es un add-on para Stremio y una página web informativa. <strong>No tenemos cuentas de usuario, no pedimos registro</strong> y no vendemos ni cedemos datos con fines publicitarios. Esta política describe, de forma honesta, qué se trata cuando usas el add-on o esta web.</p>
+
+    <h2>1. Qué datos se tratan</h2>
+    <ul>
+      <li><strong>Identificadores de contenido que consultas.</strong> Cuando pides un stream en Stremio o pruebas el resolver de esta web, el identificador (por ejemplo un ID IMDb <code>tt…</code>, un ID TMDb, temporada y episodio, o el texto que escribes en el resolver) se envía al servidor del add-on y de ahí a los proveedores externos necesarios para resolverlo, así como al servicio público de metadatos Cinemeta cuando hace falta convertir un ID IMDb a TMDb. Esos terceros tratan la petición según sus propias políticas.</li>
+      <li><strong>Dirección IP (solo técnica y en memoria).</strong> El servidor usa tu IP únicamente para aplicar el límite de peticiones por minuto y proteger el servicio. Ese contador vive en memoria del proceso, agrupa las IPv6 por /64 y desaparece al reiniciar. El registro de acceso de la aplicación <strong>no</strong> guarda tu IP: anota ruta, estado y duración.</li>
+      <li><strong>Registros de plataforma.</strong> El alojamiento (Beamup/Render) y sus proxies pueden generar sus propios registros técnicos (incluida IP) con fines operativos y de seguridad, fuera del control de esta aplicación. Consulta la política del proveedor de alojamiento si necesitas detalle.</li>
+      <li><strong>Datos que nunca salen de tu navegador.</strong> Tus favoritos, tu historial de pruebas del resolver y tus preferencias (tema, modo compacto, animaciones) se guardan solo en el almacenamiento local de <em>tu</em> navegador. No se envían a ningún servidor.</li>
+    </ul>
+
+    <h2>2. Caché</h2>
+    <p>Los resultados de resolución se guardan en memoria del servidor durante un máximo de 15 minutos (1 minuto si no hubo resultados) para no repetir peticiones idénticas a los proveedores. Esa caché no se persiste a disco ni se comparte entre usuarios: solo acelera respuestas idénticas.</p>
+
+    <h2>3. Cookies y seguimiento</h2>
+    <p>Esta web y el add-on <strong>no usan cookies propias</strong>, ni analítica de terceros, ni píxeles de seguimiento. El detalle está en la <a href="/cookies">política de cookies</a>. Los sitios externos a los que enlazan algunos streams pueden usar sus propias cookies, sujetas a sus políticas.</p>
+
+    <h2>4. Destinatarios</h2>
+    <p>No vendemos datos. Solo compartimos lo imprescindible con: (a) los proveedores de contenido listados en la sección «Proveedores» de la web, para resolver cada petición; (b) Cinemeta, para mapear IDs; y (c) la plataforma de alojamiento que sirve esta web. No hay cesiones con fines de marketing.</p>
+
+    <h2>5. Conservación</h2>
+    <p>Sin base de datos: nada de lo anterior se persiste en un perfil tuyo. Los contadores y la caché viven en memoria y se borran al reiniciar el servidor. Los registros de acceso de la aplicación no incluyen IP ni identificadores personales más allá de la ruta pedida.</p>
+
+    <h2>6. Tus derechos y controles</h2>
+    <ul>
+      <li><strong>Datos locales:</strong> bórralos cuando quieras con «Borrar historial» y «Restablecer preferencias» en la web, o limpiando el almacenamiento del sitio en tu navegador.</li>
+      <li><strong>Acceso, rectificación y supresión:</strong> como no mantenemos cuentas ni perfiles, no hay datos personales almacenados que ejercer sobre ellos, más allá de lo que puedas borrar tú mismo en tu dispositivo.</li>
+      <li><strong>Contacto:</strong> para cualquier duda sobre esta política, abre un issue en el <a href="https://github.com/noe359866-code/ADDON5" target="_blank" rel="noopener">repositorio del proyecto en GitHub</a>.</li>
+    </ul>
+
+    <h2>7. Cambios</h2>
+    <p>Si cambia esta política, se publicará aquí con su nueva fecha de actualización. El uso continuado del servicio tras el cambio implica la aceptación de la versión vigente.</p>
+  </main>
+
+  <footer class="legal-footer">
+    <span>© 2026 Raptor · Sin catálogo, solo streams</span>
+    <nav aria-label="Políticas">
+      <a href="/privacidad">Privacidad</a>
+      <a href="/terminos">Términos</a>
+      <a href="/cookies">Cookies</a>
+      <a href="/dmca">Derechos de autor</a>
+    </nav>
+  </footer>
+</body>
+</html>

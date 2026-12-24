@@ -99,18 +99,19 @@ export function createRateLimiter(options = {}) {
   };
 }
 
-/** Middleware por categoría; notifica a `onLimited` para las métricas. */
+/**
+ * Middleware por categoría; notifica a `onLimited` para las métricas.
+ * No se anuncian cabeceras X-RateLimit-*: revelar el límite y el saldo en
+ * cada respuesta describe la configuración interna y facilita sondear el
+ * presupuesto ajeno. Solo el 429 lleva Retry-After, que es lo que el
+ * cliente necesita para reintentar.
+ */
 export function rateLimitMiddleware(limiter, category, onLimited) {
   return (req, res, next) => {
     if (req.method === 'OPTIONS') return next();
     const result = limiter.take(category, clientIp(req));
-    res.setHeader('X-RateLimit-Limit', String(result.limit));
-    if (result.ok) {
-      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, result.remaining ?? 0)));
-      return next();
-    }
+    if (result.ok) return next();
     onLimited?.();
-    res.setHeader('X-RateLimit-Remaining', '0');
     res.setHeader('Retry-After', String(result.retryAfterSec));
     return res.status(429).json({ error: 'rate limited', retryAfter: result.retryAfterSec });
   };

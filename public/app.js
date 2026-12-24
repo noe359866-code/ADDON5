@@ -307,7 +307,12 @@
       });
       box.append(list);
     }
-    const details = el('details', 'debug-box'); const summary = el('summary', '', `Detalles técnicos · ${Number.isFinite(data.elapsedMs) ? `${data.elapsedMs} ms` : ''} · ${Array.isArray(data.fetches) ? data.fetches.length : 0} consultas`); const content = el('pre', '', JSON.stringify({ id: target.raw, type: target.type, elapsedMs: data.elapsedMs, fetches: data.fetches || [], trace: data.trace || [] }, null, 2)); details.append(summary, content); box.append(details);
+    // /stream ya no trae fetches/trace (eso vive en /debug con token, ver
+    // README): la caja técnica solo aparece si la respuesta la trae.
+    const hasDebug = Number.isFinite(data.elapsedMs) || (Array.isArray(data.fetches) && data.fetches.length > 0) || (Array.isArray(data.trace) && data.trace.length > 0);
+    if (hasDebug) {
+      const details = el('details', 'debug-box'); const summary = el('summary', '', `Detalles técnicos · ${Number.isFinite(data.elapsedMs) ? `${data.elapsedMs} ms` : ''} · ${Array.isArray(data.fetches) ? data.fetches.length : 0} consultas`); const content = el('pre', '', JSON.stringify({ id: target.raw, type: target.type, elapsedMs: data.elapsedMs, fetches: data.fetches || [], trace: data.trace || [] }, null, 2)); details.append(summary, content); box.append(details);
+    }
   }
 
   async function resolve(event) {
@@ -319,7 +324,9 @@
     const box = $('resolver-results'); box.replaceChildren(emptyResult('Buscando streams compatibles…', 'Consultando el proveedor. Esta operación puede tardar unos segundos.', 'refresh'));
     const timer = setTimeout(() => controller.abort('timeout'), 30000);
     try {
-      const response = await fetch(`/debug/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      // La web usa /stream (lo mismo que Stremio): /debug exige DEBUG_TOKEN
+      // y expone el pipeline interno, no es para visitantes.
+      const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json`, { signal: controller.signal, headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error(`El servidor respondió ${response.status}.`);
       const data = await response.json();
       if (!data || !Array.isArray(data.streams)) throw new Error('El servidor devolvió una respuesta no válida.');
@@ -383,6 +390,7 @@
   }
 
   async function manifest() {
+    all('[data-year]').forEach((node) => { node.textContent = String(new Date().getFullYear()); });
     try { const response = await fetch('/manifest.json'); if (!response.ok) return; const data = await response.json(); if (data.version) all('[data-version]').forEach((node) => { node.textContent = data.version; }); } catch { /* keep bundled version */ }
   }
 

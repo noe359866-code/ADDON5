@@ -7,7 +7,8 @@ import { createApp } from '../src/index.js';
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 async function withServer(callback) {
-  const server = createApp().listen(0, '127.0.0.1');
+  // Token de debug solo para el test: sin él /debug responde 404 a propósito.
+  const server = createApp({ debugToken: 'debug-test' }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
   try { await callback(base); }
@@ -48,13 +49,11 @@ test('la raíz sirve la web y conserva JSON explícito, configuración y el mani
     assert.equal(manifest.headers.get('access-control-allow-origin'), '*');
     assert.deepEqual((await manifest.json()).resources, ['stream']);
     const health = await (await fetch(`${base}/health`)).json();
-    assert.equal(health.ok, true);
-    assert.match(health.version, /^\d+\.\d+\.\d+/);
-    assert.equal(typeof health.uptimeS, 'number');
+    assert.deepEqual(health, { ok: true });
   });
 });
 
-test('los recursos estáticos y las rutas stream/debug siguen accesibles', async () => {
+test('los recursos estáticos y las rutas stream/debug (con token) siguen accesibles', async () => {
   await withServer(async (base) => {
     for (const [path, type] of [['/styles.css', /text\/css/], ['/app.js', /javascript/], ['/assets/hero.jpg', /image\/jpeg/], ['/assets/favicon.svg', /image\/svg/], ['/assets/inter-700.woff2', /font\/woff2/]]) {
       const response = await fetch(`${base}${path}`);
@@ -63,10 +62,70 @@ test('los recursos estáticos y las rutas stream/debug siguen accesibles', async
     }
     const stream = await fetch(`${base}/stream/movie/ghostflix%3A550.json`);
     assert.deepEqual(await stream.json(), { streams: [] });
-    const debug = await fetch(`${base}/debug/movie/ghostflix%3A550`);
+    const debug = await fetch(`${base}/debug/movie/ghostflix%3A550`, { headers: { Authorization: 'Bearer debug-test' } });
     const data = await debug.json();
     assert.equal(data.id, 'ghostflix:550');
     assert.deepEqual(data.streams, []);
     assert.deepEqual(data.fetches, []);
+  });
+});
+
+test('las políticas existen con URL limpia y enlazadas desde la portada', async () => {
+  await withServer(async (base) => {
+    const paginas = [
+      ['/privacidad', 'Política de privacidad'],
+      ['/terminos', 'Términos de uso'],
+      ['/cookies', 'Política de cookies'],
+      ['/dmca', 'Derechos de autor'],
+      ['/politicas', 'Políticas de Raptor'],
+    ];
+    for (const [path, titulo] of paginas) {
+      const response = await fetch(`${base}${path}`);
+      assert.equal(response.status, 200, path);
+      assert.match(response.headers.get('content-type'), /text\/html/);
+      const body = await response.text();
+      assert.match(body, /<h1>/, path);
+      assert.ok(body.includes(titulo), path);
+      // La misma página vale con .html (estático directo).
+      const conHtml = await fetch(`${base}${path}.html`);
+      assert.equal(conHtml.status, 200, `${path}.html`);
+    }
+    const home = await (await fetch(base)).text();
+    for (const path of ['/privacidad', '/terminos', '/cookies', '/dmca', '/politicas']) {
+      assert.ok(home.includes(`href="${path}"`), `enlace en la portada a ${path}`);
+    }
+  });
+});
+
+test('robots.txt y sitemap.xml acotan el rastreo sin exponer /debug', async () => {
+  await withServer(async (base) => {
+    const robots = await fetch(`${base}/robots.txt`);
+    assert.equal(robots.status, 200);
+    const robotsBody = await robots.text();
+    assert.match(robotsBody, /Disallow: \/debug/);
+    assert.match(robotsBody, /Disallow: \/api\//);
+
+    const sitemap = await fetch(`${base}/sitemap.xml`);
+    assert.equal(sitemap.status, 200);
+    assert.match(sitemap.headers.get('content-type'), /application\/xml/);
+    const xml = await sitemap.text();
+    assert.match(xml, /<loc>http:\/\/127\.0\.0\.1:\d+<\/loc>/);
+    assert.match(xml, /<loc>http:\/\/127\.0\.0\.1:\d+\/privacidad<\/loc>/);
+    assert.match(xml, /<loc>http:\/\/127\.0\.0\.1:\d+\/dmca<\/loc>/);
+  });
+});
+
+test('el 404 es amable en HTML y JSON para clientes API', async () => {
+  await withServer(async (base) => {
+    const html = await fetch(`${base}/no-existe`, { headers: { Accept: 'text/html' } });
+    assert.equal(html.status, 404);
+    assert.match(html.headers.get('content-type'), /text\/html/);
+    const body = await html.text();
+    assert.ok(body.includes('404'));
+    assert.ok(body.includes('href="/"'));
+
+    const json = await fetch(`${base}/no-existe`, { headers: { Accept: 'application/json' } });
+    assert.equal(json.status, 404);
+    assert.deepEqual(await json.json(), { error: 'not found' });
   });
 });

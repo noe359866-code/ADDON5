@@ -151,7 +151,13 @@ export function streamOf({ site, url, format, quality = '', title = '', provider
   const name = [PROVIDER_SITES[site]?.label || site, format !== 'VIDEO' ? format : '', quality].filter(Boolean).join(' · ');
   const detail = [title, provider].filter(Boolean);
   if (kind === 'series' && season != null && episode != null) detail.push(`S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`);
-  const stream = { name, title: detail.join('\n') || name, url, behaviorHints: { notWebReady: format === 'HLS' || format === 'DASH' } };
+  // notWebReady solo cuando el navegador de verdad no puede reproducirlo:
+  // Stremio Web oculta estos streams, así que marcar todo el HLS dejaba la
+  // lista vacía aunque el enlace fuera directo y reproducible en web. Un
+  // User-Agent/Accept propio no bloquea al navegador (los ignora); un
+  // Referer/Origin o cabecera a medida sí exigen el cliente nativo.
+  const needsNativeHeaders = Object.keys(headers).some((headerName) => !/^(?:user-agent|accept)$/i.test(headerName));
+  const stream = { name, title: detail.join('\n') || name, url, behaviorHints: { notWebReady: format === 'DASH' || needsNativeHeaders } };
   if (Object.keys(headers).length) stream.behaviorHints.proxyHeaders = { request: headers, response: {} };
   if (subtitles.length) stream.subtitles = subtitles;
   return stream;

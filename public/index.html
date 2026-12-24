@@ -3,8 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080a12">
-  <meta name="theme-color" content="#080a12">
+  <meta name="theme-color" content="#0b0a08">
   <meta name="description" content="Raptor: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Raptor · Tu centro de streams">
@@ -20,6 +19,8 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/></symbol>
@@ -69,6 +70,14 @@
         <a class="nav-link" href="#actividad" data-nav="actividad"><svg class="icon"><use href="#i-activity"/></svg><span>Actividad</span></a>
       </nav>
 
+      <div class="nav-label">LEGAL</div>
+      <nav class="nav-list" aria-label="Políticas del sitio">
+        <a class="nav-link" href="/privacidad"><svg class="icon"><use href="#i-shield"/></svg><span>Privacidad</span></a>
+        <a class="nav-link" href="/terminos"><svg class="icon"><use href="#i-info"/></svg><span>Términos de uso</span></a>
+        <a class="nav-link" href="/cookies"><svg class="icon"><use href="#i-settings"/></svg><span>Cookies</span></a>
+        <a class="nav-link" href="/dmca"><svg class="icon"><use href="#i-film"/></svg><span>Derechos de autor</span></a>
+      </nav>
+
       <div class="sidebar-card">
         <div class="sidebar-card-icon"><svg class="icon"><use href="#i-bolt"/></svg></div>
         <strong>Listo para Beamup</strong>
@@ -83,7 +92,7 @@
     </aside>
     <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Cerrar menú"></button>
 
-    <main class="main">
+    <main class="main" id="contenido">
       <header class="topbar">
         <button class="icon-button mobile-menu" id="menu-toggle" aria-label="Abrir menú"><svg class="icon"><use href="#i-menu"/></svg></button>
         <div class="breadcrumb"><span>Panel</span><svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Inicio</strong></div>
@@ -159,7 +168,39 @@
           <div class="activity-list panel" id="activity-list"><div class="activity-empty"><svg class="icon"><use href="#i-clock"/></svg><div><strong>Aún no hay actividad</strong><p>Las pruebas del resolver aparecerán aquí.</p></div></div></div>
         </section>
 
-        <footer class="footer"><div><span class="footer-brand">raptor</span><span>Hecho para Stremio.</span></div><div><span>v<span data-version>1.0.0</span></span><span>Sin catálogo · Solo streams</span><a href="/manifest.json" target="_blank" rel="noopener">Manifiesto <svg class="icon"><use href="#i-external"/></svg></a></div></footer>
+        <footer class="footer">
+          <div class="footer-brand-block">
+            <span class="footer-brand">raptor</span>
+            <p>Resuelve streams compatibles con Stremio. Sin catálogo, sin publicidad y sin hospedar vídeo.</p>
+            <span class="footer-version">v<span data-version>1.0.0</span> · Solo streams</span>
+          </div>
+          <nav class="footer-col" aria-label="Explorar">
+            <strong>Explorar</strong>
+            <a href="#inicio">Inicio</a>
+            <a href="#explorar">Ejemplos</a>
+            <a href="#proveedores">Proveedores</a>
+            <a href="#resolver">Resolver</a>
+            <a href="#actividad">Actividad</a>
+          </nav>
+          <nav class="footer-col" aria-label="Políticas">
+            <strong>Políticas</strong>
+            <a href="/privacidad">Privacidad</a>
+            <a href="/terminos">Términos de uso</a>
+            <a href="/cookies">Cookies</a>
+            <a href="/dmca">Derechos de autor</a>
+            <a href="/politicas">Todas las políticas</a>
+          </nav>
+          <div class="footer-col">
+            <strong>Proyecto</strong>
+            <a href="/manifest.json" target="_blank" rel="noopener">Manifiesto <svg class="icon"><use href="#i-external"/></svg></a>
+            <a href="https://github.com/noe359866-code/ADDON5" target="_blank" rel="noopener">Código en GitHub <svg class="icon"><use href="#i-external"/></svg></a>
+            <a href="/health" target="_blank" rel="noopener">Estado del servicio <svg class="icon"><use href="#i-external"/></svg></a>
+          </div>
+          <div class="footer-bottom">
+            <span>© <span data-year>2026</span> Raptor · Hecho para Stremio</span>
+            <span>Sin catálogo · Solo streams</span>
+          </div>
+        </footer>
       </div>
     </main>
   </div>

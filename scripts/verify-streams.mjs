@@ -70,6 +70,16 @@ const casos = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// /debug exige DEBUG_TOKEN en el servidor (sin él responde 404): si el
+// entorno lo trae se manda como Bearer y el script ve el trace de siempre;
+// si no, devuelve null y cada comprobación degrada a /stream.
+const DEBUG_HEADERS = process.env.DEBUG_TOKEN ? { Authorization: `Bearer ${process.env.DEBUG_TOKEN}` } : {};
+async function fetchDebug(type, id, timeoutMs = 180000) {
+  const res = await fetch(`${BASE}/debug/${type}/${id}`, { headers: DEBUG_HEADERS, signal: AbortSignal.timeout(timeoutMs) });
+  if (res.status === 404 || res.status === 401) return null;
+  return res.json();
+}
+
 async function waitForHealth(timeoutMs = 45000) {
   const start = Date.now();
   for (;;) {
@@ -119,9 +129,18 @@ console.log(`Add-on activo en ${BASE}\n`);
 
 const disabled = ['videoapp:550', 'flystream:278', 'streamlyfun:278', 'ghostflix:550', 'youplex:550'];
 for (const id of disabled) {
-  const res = await fetch(`${BASE}/debug/movie/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(5000) });
-  const data = await res.json();
-  if (!res.ok || data.streams?.length || data.fetches?.length) {
+  const data = await fetchDebug('movie', encodeURIComponent(id), 5000);
+  if (!data) {
+    // /debug oculto: al menos /stream debe seguir sin dar nada para este ID.
+    const res = await fetch(`${BASE}/stream/movie/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10000) });
+    const streamData = await res.json();
+    if (!res.ok || streamData.streams?.length) {
+      console.error(`Proveedor retirado consultado: ${id}`);
+      process.exitCode = 1;
+    } else console.log(`OK   retirado sin streams (vía /stream): ${id}`);
+    continue;
+  }
+  if (data.streams?.length || data.fetches?.length) {
     console.error(`Proveedor retirado consultado: ${id}`);
     process.exitCode = 1;
   } else console.log(`OK   retirado sin red: ${id}`);
@@ -150,9 +169,10 @@ for (const caso of casos) {
       fila.muestra = `error: ${data.error}`;
     } else if (caso.nombre.startsWith('4movie') || caso.nombre.startsWith('cinemaos') || caso.nombre.startsWith('svstream') || caso.nombre.startsWith('cyneva')) {
       try {
-        const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
-        const debug = await debugRes.json();
-        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`.slice(0, 240);
+        const debug = await fetchDebug(caso.type, caso.id);
+        fila.muestra = debug
+          ? `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`.slice(0, 240)
+          : 'sin streams (/debug oculto: define DEBUG_TOKEN para ver el trace)';
       } catch {
         fila.muestra = 'sin streams (debug no disponible)';
       }
@@ -176,8 +196,11 @@ const aportaciones = [
 ];
 for (const chequeo of aportaciones) {
   try {
-    const debugRes = await fetch(`${BASE}/debug/movie/${chequeo.id}`, { signal: AbortSignal.timeout(180000) });
-    const debug = await debugRes.json();
+    const debug = await fetchDebug('movie', chequeo.id);
+    if (!debug) {
+      console.log(`AVISO comprobación ${chequeo.tag}: /debug oculto (define DEBUG_TOKEN para ver la aportación)`);
+      continue;
+    }
     const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
     const propia = trace.find((line) => line.startsWith(`${chequeo.tag}:`)) || '';
     const fetchLine = trace.find((line) => line.includes(chequeo.host)) || '';

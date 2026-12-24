@@ -169,3 +169,34 @@ test('pipeline GnulaHD: el presupuesto compartido cancela Vidara lento', async (
   assert.equal(calls[2].signal.aborted, true);
   assert.ok(Date.now() - started < 1000);
 });
+
+test('deadline global: un primario colgado no retiene los streams rápidos', async () => {
+  // El primario (4movie por tmdb:) cuelga hasta que su AbortSignal salta a
+  // los ~8 s; CineSrc resuelve al instante sin red. Sin deadline global la
+  // respuesta esperaría al primario entero y Stremio la daría por perdida.
+  const hangingFetch = (_url, init) => new Promise((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+  });
+  const started = Date.now();
+  const streams = await resolveStreams('movie', 'tmdb:278', {
+    fetchImpl: hangingFetch,
+    providers: ['cinesrc'],
+    deadlineMs: 250,
+  });
+  assert.ok(Date.now() - started < 2000, 'la respuesta no espera al primario colgado');
+  assert.equal(streams.length, 1);
+  assert.match(streams[0].externalUrl, /cinesrc\.st\/embed\/movie\/278/);
+});
+
+test('un primario que lanza no rechaza la resolución completa', async () => {
+  // UniqueStream con base inválida: construye la URL antes de fetchear y
+  // lanza. Antes, ese rechazo del primario descartaba también los extras
+  // (Promise.all); ahora el slot del primario queda vacío y se responde [].
+  const streams = await resolveStreams('movie', 'uniquestream:movie:278', {
+    uniqueStreamBase: '://roto',
+    publicBase: 'https://addon.example',
+    fetchImpl: async () => { throw new Error('No se debe llegar a la red'); },
+    deadlineMs: 2000,
+  });
+  assert.deepEqual(streams, []);
+});

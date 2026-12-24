@@ -150,7 +150,9 @@ test('UniqueStream solo devuelve HLS validado y usa el proxy para cabeceras y cl
   assert.match(streams[0].name, /UniqueStream.*HLS.*1080p/);
   assert.equal(/undefined/.test(streams[0].title), false);
   assert.equal(streams[0].subtitles[0].lang, 'es');
-  assert.equal(streams[0].behaviorHints.notWebReady, true);
+  // El proxy del addon pone las cabeceras y las claves: el cliente no
+  // necesita nada nativo, así que el stream sí aparece en Stremio Web.
+  assert.equal(streams[0].behaviorHints.notWebReady, false);
   assert.equal(streams[0].url, uniqueProxyUrl(master, mediaId, 'https://addon.example'));
   assert.equal(uniqueProxyTarget(new URL(streams[0].url).searchParams.get('u'), mediaId).href, master);
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));

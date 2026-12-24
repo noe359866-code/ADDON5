@@ -33,16 +33,12 @@ function rawGet(base, path, headers = {}) {
   });
 }
 
-test('/health informa versión y uptime sin caché', async () => {
+test('/health solo confirma estado, sin versión ni uptime', async () => {
   await withServer({}, async (base) => {
     const response = await fetch(`${base}/health`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('cache-control'), /no-store/);
-    const body = await response.json();
-    assert.equal(body.ok, true);
-    assert.match(body.version, /^\d+\.\d+\.\d+/);
-    assert.equal(typeof body.uptimeS, 'number');
-    assert.ok(body.uptimeS >= 0);
+    assert.deepEqual(await response.json(), { ok: true });
   });
 });
 
@@ -127,12 +123,15 @@ test('el límite por IP responde429 con Retry-After en /stream', async () => {
     for (let i = 0; i < 2; i += 1) {
       const ok = await fetch(`${base}/stream/movie/tt1111111`);
       assert.equal(ok.status, 200, `petición ${i + 1}`);
-      assert.equal(ok.headers.get('x-ratelimit-limit'), '2');
+      // El límite no se anuncia: sin cabeceras X-RateLimit en respuestas OK.
+      assert.equal(ok.headers.get('x-ratelimit-limit'), null);
+      assert.equal(ok.headers.get('x-ratelimit-remaining'), null);
     }
     const limited = await fetch(`${base}/stream/movie/tt1111111`);
     assert.equal(limited.status, 429);
     assert.ok(Number(limited.headers.get('retry-after')) >= 1);
-    assert.equal(limited.headers.get('x-ratelimit-remaining'), '0');
+    assert.equal(limited.headers.get('x-ratelimit-limit'), null);
+    assert.equal(limited.headers.get('x-ratelimit-remaining'), null);
     assert.equal((await limited.json()).error, 'rate limited');
     // El resto de rutas sigue funcionando con su propio presupuesto.
     assert.equal((await fetch(`${base}/health`)).status, 200);
@@ -155,6 +154,34 @@ test('/api/metrics está desactivado sin token y autenticado con él', async () 
     assert.equal(typeof body.rssBytes, 'number');
     const bearer = await fetch(`${base}/api/metrics`, { headers: { Authorization: 'Bearer sekret-test' } });
     assert.equal(bearer.status, 200);
+  });
+});
+
+test('/debug está oculto sin token y exige uno válido con token', async () => {
+  const resolve = async () => [];
+  await withServer({ resolve, providers: [], rateLimits: { disabled: true } }, async (base) => {
+    assert.equal((await fetch(`${base}/debug/movie/tt1111111`)).status, 404);
+  });
+  await withServer({ resolve, providers: [], debugToken: 'sekret-debug', rateLimits: { disabled: true } }, async (base) => {
+    assert.equal((await fetch(`${base}/debug/movie/tt1111111`)).status, 401);
+    assert.equal((await fetch(`${base}/debug/movie/tt1111111`, { headers: { Authorization: 'Bearer incorrecta' } })).status, 401);
+    const ok = await fetch(`${base}/debug/movie/tt1111111`, { headers: { Authorization: 'Bearer sekret-debug' } });
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.deepEqual(body.streams, []);
+    assert.deepEqual(body.fetches, []);
+  });
+});
+
+test('/stream no filtra el mensaje de error interno al cliente', async () => {
+  const resolve = async () => { throw new Error('fetch failed https://interno.example/api?key=secreta'); };
+  await withServer({ resolve, providers: [], rateLimits: { disabled: true } }, async (base) => {
+    const response = await fetch(`${base}/stream/movie/tt4444444`);
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.deepEqual(JSON.parse(text), { streams: [] });
+    assert.equal(text.includes('interno.example'), false);
+    assert.equal(text.includes('secreta'), false);
   });
 });
 
