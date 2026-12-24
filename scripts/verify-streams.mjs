@@ -168,49 +168,47 @@ for (const caso of casos) {
   if (fila.sondeo) console.log(`      ${fila.sondeo}`);
 }
 
-// TungTube: el caso anterior también lo cubre el primario (4movie resuelve
-// tt…), así que se comprueba aparte que su API respondió y aportó streams
-// (el trace lleva la línea propia «tungtube: N streams»).
-try {
-  const debugRes = await fetch(`${BASE}/debug/movie/tt0099685`, { signal: AbortSignal.timeout(180000) });
-  const debug = await debugRes.json();
-  const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
-  const propia = trace.find((line) => line.startsWith('tungtube:')) || '';
-  const fetchLine = trace.find((line) => line.includes('media.tung.download')) || '';
-  const match = propia.match(/^tungtube: (\d+) streams/);
-  const aporto = match ? Number(match[1]) > 0 : false;
-  const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
-  const consultado = fetches.some((entry) => String(entry?.url ?? entry).includes('media.tung.download'));
-  // Sondeo directo con cabeceras de navegador completas + cookies de la
-  // portada: el addon recibe403, hace falta ver qué acepta la API.
-  let directo = '';
+// Aportación propia de los proveedores cuyo caso también lo resuelve el
+// primario (4movie): el trace lleva su línea «<tag>: N streams».
+const aportaciones = [
+  { tag: 'tungtube', id: 'tt0099685', host: 'media.tung.download' },
+  { tag: 'moviebox', id: 'tt0133093', host: 'aoneroom.com' },
+];
+for (const chequeo of aportaciones) {
   try {
-    const site = 'https://media.tung.download';
-    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
-    // Endpoint real (contrato de las implementaciones públicas):
-    // GET /api/streams/{movie|tv}/{tmdb}?hevc=1[&season&episode] con las
-    // cabeceras GET del sitio (sin Origin). Se comprueba si Cloudflare deja
-    // pasar a los servidores de datoscenter o solo a navegadores.
-    const direct = await fetch(`${site}/api/streams/movie/278?hevc=1`, {
-      headers: { 'User-Agent': ua, Accept: 'application/json', Referer: `${site}/` },
-      signal: AbortSignal.timeout(15000),
+    const debugRes = await fetch(`${BASE}/debug/movie/${chequeo.id}`, { signal: AbortSignal.timeout(180000) });
+    const debug = await debugRes.json();
+    const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
+    const propia = trace.find((line) => line.startsWith(`${chequeo.tag}:`)) || '';
+    const fetchLine = trace.find((line) => line.includes(chequeo.host)) || '';
+    const match = propia.match(new RegExp(`^${chequeo.tag}: (\\d+) streams`));
+    const aporto = match ? Number(match[1]) > 0 : false;
+    let extra = '';
+    if (chequeo.tag === 'tungtube') {
+      // ¿Cloudflare deja pasar a los servidores? Endpoint real del sitio.
+      try {
+        const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
+        const direct = await fetch('https://media.tung.download/api/streams/movie/278?hevc=1', {
+          headers: { 'User-Agent': ua, Accept: 'application/json', Referer: 'https://media.tung.download/' },
+          signal: AbortSignal.timeout(15000),
+        });
+        const body = await direct.text();
+        extra = ` · real HTTP ${direct.status} ${String(body).slice(0, 50)}`;
+      } catch (err) {
+        extra = ` · real error ${String(err && err.message ? err.message : err).slice(0, 40)}`;
+      }
+    }
+    resultados.push({
+      caso: `${chequeo.tag} · aportación`,
+      estado: aporto ? 'ok' : 'fallo',
+      resueltos: aporto ? Number(match[1]) : 0,
+      muestra: [propia || 'sin línea propia', fetchLine].filter(Boolean).join(' · ').slice(0, 110) + extra,
+      sondeo: '',
     });
-    const body = await direct.text();
-    directo = ` · real HTTP ${direct.status} ${body.slice(0, 170)}`;
+    console.log(`${aporto ? 'OK  ' : 'FALLO'} ${chequeo.tag} · aportación: ${propia || 'sin datos'}${extra}`);
   } catch (err) {
-    directo = ` · real error ${String(err && err.message ? err.message : err)}`;
+    console.log(`AVISO comprobación ${chequeo.tag}: ${String(err && err.message ? err.message : err)}`);
   }
-  resultados.push({
-    caso: 'tungtube · aportación',
-    estado: aporto ? 'ok' : 'fallo',
-    resueltos: aporto ? Number(match[1]) : 0,
-    muestra: [propia || (consultado ? 'fetch sin línea tungtube' : 'sin fetch a media.tung.download'), fetchLine]
-      .filter(Boolean).join(' · ').slice(0, 170) + directo,
-    sondeo: '',
-  });
-  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}${fetchLine ? ` (${fetchLine})` : ''}${directo}`);
-} catch (err) {
-  console.log(`AVISO comprobación tungtube: ${err && err.message ? err.message : err}`);
 }
 
 const ok = resultados.filter((r) => r.estado === 'ok').length;
