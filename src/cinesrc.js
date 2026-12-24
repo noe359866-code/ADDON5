@@ -291,6 +291,7 @@ async function tryCineSrcDirect(target, opts) {
           site: 'cinesrc', url: url.href, format, quality,
           provider: providerLabel, kind: target.kind, season: target.season, episode: target.episode,
           headers: headersPlayback,
+          language: entry.language || entry.audioLanguage || entry.audio || entry.lang || '',
         });
         stream.name = ['CineSrc', format, quality].filter(Boolean).join(' · ');
         if (seen.has(stream.url)) continue;

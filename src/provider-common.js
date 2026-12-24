@@ -1,4 +1,5 @@
 import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
+import { normalizeLanguage } from './languages.js';
 
 export const PROVIDER_SITES = {
   ghostflix: { host: 'ghostflix.st', base: 'https://ghostflix.st', label: 'Ghostflix' },
@@ -147,7 +148,7 @@ export function normalizeSubtitles(items, site, base, max = 16) {
   return out;
 }
 
-export function streamOf({ site, url, format, quality = '', title = '', provider = '', kind, season, episode, headers = {}, subtitles = [] }) {
+export function streamOf({ site, url, format, quality = '', title = '', provider = '', kind, season, episode, headers = {}, subtitles = [], language = '' }) {
   const name = [PROVIDER_SITES[site]?.label || site, format !== 'VIDEO' ? format : '', quality].filter(Boolean).join(' · ');
   const detail = [title, provider].filter(Boolean);
   if (kind === 'series' && season != null && episode != null) detail.push(`S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`);
@@ -160,6 +161,10 @@ export function streamOf({ site, url, format, quality = '', title = '', provider
   const stream = { name, title: detail.join('\n') || name, url, behaviorHints: { notWebReady: format === 'DASH' || needsNativeHeaders } };
   if (Object.keys(headers).length) stream.behaviorHints.proxyHeaders = { request: headers, response: {} };
   if (subtitles.length) stream.subtitles = subtitles;
+  // Idioma de audio declarado por el proveedor (código o nombre): el
+  // resolver lo usa para etiquetar el nombre y ordenar/filtrar (src/languages.js).
+  const languageCode = normalizeLanguage(language);
+  if (languageCode) stream.audioLanguage = languageCode;
   return stream;
 }
 

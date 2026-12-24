@@ -13,6 +13,7 @@ import { fetchText } from './http.js';
 import { extractHostStream, hostLabelOf, b64Decode } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
+import { normalizeLanguage } from './languages.js';
 import { plain, publicUrl } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
@@ -178,6 +179,8 @@ function directStream(lang, extracted, kind, season, episode) {
   if (extracted.referer) {
     stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
   }
+  const languageCode = normalizeLanguage(lang);
+  if (languageCode) stream.audioLanguage = languageCode;
   return stream;
 }
 

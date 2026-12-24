@@ -394,6 +394,35 @@ devuelve HLS/MP4 directos. Sin token o sin fuentes no entrega nada (embeds
 prohibidos). El host bloquea el tráfico de datacenters (403 en CI): en ese
 caso simplemente no aporta streams.
 
+### Idiomas de audio
+
+Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
+lleva la etiqueta al final («Unlimplay · HLS · Latino», «Zoryva · MKV ·
+1080p · Hindi»). La detección usa, en orden: el idioma declarado por el
+proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
+de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
+su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
+y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
+(Unlimplay, Cuevana3K, HomeCine, Cuevana3 y GnulaHD son de español latino;
+el resto no se presupone).
+
+| Variable | Defecto | Qué hace |
+|---|---|---|
+| `STREAM_LANGUAGES` | *(vacío)* | Orden de preferencia, p. ej. `es,en` o `latino,english,hindi,tamil`: esos idiomas van primero (en el orden dado), luego los sin etiquetar y al final el resto. Vacío = orden actual de los proveedores. |
+| `STREAM_ONLY_LANGUAGES` | *(vacío)* | Filtro estricto, p. ej. `es`: descarta los streams cuyo idioma conocido no esté en la lista (los sin etiquetar se conservan). |
+
+Códigos y nombres aceptados (se pueden mezclar): `es` (latino, castellano,
+español), `en` (english, inglés), `hi` (hindi), `ta` (tamil), `te`
+(telugu), `ml` (malayalam), `kn` (kannada), `bn` (bengali), `pa`
+(punjabi), `mr` (marathi), `gu` (gujarati), `ur` (urdu), `pt`, `fr`, `de`,
+`it`, `ja`, `ko`, `zh`, `ru`, `ar`, `tr`, `pl`, con variantes regionales
+(`es-MX`, `en-US`…). En la web, el desplegable «Idioma preferido» del
+resolver pide lo mismo una sola vez vía `?lang=es` en la ruta `/stream`
+(acepta también `?only_lang=es`); en Stremio manda la configuración del
+servidor. Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
+latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
+`STREAM_LANGUAGES=hi,ta,te,en`.
+
 ### Proveedores retirados o no verificados
 
 | Fuente | Motivo |
@@ -449,6 +478,8 @@ proxy no conserva ningún host reconocible.
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
 | `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
+| `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
+| `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
 | `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |

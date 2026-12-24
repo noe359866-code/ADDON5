@@ -9,6 +9,7 @@
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { publicUrl, streamOf } from './provider-common.js';
+import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?zoryva\.me\/embed\/(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -118,7 +119,7 @@ export function parseZoryvaExtract(raw, base = '') {
     subtitles.push({ url: url.href, label: String(label || 'Subtítulos') });
   };
 
-  const pushEntry = (urlRaw, { type, quality, provider, headers = {}, referer, origin } = {}) => {
+  const pushEntry = (urlRaw, { type, quality, provider, headers = {}, referer, origin, language } = {}) => {
     const url = publicUrl(String(urlRaw || '').trim(), base || undefined);
     if (!url) return;
     if (SUBTITLE_RE.test(url.href)) { pushSubtitle(url.href, 'Subtítulos'); return; }
@@ -127,6 +128,7 @@ export function parseZoryvaExtract(raw, base = '') {
     if (origin && !merged.Origin && !merged.origin) merged.Origin = origin;
     const entry = {
       url, type, quality, provider: String(provider || '').trim(), headers: merged,
+      language: normalizeLanguage(language),
     };
     if (seen.has(url.href)) return;
     seen.add(url.href);
@@ -143,6 +145,9 @@ export function parseZoryvaExtract(raw, base = '') {
       headers,
       referer: headers.Referer || headers.referer || video.referer || server?.referer,
       origin: headers.Origin || headers.origin || video.origin || server?.origin,
+      // Idioma de audio declarado por el API (audioLabel/audioLanguage/language).
+      language: video.audioLabel || video.audioLanguage || video.language
+        || server?.audioLabel || server?.audioLanguage || server?.language,
     });
     const subs = video.subtitles || video.captions;
     if (Array.isArray(subs)) {
@@ -264,7 +269,7 @@ async function tryZoryvaDirect(target, opts) {
       const stream = streamOf({
         site: 'zoryva', url: entry.url.href, format, quality: entry.quality,
         provider: label, kind: target.kind, season: target.season, episode: target.episode,
-        headers,
+        headers, language: entry.language,
       });
       stream.name = ['Zoryva', format, entry.quality].filter(Boolean).join(' · ');
       if (!byUrl.has(stream.url)) byUrl.set(stream.url, stream);

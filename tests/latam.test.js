@@ -199,7 +199,7 @@ test('HomeCine: oldtitle → pestañas Latino/Castellano con Fastream y FileMoon
 
   const hls = mine.find((s) => s.url === 'https://s40.fastream.to/hls9/hc1/high.m3u8');
   assert.ok(hls, JSON.stringify(mine));
-  assert.equal(hls.name, 'HomeCine · 1080p · HLS');
+  assert.equal(hls.name, 'HomeCine · 1080p · HLS · Latino');
   assert.match(hls.title, /Latino · Fastream/);
 
   const mp4 = mine.find((s) => s.url === 'https://cdnfm.example/hc9.mp4');

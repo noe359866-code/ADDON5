@@ -511,7 +511,8 @@
     try {
       // La web usa /stream (lo mismo que Stremio): /debug exige DEBUG_TOKEN
       // y expone el pipeline interno, no es para visitantes.
-      const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      const langParam = $('resolver-lang')?.value ? `?lang=${encodeURIComponent($('resolver-lang').value)}` : '';
+      const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json${langParam}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
       if (!response.ok) {
         let detail = '';
         try { const body = await response.json(); if (body && body.error) detail = ` (${body.error})`; } catch { /* respuesta sin cuerpo */ }

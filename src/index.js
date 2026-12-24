@@ -25,6 +25,7 @@ import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUn
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
+import { parseLanguageConfig } from './languages.js';
 
 const PORT = Number(process.env.PORT) || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -48,6 +49,11 @@ const PROVIDER_BREAKER_COOLDOWN_MS = Number(process.env.PROVIDER_BREAKER_COOLDOW
 const CACHE_MAX_CONCURRENT = Number(process.env.CACHE_MAX_CONCURRENT) || undefined;
 const CACHE_STALE_MS = Number(process.env.CACHE_STALE_MS) || undefined;
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
+// Idiomas de audio (ver src/languages.js): STREAM_LANGUAGES ordena primero
+// los preferidos («es,en», «latino,english,hindi,tamil»…); con
+// STREAM_ONLY_LANGUAGES se descartan los de idioma conocido ajeno.
+const STREAM_LANGUAGES = parseLanguageConfig(process.env.STREAM_LANGUAGES || '');
+const STREAM_ONLY_LANGUAGES = parseLanguageConfig(process.env.STREAM_ONLY_LANGUAGES || '');
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '';
 const SVSTREAM_TIMEOUT_MS = Number(process.env.SVSTREAM_TIMEOUT_MS) || 7000;
 const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
@@ -397,9 +403,16 @@ export function createApp(options = {}) {
       return res.json({ streams: [] });
     }
     const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
+    // Override por petición (panel web): ?lang=es,en ordena primero esos
+    // idiomas; ?only_lang=es descarta los de idioma conocido ajeno. Sin
+    // override manda la configuración del servidor (STREAM_LANGUAGES).
+    const queryLanguages = parseLanguageConfig(req.query?.lang || '');
+    const queryOnlyLanguages = parseLanguageConfig(req.query?.only_lang || '');
     try {
       const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
-      const key = `${type}|${id}|${publicBase}`;
+      if (queryLanguages.length) opts.languages = queryLanguages;
+      if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
+      const key = `${type}|${id}|${publicBase}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}`;
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);

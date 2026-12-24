@@ -26,6 +26,7 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
+import { applyLanguageConfig } from './languages.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
 // MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales. Los latinos
@@ -401,6 +402,11 @@ export async function resolveStreams(type, rawId, opts = {}) {
     out = out.filter((stream) => !stream?.externalUrl);
     if (Array.isArray(opts.trace)) opts.trace.push(`embeds descartados: ${externalCount} (solo directos)`);
   }
+  // Idiomas de audio (src/languages.js): se etiqueta cada stream con su
+  // idioma («· Latino», «· Hindi»…) y, si STREAM_LANGUAGES lo pide, se
+  // ordenan primero los preferidos; STREAM_ONLY_LANGUAGES descarta los de
+  // idioma conocido ajeno. Sin configurar, solo se etiquetan.
+  out = applyLanguageConfig(out, opts, opts.trace);
   // Validación previa a la entrega (src/validate.js): sondeo de cada stream
   // directo con sus propias cabeceras, sin seguir redirecciones; se
   // descartan los muertos objetivos (404/410, errores disfrazados,

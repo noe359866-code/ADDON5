@@ -12,6 +12,7 @@
 // venir vacío; en residencial funciona.
 import { parsePrefixedId } from './genericids.js';
 import { publicUrl, streamOf } from './provider-common.js';
+import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?unlimplay\.com\/f\/embed\/(movie|tv)\/(tt\d{6,12})(?:\/(\d{1,4})\/(\d{1,4}))?/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -61,31 +62,78 @@ export function extractUlpToken(html) {
   return null;
 }
 
-/** URLs de proveedores del objeto finalizePlayer({ latino: { voe: url… } }). */
-export function extractFinalizePlayerUrls(html) {
-  const found = [];
-  const idx = String(html).indexOf('finalizePlayer(');
-  if (idx < 0) return found;
-  const start = String(html).indexOf('{', idx);
-  if (start < 0) return found;
+/**
+ * Categoría de audio de un servidor de Unlimplay según la clave del mapa
+ * finalizePlayer: latino/castellano/español → es; «subtitulado» es audio
+ * original (inglés) con subtítulos en español.
+ */
+function categoryLanguage(category) {
+  const key = String(category || '').trim().toLowerCase();
+  if (/subtitul|subbed|^sub$/i.test(key)) return 'en';
+  return normalizeLanguage(key);
+}
+
+/**
+ * Proveedores del objeto finalizePlayer({ latino: { voe: url… } }) con el
+ * idioma de su categoría: [{ url, language }] en orden de aparición.
+ */
+export function extractFinalizePlayerEntries(html) {
+  const text = String(html);
+  const idx = text.indexOf('finalizePlayer(');
+  if (idx < 0) return [];
+  const start = text.indexOf('{', idx);
+  if (start < 0) return [];
   let depth = 0;
   let end = -1;
-  const limit = Math.min(start + 80000, String(html).length);
+  const limit = Math.min(start + 80000, text.length);
   for (let i = start; i < limit; i += 1) {
-    const ch = html[i];
+    const ch = text[i];
     if (ch === '{') depth += 1;
     else if (ch === '}') {
       depth -= 1;
       if (depth === 0) { end = i; break; }
     }
   }
-  if (end < 0) return found;
-  const blob = String(html).slice(start, end + 1);
+  if (end < 0) return [];
+  const blob = text.slice(start, end + 1);
+
+  // Claves de primer nivel ({ latino: {...}, subtitulado: {...} }): su
+  // posición en el blob dice a qué categoría pertenece cada URL.
+  const keys = [];
+  let level = 0;
+  for (let i = 0; i < blob.length; i += 1) {
+    const ch = blob[i];
+    if (ch === '{') { level += 1; continue; }
+    if (ch === '}') { level -= 1; continue; }
+    if (level !== 1) continue;
+    // Solo el arranque de la clave (no sus sufijos: «atino», «tino»…).
+    if (i > 0 && /[A-Za-z0-9_$]/.test(blob[i - 1])) continue;
+    const rest = blob.slice(i);
+    const quoted = rest.match(/^["']([^"']+)["']\s*:/);
+    const plain = rest.match(/^([A-Za-z_$][\w$]*)\s*:/);
+    const match = quoted || plain;
+    if (match) keys.push({ index: i, name: match[1] });
+  }
+
+  const entries = [];
+  const seen = new Set();
   for (const match of blob.matchAll(/https?:\/\/[^"\s]+/g)) {
     const raw = match[0].replace(/\\\//g, '/').replace(/&quot;.*$/, '').replace(/[",;]+$/, '');
-    if (raw) found.push(raw);
+    if (!raw || seen.has(raw)) continue;
+    seen.add(raw);
+    let category = '';
+    for (const key of keys) {
+      if (key.index <= match.index) category = key.name;
+      else break;
+    }
+    entries.push({ url: raw, language: categoryLanguage(category) });
   }
-  return [...new Set(found)];
+  return entries;
+}
+
+/** URLs de proveedores del objeto finalizePlayer({ latino: { voe: url… } }). */
+export function extractFinalizePlayerUrls(html) {
+  return extractFinalizePlayerEntries(html).map((entry) => entry.url);
 }
 
 function isProviderUrl(rawUrl) {
@@ -101,14 +149,24 @@ function isProviderUrl(rawUrl) {
   return like;
 }
 
-export function extractProviderUrls(html, embedUrl) {
-  const found = extractFinalizePlayerUrls(html);
+/** Proveedores del embed como [{ url, language }]: primero el mapa
+ * finalizePlayer (con su categoría de audio), luego el escaneo suelto. */
+export function extractProviderEntries(html, embedUrl) {
+  const entries = extractFinalizePlayerEntries(html);
+  const seen = new Set(entries.map((entry) => entry.url));
   for (const match of String(html).matchAll(/https?:\/\/[^"'<>\\\s]+/g)) {
     const raw = match[0].replace(/\\\//g, '/');
     const clean = publicUrl(raw, embedUrl)?.href || raw;
-    if (isProviderUrl(clean)) found.push(clean);
+    if (isProviderUrl(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      entries.push({ url: clean, language: '' });
+    }
   }
-  return [...new Set(found)].slice(0, 24);
+  return entries.slice(0, 24);
+}
+
+export function extractProviderUrls(html, embedUrl) {
+  return extractProviderEntries(html, embedUrl).map((entry) => entry.url);
 }
 
 // ——— Extracción por proveedor vía /f.php?_hlsextract=1 ———
@@ -169,13 +227,15 @@ async function tryUnlimplayDirect(target, opts) {
   const token = extractUlpToken(html);
   if (!token) throw new Error('Unlimplay: sin token de sesión');
 
-  const providerUrls = extractProviderUrls(html, embedUrl);
-  if (!providerUrls.length) throw new Error('Unlimplay: sin proveedores en el embed');
+  const providerEntries = extractProviderEntries(html, embedUrl);
+  if (!providerEntries.length) throw new Error('Unlimplay: sin proveedores en el embed');
 
   const headersPlayback = { 'User-Agent': UA, Referer: embedUrl, Origin: base };
   const byUrl = new Map();
 
-  const extractOne = async (providerUrl) => {
+  const extractOne = async (entry) => {
+    const providerUrl = typeof entry === 'string' ? entry : entry.url;
+    const language = typeof entry === 'string' ? '' : entry.language;
     if (Date.now() - startedAt > budgetMs) return;
     const res = await fetchUlp(`${base}/f.php?_hlsextract=1`, {
       ...request,
@@ -202,6 +262,7 @@ async function tryUnlimplayDirect(target, opts) {
         site: 'unlimplay', url: url.href, format,
         provider: url.hostname.replace(/^www\./, ''), kind: target.kind,
         season: target.season, episode: target.episode, headers: headersPlayback,
+        language,
       });
       stream.name = ['Unlimplay', format].filter(Boolean).join(' · ');
       if (!byUrl.has(stream.url)) byUrl.set(stream.url, stream);
@@ -209,9 +270,9 @@ async function tryUnlimplayDirect(target, opts) {
   };
 
   // En tandas para no disparar el presupuesto con 25 peticiones lentas.
-  for (let i = 0; i < providerUrls.length && byUrl.size < 8; i += 6) {
+  for (let i = 0; i < providerEntries.length && byUrl.size < 8; i += 6) {
     if (Date.now() - startedAt > budgetMs) break;
-    await Promise.all(providerUrls.slice(i, i + 6).map(extractOne));
+    await Promise.all(providerEntries.slice(i, i + 6).map(extractOne));
   }
 
   const streams = [...byUrl.values()].slice(0, 8);
