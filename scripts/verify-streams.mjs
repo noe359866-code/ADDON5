@@ -138,14 +138,13 @@ for (const caso of casos) {
     if (streams.length > 0) {
       fila.estado = 'ok';
       // Las muestras se recortan: GitHub trunca las anotaciones en4096
-      // caracteres y una URL larga (firmas CDN) se comía el resto del
-      // reporte, incluida la fila de TungTube y el resumen.
-      fila.muestra = `${streams[0].name} -> ${String(streams[0].url || '').slice(0, 110)}`;
+      // caracteres y con14 filas el reporte entero se salía del límite.
+      fila.muestra = `${streams[0].name} -> ${String(streams[0].url || '')}`.slice(0, 130);
       if (CHECK_STREAMS) {
         const sondeo = await checkStreamUrl(streams[0]);
-        fila.sondeo = sondeo.error
+        fila.sondeo = (sondeo.error
           ? `sondeo: ${sondeo.error}`
-          : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`;
+          : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`).slice(0, 60);
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
