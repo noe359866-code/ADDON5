@@ -5,106 +5,178 @@ import { resolveTungTube, tungBase, tungEnabled } from '../src/tungtube.js';
 
 const BASE = 'https://media.tung.download';
 
-function jsonResponse(payload, init = {}) {
+function jsonResponse(payload, status = 200) {
   return {
-    ok: init.status ? init.status < 400 : true,
-    status: init.status || 200,
+    ok: status >= 200 && status < 300,
+    status,
     headers: { get: () => 'application/json' },
     json: async () => payload,
     text: async () => JSON.stringify(payload),
   };
 }
 
-function recorder(payload, init) {
+/**
+ * Router de fetch: responde según método + URL. `routes` recibe la URL y
+ * devuelve el payload (o { status } para forzar un código HTTP).
+ */
+function router(routes) {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
-    calls.push({ url: String(url), options });
-    return typeof payload === 'function' ? payload(String(url)) : jsonResponse(payload, init);
+    const target = String(url);
+    calls.push({ url: target, options });
+    for (const [pattern, handler] of Object.entries(routes)) {
+      if (target.includes(pattern)) {
+        const result = typeof handler === 'function' ? handler(target, options) : handler;
+        if (result && result.__raw) return result.__raw;
+        const { status = 200, ...payload } = result || {};
+        return jsonResponse(payload, status);
+      }
+    }
+    throw new Error(`URL no mockeada: ${target}`);
   };
   return { calls, fetchImpl };
 }
 
-test('la consulta usa el contrato /api/streams con IMDb y cabeceras de navegador', async () => {
-  const { calls, fetchImpl } = recorder({ streams: [{ url: 'https://cdn.tung.example/1080.m3u8', name: '1080p' }] });
-  const streams = await resolveTungTube('movie', 'tt0133093', { fetchImpl });
+const MATRIX_LIST = {
+  items: [{
+    info_hash: 'a'.repeat(40),
+    magnet: 'magnet:?xt=urn:btih:aaaa',
+    title: 'The.Matrix.1999.1080p.BluRay.x264',
+    quality: '1080p',
+    cached: true,
+    size: 1234,
+  }],
+};
 
-  assert.equal(calls.length, 1);
-  const url = new URL(calls[0].url);
-  assert.equal(`${url.origin}${url.pathname}`, `${BASE}/api/streams`);
-  assert.equal(url.searchParams.get('type'), 'movie');
-  assert.equal(url.searchParams.get('imdb'), 'tt0133093');
-  const headers = calls[0].options.headers;
-  assert.match(headers['User-Agent'], /Chrome/);
-  assert.equal(headers.Accept, 'application/json');
-  assert.equal(headers.Referer, `${BASE}/`);
-  assert.equal(headers.Origin, BASE);
+test('lista + play: contrato TMDB, cabeceras y hints', async () => {
+  const trace = [];
+  const { calls, fetchImpl } = router({
+    '/api/streams/movie/278': MATRIX_LIST,
+    '/api/title/movie/278': { title: 'The Matrix', year: 1999 },
+    '/api/play': { state: 'ready', url: 'https://cdn.tung.example/file.m3u8', file: 'The.Matrix.1999.1080p.BluRay.x264.mkv', size: 1234 },
+  });
+
+  const streams = await resolveTungTube('movie', 'tmdb:278', { fetchImpl, trace });
+
+  const listCall = calls.find((c) => c.url.includes('/api/streams/movie/278'));
+  assert.ok(listCall, 'consulta de lista');
+  assert.ok(listCall.url.endsWith('/api/streams/movie/278?hevc=1'), listCall.url);
+  assert.equal(listCall.options.headers.Referer, `${BASE}/`);
+  assert.match(listCall.options.headers['User-Agent'], /Chrome/);
+  assert.equal(listCall.options.headers.Accept, 'application/json');
+
+  const playCall = calls.find((c) => c.url.endsWith('/api/play'));
+  assert.ok(playCall, 'consulta de play');
+  assert.equal(playCall.options.method, 'POST');
+  assert.equal(playCall.options.headers['Content-Type'], 'application/json');
+  assert.equal(playCall.options.headers.Origin, BASE);
+  const body = JSON.parse(playCall.options.body);
+  assert.equal(body.info_hash, 'a'.repeat(40));
+  assert.equal(body.magnet, 'magnet:?xt=urn:btih:aaaa');
+  assert.equal(body.tmdb, '278');
+  assert.equal(body.media, 'movie');
+  assert.equal(body.direct, true);
+  assert.equal(body.hevc, 1);
 
   assert.equal(streams.length, 1);
   assert.equal(streams[0].name, 'TungTube · 1080p');
-  assert.equal(streams[0].url, 'https://cdn.tung.example/1080.m3u8');
+  assert.equal(streams[0].url, 'https://cdn.tung.example/file.m3u8');
+  assert.equal(streams[0].behaviorHints.bingeGroup, 'tungtube');
+  assert.equal(streams[0].behaviorHints.videoSize, 1234);
+  assert.deepEqual(trace, ['tungtube: 1 streams']);
 });
 
-test('las series envían temporada y episodio', async () => {
-  const { calls, fetchImpl } = recorder({ streams: [] });
-  await resolveTungTube('series', 'tt0944947:1:2', { fetchImpl });
-  const url = new URL(calls[0].url);
-  assert.equal(url.searchParams.get('type'), 'series');
-  assert.equal(url.searchParams.get('imdb'), 'tt0944947');
-  assert.equal(url.searchParams.get('season'), '1');
-  assert.equal(url.searchParams.get('episode'), '2');
+test('series:season/episode en lista y play, y archivo de otro episodio se reintenta', async () => {
+  let playCalls = 0;
+  const { calls, fetchImpl } = router({
+    '/api/streams/tv/1399': { items: [{ info_hash: 'b'.repeat(40), magnet: 'magnet:?xt=urn:btih:bbbb', title: 'GoT.S01', quality: '1080p', cached: true }] },
+    '/api/title/tv/1399': { title: 'Game of Thrones', year: 2011 },
+    '/api/play': () => {
+      playCalls += 1;
+      // Primera respuesta: archivo de otro episodio; segunda: el correcto.
+      return playCalls === 1
+        ? { state: 'ready', url: 'https://cdn.tung.example/wrong.m3u8', file: 'GoT.S01E05.1080p.mkv' }
+        : { state: 'ready', url: 'https://cdn.tung.example/right.m3u8', file: 'GoT.S01E02.1080p.mkv' };
+    },
+  });
+
+  const streams = await resolveTungTube('series', 'tmdb:1399:1:2', { fetchImpl });
+
+  const listCall = calls.find((c) => c.url.includes('/api/streams/tv/1399'));
+  assert.ok(listCall.url.includes('season=1'), listCall.url);
+  assert.ok(listCall.url.includes('episode=2'), listCall.url);
+  const playCall = calls.find((c) => c.url.endsWith('/api/play'));
+  const body = JSON.parse(playCall.options.body);
+  assert.equal(body.season, 1);
+  assert.equal(body.episode, 2);
+  assert.equal(body.media, 'tv');
+
+  assert.equal(playCalls, 2, 'reintenta con el archivo del episodio pedido');
+  assert.deepEqual(streams.map((s) => s.url), ['https://cdn.tung.example/right.m3u8']);
 });
 
-test('sanea títulos, hints y subtítulos; deduplica y corta en5', async () => {
-  const payload = {
-    streams: [
-      { url: 'https://cdn.tung.example/a.m3u8', name: '1080p', title: '<b>Latino</b> · 1080p', behaviorHints: { notWebReady: true, evil: 'x', videoSize: 'no' }, subtitles: [{ url: 'https://cdn.tung.example/a.es.vtt', language: 'es' }] },
-      { url: 'https://cdn.tung.example/a.m3u8', name: 'duplicado' },
-      { url: 'http://inseguro.example/a.m3u8', name: 'sin https' },
-      { url: 'https://cdn.tung.example/b.mp4', name: '720p' },
-      { url: 'https://cdn.tung.example/c.m3u8', name: '4K' },
-      { url: 'https://cdn.tung.example/d.m3u8', name: 'otra' },
-      { url: 'https://cdn.tung.example/e.m3u8', name: 'quinta' },
-      { url: 'https://cdn.tung.example/f.m3u8', name: 'sexta' },
-    ],
-  };
-  const { fetchImpl } = recorder(payload);
+test('preparando se sondea hasta que el servidor queda ready', async () => {
+  let playCalls = 0;
+  const { fetchImpl } = router({
+    '/api/streams/movie/550': { items: [{ info_hash: 'c'.repeat(40), magnet: 'magnet:?xt=urn:btih:cccc', title: 'Fight.Club.1999.1080p', quality: '1080p', owned: true }] },
+    '/api/title/movie/550': { title: 'Fight Club', year: 1999 },
+    '/api/play': () => {
+      playCalls += 1;
+      return playCalls === 1
+        ? { state: 'preparing', progress: 40 }
+        : { state: 'ready', url: 'https://cdn.tung.example/ready.m3u8', file: 'Fight.Club.1999.1080p.mkv' };
+    },
+  });
+
+  const streams = await resolveTungTube('movie', 'tmdb:550', { fetchImpl });
+  assert.equal(playCalls, 2, 'sondeo tras preparing');
+  assert.deepEqual(streams.map((s) => s.url), ['https://cdn.tung.example/ready.m3u8']);
+});
+
+test('IMDb pasa por Cinemeta y usa el TMDb resultante', async () => {
+  const { calls, fetchImpl } = router({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093': { meta: { moviedb_id: '603' } },
+    '/api/streams/movie/603': MATRIX_LIST,
+    '/api/title/movie/603': { title: 'The Matrix', year: 1999 },
+    '/api/play': { state: 'ready', url: 'https://cdn.tung.example/m.m3u8', file: 'The.Matrix.1999.1080p.mkv' },
+  });
+
   const streams = await resolveTungTube('movie', 'tt0133093', { fetchImpl });
-
-  assert.equal(streams.length, 5, 'máximo5 streams');
-  assert.deepEqual(streams.map((s) => s.url), [
-    'https://cdn.tung.example/a.m3u8',
-    'https://cdn.tung.example/b.mp4',
-    'https://cdn.tung.example/c.m3u8',
-    'https://cdn.tung.example/d.m3u8',
-    'https://cdn.tung.example/e.m3u8',
-  ]);
-  assert.equal(streams[0].title, 'Latino · 1080p');
-  assert.deepEqual(streams[0].behaviorHints, { notWebReady: true }, 'solo claves válidas');
-  assert.equal(streams[0].subtitles[0].lang, 'es');
-  assert.equal(streams[2].name, 'TungTube · 4K');
+  assert.ok(calls.some((c) => c.url.includes('v3-cinemeta.strem.io')), 'cinemeta consultado');
+  assert.ok(calls.some((c) => c.url.includes('/api/streams/movie/603')), 'lista con el tmdb de cinemeta');
+  assert.equal(streams.length, 1);
 });
 
-test('IDs TMDb, slugs y cadenas rotas devuelven [] sin red', async () => {
-  for (const id of ['tmdb:278', 'gnulahd:el-club-de-la-pelea', 'https://mp4hydra.org/watch/x', '4movie:550']) {
-    const { calls, fetchImpl } = recorder({ streams: [] });
-    const streams = await resolveTungTube('movie', id, { fetchImpl });
-    assert.deepEqual(streams, [], id);
+test('403 de Cloudflare, respuestas rotas y not_out devuelven [] con trace', async () => {
+  const blocked = async () => jsonResponse({ error: 'challenge' }, 403);
+  const trace1 = [];
+  assert.deepEqual(await resolveTungTube('movie', 'tmdb:278', { fetchImpl: blocked, trace: trace1 }), []);
+  assert.ok(trace1.some((line) => line.startsWith('tungtube: 0 streams sin respuesta')), trace1.join(' | '));
+
+  const { fetchImpl: html } = router({
+    '/api/streams/': { __raw: { ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => ({}), text: async () => '<!DOCTYPE html><html>Just a moment…' } },
+  });
+  const trace2 = [];
+  assert.deepEqual(await resolveTungTube('movie', 'tmdb:278', { fetchImpl: html, trace: trace2 }), []);
+  assert.ok(trace2.some((line) => line.startsWith('tungtube: 0 streams no-JSON=')), trace2.join(' | '));
+
+  const { fetchImpl: empty } = router({
+    '/api/streams/': { items: [], not_out: true },
+  });
+  const trace3 = [];
+  assert.deepEqual(await resolveTungTube('movie', 'tmdb:278', { fetchImpl: empty, trace: trace3 }), []);
+  assert.ok(trace3.some((line) => line.includes('not_out')), trace3.join(' | '));
+});
+
+test('IDs ajenos y proveedor desactivado no tocan la red', async () => {
+  for (const id of ['gnulahd:el-club-de-la-pelea', 'https://mp4hydra.org/watch/x', 'basura']) {
+    const { calls, fetchImpl } = router({});
+    assert.deepEqual(await resolveTungTube('movie', id, { fetchImpl }), [], id);
     assert.equal(calls.length, 0, `sin fetch para ${id}`);
   }
-  const { fetchImpl } = recorder({ streams: [] });
-  assert.deepEqual(await resolveTungTube('movie', 'tt0133093', { fetchImpl, tungEnabled: false }), []);
-  assert.deepEqual(await resolveTungTube('movie', 'basura', { fetchImpl }), []);
-});
-
-test('respuestas rotas,500 o sin streams devuelven []', async () => {
-  for (const payload of [null, {}, { streams: 'no' }, { streams: [{ url: 'javascript:alert(1)' }] }]) {
-    const { fetchImpl } = recorder(payload);
-    assert.deepEqual(await resolveTungTube('movie', 'tt0133093', { fetchImpl }), []);
-  }
-  const { fetchImpl } = recorder({}, { status: 500 });
-  assert.deepEqual(await resolveTungTube('movie', 'tt0133093', { fetchImpl }), []);
-  const failing = async () => { throw new Error('red caída'); };
-  assert.deepEqual(await resolveTungTube('movie', 'tt0133093', { fetchImpl: failing }), []);
+  const { calls, fetchImpl } = router({});
+  assert.deepEqual(await resolveTungTube('movie', 'tmdb:278', { fetchImpl, tungEnabled: false }), []);
+  assert.equal(calls.length, 0, 'apagado: sin red');
 });
 
 test('TUNGTUBE_BASE cambia la base y TUNGTUBE_DISABLED la apaga', async () => {
@@ -117,8 +189,8 @@ test('TUNGTUBE_BASE cambia la base y TUNGTUBE_DISABLED la apaga', async () => {
   process.env.TUNGTUBE_DISABLED = '1';
   try {
     assert.equal(tungEnabled({}), false);
-    const { calls, fetchImpl } = recorder({ streams: [] });
-    assert.deepEqual(await resolveTungTube('movie', 'tt0133093', { fetchImpl }), []);
+    const { calls, fetchImpl } = router({});
+    assert.deepEqual(await resolveTungTube('movie', 'tmdb:278', { fetchImpl }), []);
     assert.equal(calls.length, 0, 'apagado: sin red');
   } finally {
     if (previous === undefined) delete process.env.TUNGTUBE_DISABLED;
@@ -126,35 +198,18 @@ test('TUNGTUBE_BASE cambia la base y TUNGTUBE_DISABLED la apaga', async () => {
   }
 });
 
-test('el trace anota la aportación de TungTube', async () => {
-  const okTrace = [];
-  const { fetchImpl } = recorder({ streams: [{ url: 'https://cdn.tung.example/x.m3u8', name: '1080p' }] });
-  await resolveTungTube('movie', 'tt0133093', { fetchImpl, trace: okTrace });
-  assert.deepEqual(okTrace, ['tungtube: 1 streams']);
-
-  const errTrace = [];
-  const failing = async () => { throw new Error('500 del servidor'); };
-  await resolveTungTube('movie', 'tt0133093', { fetchImpl: failing, trace: errTrace });
-  // fetchText nunca lanza: queda la línea propia de「sin respuesta」más el
-  // detalle de http.js en el trace.
-  assert.ok(errTrace.some((line) => /^tungtube: 0 streams sin respuesta$/.test(line)), `trace: ${errTrace.join(' | ')}`);
-  assert.ok(errTrace.some((line) => line.includes('media.tung.download')), `trace: ${errTrace.join(' | ')}`);
-});
-
 test('el fan-out incluye TungTube tras el primario y deduplica', async () => {
-  const seen = [];
-  const fetchImpl = async (url) => {
-    seen.push(String(url));
-    if (String(url).includes('tung')) {
-      return jsonResponse({ streams: [{ url: 'https://cdn.tung.example/único.m3u8', name: '1080p' }] });
-    }
-    return jsonResponse({ streams: [] });
-  };
+  const { calls, fetchImpl } = router({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093': { meta: { moviedb_id: '603' } },
+    '/api/streams/': MATRIX_LIST,
+    '/api/title/': { title: 'The Matrix', year: 1999 },
+    '/api/play': { state: 'ready', url: 'https://cdn.tung.example/unico.m3u8', file: 'The.Matrix.1999.1080p.mkv' },
+  });
   const streams = await resolveStreams('movie', 'tt0133093', {
     providers: ['sevenmovies', 'dramahq', 'movy', 'cinesrc', 'oneflow', 'mp4hydra', 'tungtube'],
     fetchImpl,
   });
-  assert.ok(seen.some((url) => url.includes('media.tung.download')), 'TungTube consultado');
-  assert.ok(streams.some((s) => s.url === 'https://cdn.tung.example/único.m3u8'));
-  assert.equal(streams.filter((s) => s.url === 'https://cdn.tung.example/único.m3u8').length, 1);
+  assert.ok(calls.some((c) => c.url.includes('media.tung.download')), 'TungTube consultado');
+  const hits = streams.filter((s) => s.url === 'https://cdn.tung.example/unico.m3u8');
+  assert.equal(hits.length, 1, 'sin duplicados');
 });

@@ -1,21 +1,29 @@
-// TungTube (media.tung.download) — frontend TMDB con API interna de streams.
-// El sitio es una SPA (robots.txt: Disallow: /) cuyo endpoint documentado es:
-//   GET {base}/api/streams?type=movie|series&imdb=tt…[&season=&episode=]
-//   Accept: application/json  (+ Referer/Origin del propio sitio)
-// y responde {"streams":[{url,name,title,behaviorHints,subtitles?}]} con
-// enlaces HLS/MP4 públicos (contrato también usado en streamflix-web123 #71).
-// Solo se consultan IDs IMDb (Stremio envía tt…); los IDs TMDb se ignoran sin
-// tocar la red. Cualquier fallo o respuesta inválida devuelve [].
-import { fetchText } from './http.js';
-import { normalizeSubtitles } from './provider-common.js';
+// TungTube (media.tung.download) — API de tipo debrid detrás de Cloudflare.
+// Flujo (contrato de las implementaciones públicas justiesel-84 y
+// nuvio-tr-mega, providers/tungtube.js):
+// 1. GET {base}/api/streams/{movie|tv}/{tmdb}?hevc=1[&season&episode]
+//    → { items: [{ info_hash, magnet, title, quality, cached, owned, size… }] }
+// 2. GET {base}/api/title/{movie|tv}/{tmdb} → { title, year, runtime } (opcional)
+// 3. POST {base}/api/play { info_hash, magnet, label, direct, tmdb, media,
+//    hevc, [season, episode] } → { state: 'ready', url, file } o
+//    { state: 'preparing', progress } → se sondea cada1.8 s.
+// IDs: Stremio envía tt… → TMDb con Cinemeta; los IDs TMDb van directos.
+// Cloudflare puede responder403 a clientes de datacenter: en ese caso
+// fetchText/postJson devuelven null y el proveedor termina en [] sin ruido.
+import { fetchText, postJson } from './http.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
 const MAX_STREAMS = 5;
-const REQUEST_TIMEOUT_MS = 6000;
-// Claves de behaviorHints que Stremio entiende: el resto se descarta.
+const MAX_CANDIDATES = 3;
+const MAX_MISMATCH = 2;
+const POLL_MS = 1800;
+const LIST_TIMEOUT_MS = 5000;
+const TITLE_TIMEOUT_MS = 3500;
+const PLAY_TIMEOUT_MS = 7000;
+const DEFAULT_BUDGET_MS = 10000;
 const HINT_KEYS = ['notWebReady', 'bingeGroup', 'videoSize', 'filename'];
-const MEDIA_URL = /^https:\/\/\S+\.(?:m3u8|mp4)(?:\?\S*)?$/i;
 
 export function tungBase(opts = {}) {
   return String(opts.tungBase || process.env.TUNGTUBE_BASE || 'https://media.tung.download')
@@ -27,7 +35,6 @@ export function tungEnabled(opts = {}) {
   return process.env.TUNGTUBE_DISABLED !== '1';
 }
 
-/** Texto de título/etiqueta: sin HTML, espacios colapsados, tope de largo. */
 function cleanText(value, max) {
   return String(value ?? '')
     .replace(/<[^>]*>/g, ' ')
@@ -36,17 +43,25 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
-function qualityLabel(...values) {
+function qualityOf(...values) {
   for (const value of values) {
     const text = String(value || '');
+    if (/\b(?:2160|4k|uhd)\b/i.test(text)) return '4K';
     const match = text.match(/(\d{3,4})\s*p\b/i);
     if (match) return `${Number(match[1])}p`;
-    if (/\b(?:4k|uhd)\b/i.test(text)) return '4K';
   }
   return '';
 }
 
-function sanitizeHints(raw) {
+function qualityRank(...values) {
+  const q = qualityOf(...values);
+  if (q === '4K') return 5;
+  const n = Number.parseInt(q, 10);
+  if (Number.isFinite(n)) return Math.min(4, Math.floor(n / 360));
+  return 0;
+}
+
+function buildHints(raw) {
   if (!raw || typeof raw !== 'object') return undefined;
   const hints = {};
   for (const key of HINT_KEYS) {
@@ -60,35 +75,78 @@ function sanitizeHints(raw) {
   return Object.keys(hints).length ? hints : undefined;
 }
 
+/** true si el nombre del archivo declara otro episodio distinto. */
+function episodeMismatch(file, kind, season, episode) {
+  if (kind !== 'series' || !file) return false;
+  const text = String(file);
+  const pairs = [...text.matchAll(/\bs(\d{1,2})[ ._\-]*e(\d{1,3})\b/gi)]
+    .map((match) => [Number(match[1]), Number(match[2])]);
+  if (pairs.length) return !pairs.some(([s, e]) => s === season && e === episode);
+  const compact = text.match(/\b(\d{1,2})x(\d{2,3})\b/i);
+  if (compact) return !(Number(compact[1]) === season && Number(compact[2]) === episode);
+  return false;
+}
+
+function sortCandidates(items) {
+  return items
+    .filter((item) => item && typeof item.info_hash === 'string' && typeof item.magnet === 'string')
+    .map((item, order) => ({ item, order }))
+    .sort((a, b) => {
+      const cached = (b.item.cached === true || b.item.owned === true ? 1 : 0)
+        - (a.item.cached === true || a.item.owned === true ? 1 : 0);
+      if (cached) return cached;
+      const quality = qualityRank(b.item.quality, b.item.title) - qualityRank(a.item.quality, a.item.title);
+      if (quality) return quality;
+      const exact = (b.item.exact === true ? 1 : 0) - (a.item.exact === true ? 1 : 0);
+      if (exact) return exact;
+      const seeders = (Number(b.item.seeders) || 0) - (Number(a.item.seeders) || 0);
+      if (seeders) return seeders;
+      return a.order - b.order;
+    })
+    .map((entry) => entry.item);
+}
+
+function sleep(ms) {
+  // Sin unref: el sondeo debe mantener vivo el event loop mientras espera.
+  return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+function headers(base) {
+  return { 'User-Agent': BROWSER_UA, Accept: 'application/json', Referer: `${base}/` };
+}
+
 /**
- * Resuelve streams de TungTube. IDs admitidos: IMDb tt… (con sufijo
- * `:temporada:episodio` para series). Devuelve [] sin red para cualquier
- * otro ID o si el proveedor está desactivado.
+ * Resuelve streams de TungTube. IDs admitidos: IMDb tt… (vía Cinemeta) y
+ * TMDb (tmdb:/4movie:/…), con `:temporada:episodio` para series. Devuelve []
+ * sin red si el ID no es genérico o el proveedor está desactivado.
  */
 export async function resolveTungTube(type, rawId, opts = {}) {
   if (!tungEnabled(opts)) return [];
   const parsed = parseGenericId(rawId, type);
-  if (!parsed || !parsed.imdbId) return [];
+  if (!parsed) return [];
 
   const kind = parsed.kind === 'series' ? 'series' : 'movie';
-  const base = tungBase(opts);
-  const params = new URLSearchParams({ type: kind, imdb: parsed.imdbId });
-  if (kind === 'series') {
-    params.set('season', String(parsed.season ?? 1));
-    params.set('episode', String(parsed.episode ?? 1));
+  let tmdbId = parsed.tmdbId || '';
+  if (!tmdbId && parsed.imdbId) {
+    const meta = await cinemetaMeta(kind, parsed.imdbId, opts);
+    tmdbId = meta ? meta.tmdbId : '';
   }
-  const timeoutMs = Math.min(REQUEST_TIMEOUT_MS, opts.providerBudgetMs || REQUEST_TIMEOUT_MS);
+  if (!tmdbId) return [];
 
-  // fetchText nunca lanza y anota el estado en el trace (fetch <status> …);
-  // el cuerpo se parsea aparte para poder mostrarlo si no es JSON.
-  const response = await fetchText(`${base}/api/streams?${params}`, {
-    headers: {
-      'User-Agent': BROWSER_UA,
-      Accept: 'application/json',
-      Referer: `${base}/`,
-      Origin: base,
-    },
-    timeoutMs,
+  const base = tungBase(opts);
+  const season = parsed.season ?? (kind === 'series' ? 1 : undefined);
+  const episode = parsed.episode ?? (kind === 'series' ? 1 : undefined);
+  const budgetMs = Math.min(opts.providerBudgetMs || DEFAULT_BUDGET_MS, DEFAULT_BUDGET_MS);
+  const startedAt = Date.now();
+  const left = () => budgetMs - (Date.now() - startedAt);
+
+  const media = kind === 'series' ? 'tv' : 'movie';
+  const listQuery = `?hevc=1${kind === 'series' ? `&season=${season}&episode=${episode}` : ''}`;
+  const listUrl = `${base}/api/streams/${media}/${encodeURIComponent(tmdbId)}${listQuery}`;
+
+  const response = await fetchText(listUrl, {
+    headers: headers(base),
+    timeoutMs: Math.min(LIST_TIMEOUT_MS, Math.max(1000, left())),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -103,44 +161,103 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     if (opts.trace) opts.trace.push(`tungtube: 0 streams no-JSON=${String(response.text).slice(0, 200)}`);
     return [];
   }
-  const list = data && Array.isArray(data.streams) ? data.streams : [];
-  const seen = new Set();
-  const streams = [];
-  for (const entry of list) {
-    if (!entry || typeof entry.url !== 'string' || !MEDIA_URL.test(entry.url)) continue;
-    if (seen.has(entry.url)) continue;
-    seen.add(entry.url);
-
-    const rawTitle = cleanText(entry.title || entry.name || '', 140);
-    const quality = qualityLabel(entry.name, entry.title, entry.url);
-    const label = quality || rawTitle || 'HLS';
-    const stream = {
-      name: `TungTube · ${label}`,
-      title: rawTitle || `TungTube · ${label}`,
-      url: entry.url,
-    };
-    const hints = sanitizeHints(entry.behaviorHints);
-    if (hints) stream.behaviorHints = hints;
-    if (Array.isArray(entry.subtitles) && entry.subtitles.length) {
-      const subs = entry.subtitles
-        .filter((sub) => sub && (sub.url || sub.file))
-        .map((sub) => ({
-          url: sub.url || sub.file,
-          label: sub.display || sub.label || sub.language || 'Subtitle',
-          lang: sub.language || sub.lang || 'und',
-        }));
-      const normalized = normalizeSubtitles(subs, 'tungtube');
-      if (normalized.length) stream.subtitles = normalized;
-    }
-    streams.push(stream);
-    if (streams.length >= MAX_STREAMS) break;
+  const items = data && Array.isArray(data.items) ? data.items : null;
+  if (!items) {
+    if (opts.trace) opts.trace.push(`tungtube: 0 streams respuesta=${String(JSON.stringify(data)).slice(0, 200)}`);
+    return [];
   }
+  if (!items.length) {
+    if (opts.trace) opts.trace.push(`tungtube: 0 streams${data.not_out ? ' not_out' : ' sin items'}`);
+    return [];
+  }
+
+  // Info del título en paralelo con la selección de candidatos (mejor esfuerzo).
+  const titlePromise = fetchText(`${base}/api/title/${media}/${encodeURIComponent(tmdbId)}`, {
+    headers: headers(base),
+    timeoutMs: Math.min(TITLE_TIMEOUT_MS, Math.max(800, left())),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  }).then((res) => {
+    if (!res) return null;
+    try { return JSON.parse(res.text); } catch { return null; }
+  }).catch(() => null);
+
+  const ranked = sortCandidates(items);
+  const cached = ranked.filter((item) => item.cached === true || item.owned === true);
+  const pool = (cached.length ? cached : ranked).slice(0, MAX_CANDIDATES);
+
+  const streams = [];
+  const seen = new Set();
+  let attempts = 0;
+  for (const item of pool) {
+    if (left() < 1500 || streams.length >= MAX_STREAMS) break;
+    attempts += 1;
+    let tries = 0;
+    while (tries <= MAX_MISMATCH && left() > 1200) {
+      tries += 1;
+      const body = {
+        info_hash: item.info_hash,
+        magnet: item.magnet,
+        label: item.title || '',
+        direct: true,
+        tmdb: tmdbId,
+        media,
+        hevc: 1,
+      };
+      if (kind === 'series') {
+        body.season = season;
+        body.episode = episode;
+      }
+      const played = await postJson(`${base}/api/play`, body, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Referer: `${base}/`,
+          Origin: base,
+        },
+        timeoutMs: Math.min(PLAY_TIMEOUT_MS, Math.max(1200, left())),
+        fetchImpl: opts.fetchImpl,
+      });
+      if (!played) break; // error de red/CF: siguiente candidato
+      if (played.state === 'ready' && typeof played.url === 'string' && /^https:\/\//.test(played.url)) {
+        if (episodeMismatch(played.file, kind, season, episode) && tries <= MAX_MISMATCH) {
+          await sleep(POLL_MS);
+          continue; // el servidor devolvió otro episodio: se reintenta
+        }
+        if (seen.has(played.url)) break;
+        seen.add(played.url);
+        const file = cleanText(played.file || item.title || '', 140);
+        const quality = qualityOf(item.quality, item.title, played.file) || 'HLS';
+        const stream = {
+          name: `TungTube · ${quality}`,
+          title: file || `TungTube · ${quality}`,
+          url: played.url,
+          behaviorHints: buildHints({
+            bingeGroup: 'tungtube',
+            videoSize: Number(played.size ?? item.size) || undefined,
+            filename: played.file || undefined,
+          }),
+        };
+        if (stream.behaviorHints === undefined) delete stream.behaviorHints;
+        streams.push(stream);
+        break;
+      }
+      if (played.state && /prepar|queue|pending|processing|starting/i.test(String(played.state)) && left() > 1800) {
+        await sleep(POLL_MS);
+        continue; // sigue preparando: se vuelve a preguntar
+      }
+      break; // error u otro estado: siguiente candidato
+    }
+    if (attempts >= MAX_CANDIDATES) break;
+  }
+
+  await titlePromise; // solo para no dejar peticiones volando
+
   if (opts.trace) {
-    // Si no aporta nada, se deja constancia de qué devolvió la API para
-    // poder diagnosticar cambios de contrato desde el reporte en vivo.
     opts.trace.push(streams.length
       ? `tungtube: ${streams.length} streams`
-      : `tungtube: 0 streams respuesta=${String(JSON.stringify(data) || String(data)).slice(0, 300)}`);
+      : `tungtube: 0 streams play=${attempts} intentos restantes=${Math.max(0, Math.round(left() / 1000))}s`);
   }
-  return streams;
+  return streams.slice(0, MAX_STREAMS);
 }

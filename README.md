@@ -14,8 +14,9 @@ Add-on de **Stremio** que resuelve streams desde:
 - **1flow.st** (ciudades de wecollege + servidores peak/dcloud de vidzee, HLS)
 - **mp4hydra.org / mp4hydra.top** (MP4 directo por título con failover entre
   dominios; solo películas)
-- **media.tung.download** (TungTube: API HLS interna por IMDb, multi-audio y
-  subtítulos; IDs TMDb ignorados)
+- **media.tung.download** (TungTube: lista TMDB + `POST /api/play` con HLS
+  directo; los IDs IMDb pasan por Cinemeta. Cloudflare puede responder403 a
+  clientes de datoscenter: en ese caso no aporta streams)
 
 Las fuentes nativas entregan HLS, MP4 u otros archivos compatibles con
 Stremio; CineSrc solo documenta un iframe y se sirve como `externalUrl` que
@@ -123,8 +124,8 @@ requiere claves ni una compilación adicional.
 | Película 1Flow | `1flow:278` o `https://www.1flow.st/play?id=278&type=movie` |
 | Episodio 1Flow | `1flow:1399:1:2` o `tmdb:1399:1:2` |
 | Película MP4Hydra | `tt0133093` (busca por título) o `https://mp4hydra.org/watch/{slug}` |
-| Película TungTube | `tt0133093` (solo IMDb; consulta la API de `media.tung.download`) |
-| Episodio TungTube | `tt0944947:1:2` |
+| Película TungTube | `tt0133093` (vía Cinemeta) o `tmdb:278` |
+| Episodio TungTube | `tt0944947:1:2` o `tmdb:1399:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
