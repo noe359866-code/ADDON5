@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { resolveStreams } from '../src/resolve.js';
+import { parseMappleUrl } from '../src/mapple.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -389,19 +390,15 @@ test('Mapple directo: serie sin PoW manda tv_slug y S/E a Wyzie', async () => {
   assert.equal(seen.subCalls[0].searchParams.get('episode'), '2');
 });
 
-test('Mapple cae al enlace externo /watch cuando la sesión no sale', async () => {
+test('Mapple sin sesión no entrega el enlace externo (embeds prohibidos)', async () => {
   const sinRed = async () => { throw new Error('sin red'); };
-  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['mapple'], fetchImpl: sinRed });
-  assert.equal(movie.length, 1);
-  assert.equal(movie[0].name, 'Mapple');
-  assert.equal(movie[0].externalUrl, 'https://mapple.fun/watch/movie/278');
-  const tv = await resolveStreams('series', 'mapple:1399:2:5', { providers: ['mapple'], fetchImpl: sinRed });
-  assert.equal(tv[0].externalUrl, 'https://mapple.fun/watch/tv/1399-2-5');
-  // La URL canónica con guiones se parsea al mismo episodio.
-  const canonical = await resolveStreams('series', 'https://mapple.fun/watch/tv/1399-1-1', { providers: ['mapple'], fetchImpl: sinRed });
-  assert.equal(canonical[0].externalUrl, 'https://mapple.fun/watch/tv/1399-1-1');
-  const ficha = await resolveStreams('movie', 'https://mapple.fun/movie/278', { providers: ['mapple'], fetchImpl: sinRed });
-  assert.equal(ficha[0].externalUrl, 'https://mapple.fun/watch/movie/278');
+  assert.deepEqual(await resolveStreams('movie', 'tmdb:278', { providers: ['mapple'], fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolveStreams('series', 'mapple:1399:2:5', { providers: ['mapple'], fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolveStreams('series', 'https://mapple.fun/watch/tv/1399-1-1', { providers: ['mapple'], fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolveStreams('movie', 'https://mapple.fun/movie/278', { providers: ['mapple'], fetchImpl: sinRed }), []);
+  // El parseo de las formas de URL sigue vivo aunque no se entregue enlace.
+  assert.deepEqual(parseMappleUrl('https://mapple.fun/watch/tv/1399-1-1'), { tmdbId: '1399', kind: 'series', season: 1, episode: 1 });
+  assert.deepEqual(parseMappleUrl('https://mapple.fun/movie/278'), { tmdbId: '278', kind: 'movie', season: undefined, episode: undefined });
 });
 
 test('Mapple convierte IMDb con Cinemeta antes de abrir la sesión', async () => {

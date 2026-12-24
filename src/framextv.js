@@ -5,8 +5,9 @@
 // servidor. Se recorren los servidores disponibles (concurrencia 4) y se
 // entregan los medios directos con las cabeceras que el API espera.
 //
-// Si la API no da fuentes, se cae al comportamiento anterior: enlace externo
-// al reproductor propio (película /watch/{tmdbId}, episodio
+// Si la API no da fuentes no se entrega nada: el resolver descarta
+// cualquier externalUrl (embeds prohibidos). Su reproductor propio es
+// (película /watch/{tmdbId}, episodio
 // /watch/{tmdbId}/{season}/{episode}; las fichas son /movie/{tmdbId} y
 // /tv/{tmdbId}). En las URLs /watch/ sin segmentos el tipo es ambiguo:
 // manda el `type` de la petición. Los IDs IMDb pasan por Cinemeta.
@@ -187,13 +188,13 @@ export async function resolveFrameXTV(type, rawId, opts = {}) {
   }
   if (!tmdbId) return [];
 
-  // Primero los directos de su API; si no sale ninguno, el enlace externo.
+  // Primero los directos de su API; si no sale ninguno, nada (sin embeds).
   if (opts.framextvDirect !== false) {
     try {
       const direct = await tryFramextvDirect({ tmdbId, kind, season, episode }, opts);
       if (direct?.length) return direct;
     } catch (error) {
-      if (Array.isArray(opts.trace)) opts.trace.push(`framextv api: sin directo (${error?.message || error}); enlace externo`);
+      if (Array.isArray(opts.trace)) opts.trace.push(`framextv api: sin directo (${error?.message || error}); sin directo (embeds prohibidos)`);
     }
   }
 

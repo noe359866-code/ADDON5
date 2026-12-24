@@ -6,9 +6,10 @@
 // directo, el resto HLS) y `subtitles` [{file,label}]. Un 429 de enfriamiento
 // (COOLDOWN) se salta el servidor sin reintentar.
 //
-// Si la API no da fuentes, se cae al comportamiento anterior: enlace externo
-// a la página del reproductor: película /watch/movie/{tmdbId} (verificada),
-// serie /show/{tmdbId} (ficha; no hay deep-link de episodio en sus páginas:
+// Si la API no da fuentes no se entrega nada: el resolver descarta
+// cualquier externalUrl (embeds prohibidos). Su página de película es
+// /watch/movie/{tmdbId} y su ficha de serie /show/{tmdbId} (sin deep-link
+// de episodio en sus páginas:
 // /watch/tv/{id}/{s}/{e}, /watch/show/… y /watch/{id}/{s}/{e} devuelven 404).
 // Su sección de anime usa slugs AniList, no derivables desde TMDb/IMDb: no se
 // sirve. Los IDs IMDb pasan por Cinemeta.
@@ -156,13 +157,13 @@ export async function resolveKaizoku(type, rawId, opts = {}) {
   }
   if (!tmdbId) return [];
 
-  // Primero los directos de su API; si no sale ninguno, el enlace externo.
+  // Primero los directos de su API; si no sale ninguno, nada (sin embeds).
   if (opts.kaizokuDirect !== false) {
     try {
       const direct = await tryKaizokuDirect({ tmdbId, kind, season, episode }, opts);
       if (direct?.length) return direct;
     } catch (error) {
-      if (Array.isArray(opts.trace)) opts.trace.push(`kaizoku api: sin directo (${error?.message || error}); enlace externo`);
+      if (Array.isArray(opts.trace)) opts.trace.push(`kaizoku api: sin directo (${error?.message || error}); sin directo (embeds prohibidos)`);
     }
   }
 
