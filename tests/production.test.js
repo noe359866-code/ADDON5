@@ -54,6 +54,12 @@ test('las respuestas llevan cabeceras de seguridad y el manifiesto se cachea poc
     assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
     assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
     assert.match(response.headers.get('cache-control'), /max-age=60, s-maxage=300/);
+    // Logo y fondo propios, absolutos según el host (el manifiesto estático
+    // no conoce su dominio; la ruta dinámica los resuelve).
+    const body = await response.json();
+    assert.equal(body.name, 'Raptor');
+    assert.match(body.logo, /^http:\/\/127\.0\.0\.1:\d+\/assets\/logo\.png$/);
+    assert.match(body.background, /^http:\/\/127\.0\.0\.1:\d+\/assets\/hero\.jpg$/);
     const stream = await fetch(`${base}/stream/movie/tt0000001`);
     assert.match(stream.headers.get('cache-control'), /max-age=30, s-maxage=120/);
   });

@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080a12">
   <meta name="description" content="Raptor: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Raptor · Tu centro de streams">
+  <meta property="og:description" content="Add-on de Stremio que resuelve HLS, MP4 y archivos compatibles desde7 fuentes. Sin catálogo, sin publicidad.">
+  <meta property="og:image" content="/assets/logo.png">
+  <meta name="twitter:card" content="summary_large_image">
   <title>Raptor · Tu centro de streams</title>
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="preload" href="/assets/inter-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -49,15 +54,15 @@
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
       <a class="brand" href="#inicio" aria-label="Raptor inicio">
-        <span class="brand-mark"><svg class="icon"><use href="#i-play"/></svg></span>
-        <span class="brand-copy"><strong>flix<span>latam</span></strong><small>STREMIO ADD-ON</small></span>
+        <span class="brand-mark"><img src="/assets/logo.png" alt="" width="42" height="42"></span>
+        <span class="brand-copy"><strong>Raptor</strong><small>STREMIO ADD-ON</small></span>
       </a>
 
       <div class="nav-label">WORKSPACE</div>
       <nav class="nav-list">
         <a class="nav-link active" href="#inicio" data-nav="inicio"><svg class="icon"><use href="#i-home"/></svg><span>Inicio</span><span class="nav-dot"></span></a>
         <a class="nav-link" href="#explorar" data-nav="explorar"><svg class="icon"><use href="#i-grid"/></svg><span>Explorar</span></a>
-        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span>Proveedores</span><span class="nav-count">5</span></a>
+        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span>Proveedores</span><span class="nav-count">7</span></a>
         <a class="nav-link" href="#resolver" data-nav="resolver"><svg class="icon"><use href="#i-terminal"/></svg><span>Resolver</span></a>
         <a class="nav-link" href="#explorar" data-favorites-nav><svg class="icon"><use href="#i-heart"/></svg><span>Favoritos</span><span class="nav-count" id="favorite-count">0</span></a>
         <a class="nav-link" href="#actividad" data-nav="actividad"><svg class="icon"><use href="#i-activity"/></svg><span>Actividad</span></a>
@@ -91,7 +96,7 @@
           <button class="health-pill" id="health-pill" title="Actualizar estado del servidor"><span class="status-dot" id="health-dot"></span><span id="health-label">Comprobando</span></button>
           <button class="icon-button" id="theme-toggle" aria-label="Cambiar tema" title="Cambiar tema"><svg class="icon"><use href="#i-sun"/></svg></button>
           <button class="icon-button" data-open-shortcuts aria-label="Atajos de teclado" title="Atajos"><svg class="icon"><use href="#i-info"/></svg></button>
-          <div class="avatar" title="Raptor">R</div>
+          <div class="avatar" title="Raptor"><img src="/assets/logo.png" alt="Raptor"></div>
         </div>
       </header>
 
@@ -100,7 +105,7 @@
           <div class="hero-image"></div>
           <div class="hero-shade"></div>
           <div class="hero-content">
-            <div class="eyebrow"><span class="eyebrow-dot"></span> TU CENTRO DE STREAMS <span class="eyebrow-separator">/</span> STREMIO</div>
+            <div class="eyebrow"><span class="eyebrow-dot"></span> Raptor <span class="eyebrow-separator">/</span> TU CENTRO DE STREAMS STREMIO</div>
             <h1 id="hero-title">Todo tu cine.<br><span>Un solo add-on.</span></h1>
             <p>Explora fuentes, resuelve enlaces y lleva tus películas y series a Stremio. Rápido, limpio y sin abrir reproductores.</p>
             <div class="hero-actions">
@@ -113,7 +118,7 @@
         </section>
 
         <section class="stats-grid" aria-label="Resumen del add-on">
-          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small>Fuentes integradas</small><strong>5 <span>activas</span></strong></div><span class="stat-trend">+2 recientes</span></article>
+          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small>Fuentes integradas</small><strong>7 <span>activas</span></strong></div><span class="stat-trend">+2 recientes</span></article>
           <article class="stat-card"><span class="stat-icon cyan"><svg class="icon"><use href="#i-film"/></svg></span><div><small>Formatos</small><strong>HLS <span>/ MP4 / MKV</span></strong></div></article>
           <article class="stat-card"><span class="stat-icon orange"><svg class="icon"><use href="#i-bolt"/></svg></span><div><small>Respuesta del servidor</small><strong id="latency-value">— <span>ms</span></strong></div></article>
           <article class="stat-card"><span class="stat-icon pink"><svg class="icon"><use href="#i-shield"/></svg></span><div><small>Modo del add-on</small><strong>Solo <span>streams</span></strong></div></article>
@@ -158,7 +163,7 @@
     </main>
   </div>
 
-  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-play"/></svg></div><div class="section-kicker">LISTO EN SEGUNDOS</div><h2>Instala Raptor en Stremio</h2><p>Copia la URL del manifiesto y pégala en <strong>Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg> Abrir en Stremio</a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Ver manifiesto</a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg> Descargar manifest.json</button></dialog>
+  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon modal-logo"><img src="/assets/logo.png" alt=""></div><div class="section-kicker">LISTO EN SEGUNDOS</div><h2>Instala Raptor en Stremio</h2><p>Copia la URL del manifiesto y pégala en <strong>Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg> Abrir en Stremio</a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Ver manifiesto</a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg> Descargar manifest.json</button></dialog>
 
   <dialog class="modal" id="settings-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-settings"/></svg></div><h2>Tu espacio, a tu manera</h2><p>Las preferencias se guardan en este navegador.</p><label class="setting-row"><span><strong>Modo claro</strong><small>Cambia la apariencia de la interfaz.</small></span><input type="checkbox" id="setting-light"></label><label class="setting-row"><span><strong>Modo compacto</strong><small>Reduce el espacio entre tarjetas.</small></span><input type="checkbox" id="setting-compact"></label><label class="setting-row"><span><strong>Animaciones</strong><small>Transiciones y efectos suaves.</small></span><input type="checkbox" id="setting-motion" checked></label><label class="setting-row"><span><strong>Mostrar fuentes no activas</strong><small>Incluye Ghostflix y Youplex como referencia.</small></span><input type="checkbox" id="setting-disabled"></label><button class="button button-secondary" id="reset-settings">Restablecer preferencias</button></dialog>
 

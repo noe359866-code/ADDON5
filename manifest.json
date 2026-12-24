@@ -35,6 +35,6 @@
     "https://dramahq.tv/",
     "https://www.dramahq.tv/"
   ],
-  "logo": "https://ww3.gnulahd.nu/wp-content/uploads/2026/05/LOGOorganizacion.jpg",
-  "background": "https://image.tmdb.org/t/p/w1280/mkYfn1qcpqjJ3KqjU7JQfn0Hpim.png"
+  "logo": "/assets/logo.png",
+  "background": "/assets/hero.jpg"
 }

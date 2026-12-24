@@ -263,9 +263,14 @@ export function createApp(options = {}) {
 
   mountWeb(app);
 
-  app.get('/manifest.json', (_req, res) => {
+  // El manifiesto se sirve con logo/fondo propios y absolutos según el host
+  // que lo pida: el manifiesto estático no conoce su dominio de despliegue.
+  app.get('/manifest.json', (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
-    res.json(manifest);
+    const origin = requestOrigin(req);
+    res.json(origin
+      ? { ...manifest, logo: `${origin}/assets/logo.png`, background: `${origin}/assets/hero.jpg` }
+      : { ...manifest, logo: '/assets/logo.png', background: '/assets/hero.jpg' });
   });
 
   if (!CONFIGURE_URL) {
