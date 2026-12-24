@@ -132,7 +132,10 @@ for (const caso of casos) {
     fila.resueltos = streams.length;
     if (streams.length > 0) {
       fila.estado = 'ok';
-      fila.muestra = `${streams[0].name} -> ${streams[0].url}`;
+      // Las muestras se recortan: GitHub trunca las anotaciones en4096
+      // caracteres y una URL larga (firmas CDN) se comía el resto del
+      // reporte, incluida la fila de TungTube y el resumen.
+      fila.muestra = `${streams[0].name} -> ${String(streams[0].url || '').slice(0, 110)}`;
       if (CHECK_STREAMS) {
         const sondeo = await checkStreamUrl(streams[0]);
         fila.sondeo = sondeo.error
@@ -145,7 +148,7 @@ for (const caso of casos) {
       try {
         const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
         const debug = await debugRes.json();
-        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`;
+        fila.muestra = `sin streams; trace: ${(debug.trace || []).join(' | ') || 'sin detalles'}`.slice(0, 240);
       } catch {
         fila.muestra = 'sin streams (debug no disponible)';
       }
