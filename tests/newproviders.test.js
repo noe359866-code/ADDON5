@@ -258,6 +258,9 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
     'https://www.kaizoku.site/',
     'https://framextv.app/',
     'https://www.framextv.app/',
+    'mapple:',
+    'https://mapple.fun/',
+    'https://www.mapple.fun/',
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }

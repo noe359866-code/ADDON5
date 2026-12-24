@@ -224,7 +224,7 @@ test('la caché resuelve una sola vez y coalesce peticiones simultáneas', async
     await new Promise((resolveWait) => setTimeout(resolveWait, 40));
     return [{ url: 'https://cdn.example/one.mp4' }];
   };
-  await withServer({ resolve, rateLimits: { disabled: true } }, async (base) => {
+  await withServer({ resolve, rateLimits: { disabled: true }, discordPromo: false }, async (base) => {
     const first = await fetch(`${base}/stream/movie/tt2222222`);
     assert.deepEqual(await first.json(), { streams: [{ url: 'https://cdn.example/one.mp4' }] });
     const second = await fetch(`${base}/stream/movie/tt2222222`);
@@ -399,7 +399,7 @@ test('/stream responde vacío sin cachear cuando la caché está saturada', asyn
     if (id === 'agentelento') await gate;
     return [{ url: `https://cdn.example/${id}.mp4` }];
   };
-  await withServer({ resolve, cache: { maxConcurrent: 1 }, rateLimits: { disabled: true } }, async (base) => {
+  await withServer({ resolve, cache: { maxConcurrent: 1 }, rateLimits: { disabled: true }, discordPromo: false }, async (base) => {
     const slow = fetch(`${base}/stream/movie/agentelento.json`);
     await new Promise((resolveWait) => setTimeout(resolveWait, 80));
     const shed = await fetch(`${base}/stream/movie/otrotema.json`);

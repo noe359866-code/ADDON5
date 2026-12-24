@@ -9,6 +9,7 @@ import { resolveCinejoy } from './cinejoy.js';
 import { resolveZoryva } from './zoryva.js';
 import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
+import { resolveMapple } from './mapple.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -36,7 +37,9 @@ import { validateStreams } from './validate.js';
 // adaptador (resolveCynevaExtra) que reutiliza su API JSON con IDs
 // genéricos, sin duplicar al primario cuando el ID ya es cyneva:. Kaizoku
 // y FrameXTV son reproductores propios por TMDb (externos; en Kaizoku la
-// serie enlaza a su ficha, sin deep-link de episodio). Parsean el ID
+// serie enlaza a su ficha, sin deep-link de episodio). Mapple extrae el
+// HLS/MP4 de sus hosters propios tras su sesión con token y reto PoW.
+// Parsean el ID
 // genérico por su cuenta y devuelven [] sin red si no lo entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
@@ -58,6 +61,7 @@ export const EXTRA_PROVIDERS = {
   cyneva: resolveCynevaExtra,
   kaizoku: resolveKaizoku,
   framextv: resolveFrameXTV,
+  mapple: resolveMapple,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

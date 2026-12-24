@@ -207,6 +207,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Kaizoku | `tmdb:1399:1:1` o `https://kaizoku.site/show/1399` (ficha con selector de episodios) |
 | Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (HLS/MP4 directos de su API; enlace externo de respaldo) |
 | Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
+| Película Mapple | `tmdb:278`, `mapple:278` o `https://mapple.fun/watch/movie/278` (HLS/MP4 directos de sus hosters; enlace externo de respaldo) |
+| Episodio Mapple | `tmdb:1399:1:1`, `mapple:1399:1:1` o `https://mapple.fun/watch/tv/1399-1-1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -219,6 +221,12 @@ fan-out para IDs genéricos (tt…/tmdb:…); con prefijo `cyneva:` responde sol
 el primario, sin pagar la misma consulta dos veces.
 
 ## Resolución
+
+El primer resultado de `/stream` es siempre la invitación a la comunidad de
+Discord (`https://discord.gg/4kaAgKnCku`): «Únete a nuestro grupo de
+Discord», donde se puede pedir contenido. Después van los streams resueltos.
+Se antepone al responder (no entra en caché ni lo pisa la validación) y se
+puede desactivar o cambiar con `DISCORD_PROMO` / `DISCORD_INVITE_URL`.
 
 **4movie**: consulta en paralelo solo Castle (`castle` / EARTH), STAR (`cb`) y
 Mars (`mars`, solo películas). Castle y Mars devolvieron HLS; STAR devolvió
@@ -320,6 +328,17 @@ externo al reproductor propio (`/watch/{tmdb}` en películas y
 `/watch/{tmdb}/{s}/{e}` en episodios; fichas en `/movie/{tmdb}` y
 `/tv/{tmdb}`). Los IDs IMDb pasan por Cinemeta.
 
+**Mapple**: extractor directo HLS/MP4 de sus hosters propios. Reproduce la
+sesión de su reproductor sin navegador: cookie de la portada,
+`POST /api/request-token` y `POST /api/playback-init` (con reto PoW
+SHA-256 si el servidor lo pide: `sha256(challenge+nonce)` con la dificultad
+en ceros a la cabeza); por hoster (Zeus, Poseidon, Athena…) firma la ruta en
+`/api/encrypt` y recoge `data.stream_url` en `stream-encrypted`, con los
+subtítulos de la API pública de Wyzie. Las tandas de seis hosters paran en
+cuanto hay seis fuentes. Si la sesión no sale se cae al enlace externo a
+`/watch/movie/{tmdb}` o `/watch/tv/{tmdb}-{s}-{e}` (su URL canónica de
+episodio). Los IDs IMDb pasan por Cinemeta.
+
 **1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
 `api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»
 propio de este sitio (`src/vidy-decrypt.js`) y sus parámetros (title, mediaType,
@@ -406,7 +425,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv,mapple` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_PROVIDER_MAX_MS` | `2000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 2 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
@@ -441,6 +460,10 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `KAIZOKU_API_BASE` | `https://api.kaizoku.site` | API de fuentes directas de Kaizoku |
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
+| `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters y enlaces externos) |
+| `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
+| `DISCORD_PROMO` | *(activo)* | `0` oculta la invitación a Discord que encabeza `/stream` |
+| `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |

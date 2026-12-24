@@ -3,6 +3,7 @@
 // certifican el protocolo y el mapeo a streams, no la disponibilidad real.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { resolveStreams } from '../src/resolve.js';
 
 function json(data, status = 200) {
@@ -280,4 +281,136 @@ test('Cinejoy directo: en series manda S/E como strings a /{servidor}/series', a
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, 'https://cdn.example/cj/ep.m3u8');
   assert.deepEqual(seen, [{ path: '/Nebula/series', payload: { tmdb: 1399, season: '1', episode: '2' } }]);
+});
+
+// ——— Mapple: sesión con cookies, PoW, hosters propios y subtítulos Wyzie ———
+
+function leadingZeroBits(bytes) {
+  let count = 0;
+  for (const byte of bytes) {
+    if (byte === 0) { count += 8; continue; }
+    for (let bit = 7; bit >= 0; bit -= 1) {
+      if ((byte & (1 << bit)) !== 0) return count;
+      count += 1;
+    }
+    return count;
+  }
+  return count;
+}
+
+function mappleRoutes(seen, { withPow = true } = {}) {
+  return {
+    'mapple.fun/': () => new Response('<html>mapple</html>', { headers: { 'set-cookie': 'session=s1; Path=/; HttpOnly' } }),
+    'mapple.fun/api/request-token': (url, init) => {
+      seen.tokenInits.push(init);
+      return json({ token: 'rt-1' });
+    },
+    'mapple.fun/api/playback-init': (url, init) => {
+      const body = JSON.parse(init.body);
+      seen.initBodies.push(body);
+      if (body.pow) return json({ success: true, token: 'pb-1' });
+      if (withPow) return json({ requiresPow: true, pow: { challenge: 'reto-maple', difficulty: 10, challengeId: 'cid-9' } });
+      return json({ success: true, token: 'pb-1' });
+    },
+    'mapple.fun/api/encrypt': (url, init) => {
+      const body = JSON.parse(init.body);
+      seen.encryptBodies.push(body);
+      if (body.data.source === 'mapple') return json({ url: '/api/stream-encrypted?source=mapple' });
+      if (body.data.source === 's25') return json({ url: '/api/stream-encrypted?source=s25' });
+      return json({});
+    },
+    'mapple.fun/api/stream-encrypted': (url) => {
+      seen.streamUrls.push(url);
+      if (url.searchParams.get('source') === 'mapple') {
+        return json({ success: true, data: { stream_url: 'https://cdn.example/mapple/zeus.m3u8' } });
+      }
+      return json({ success: true, data: { stream_url: 'https://cdn.example/mapple/poseidon.mp4' } });
+    },
+    'sub.wyzie.io/search': (url) => {
+      seen.subCalls.push(url);
+      return json([
+        { url: 'https://subs.example/en.vtt', language: 'english', isHearingImpaired: false },
+        { url: 'https://subs.example/es.vtt', language: 'spanish', isHearingImpaired: true },
+      ]);
+    },
+  };
+}
+
+function newMappleSeen() {
+  return { tokenInits: [], initBodies: [], encryptBodies: [], streamUrls: [], subCalls: [] };
+}
+
+test('Mapple directo: sesión, reto PoW, hosters Zeus/Poseidon y subtítulos', async () => {
+  const seen = newMappleSeen();
+  const { fetchImpl } = mock(mappleRoutes(seen));
+  const streams = await resolveStreams('movie', 'tmdb:278', { providers: ['mapple'], fetchImpl, validateMs: 0 });
+  const mine = streams.filter((s) => s.name.startsWith('Mapple'));
+  assert.equal(mine.length, 2);
+  const byUrl = Object.fromEntries(mine.map((s) => [s.url, s]));
+  assert.equal(byUrl['https://cdn.example/mapple/zeus.m3u8'].name, 'Mapple · HLS');
+  assert.equal(byUrl['https://cdn.example/mapple/poseidon.mp4'].name, 'Mapple · MP4');
+  assert.match(byUrl['https://cdn.example/mapple/zeus.m3u8'].title, /Zeus/);
+  assert.match(byUrl['https://cdn.example/mapple/poseidon.mp4'].title, /Poseidon/);
+  assert.deepEqual(mine[0].subtitles.map((s) => s.lang).sort(), ['en', 'es']);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://mapple.fun/');
+  // Sesión: la cookie de la portada acompaña al token de petición.
+  assert.match(seen.tokenInits[0].headers.Cookie || '', /session=s1/);
+  assert.equal(seen.tokenInits[0].method, 'POST');
+  assert.equal(seen.tokenInits[0].body, '');
+  // PoW: segunda llamada con challengeId y nonce que cumple la dificultad.
+  assert.equal(seen.initBodies.length, 2);
+  assert.equal(seen.initBodies[1].pow.challengeId, 'cid-9');
+  const hash = createHash('sha256').update(`reto-maple${seen.initBodies[1].pow.nonce}`).digest();
+  assert.ok(leadingZeroBits(hash) >= 10, 'el nonce resuelve el reto');
+  // Firma por hoster y URL de stream con ambos tokens.
+  const zeusSign = seen.encryptBodies.find((b) => b.data.source === 'mapple');
+  assert.equal(zeusSign.endpoint, 'stream-encrypted');
+  assert.equal(zeusSign.requestToken, 'rt-1');
+  assert.deepEqual(
+    { mediaId: zeusSign.data.mediaId, mediaType: zeusSign.data.mediaType, tv_slug: zeusSign.data.tv_slug },
+    { mediaId: 278, mediaType: 'movie', tv_slug: '' },
+  );
+  assert.ok(seen.streamUrls.every((u) => u.searchParams.get('requestToken') === 'rt-1' && u.searchParams.get('token') === 'pb-1'));
+  assert.equal(seen.subCalls[0].searchParams.get('id'), '278');
+});
+
+test('Mapple directo: serie sin PoW manda tv_slug y S/E a Wyzie', async () => {
+  const seen = newMappleSeen();
+  const { fetchImpl } = mock(mappleRoutes(seen, { withPow: false }));
+  const streams = await resolveStreams('series', 'mapple:1399:1:2', { providers: ['mapple'], fetchImpl, validateMs: 0 });
+  assert.ok(streams.some((s) => s.url === 'https://cdn.example/mapple/zeus.m3u8'));
+  assert.equal(seen.initBodies.length, 1, 'sin reto no hay segunda llamada');
+  const sign = seen.encryptBodies.find((b) => b.data.source === 'mapple');
+  assert.deepEqual(
+    { mediaType: sign.data.mediaType, tv_slug: sign.data.tv_slug },
+    { mediaType: 'tv', tv_slug: '1-2' },
+  );
+  assert.equal(seen.subCalls[0].searchParams.get('season'), '1');
+  assert.equal(seen.subCalls[0].searchParams.get('episode'), '2');
+});
+
+test('Mapple cae al enlace externo /watch cuando la sesión no sale', async () => {
+  const sinRed = async () => { throw new Error('sin red'); };
+  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['mapple'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'Mapple');
+  assert.equal(movie[0].externalUrl, 'https://mapple.fun/watch/movie/278');
+  const tv = await resolveStreams('series', 'mapple:1399:2:5', { providers: ['mapple'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://mapple.fun/watch/tv/1399-2-5');
+  // La URL canónica con guiones se parsea al mismo episodio.
+  const canonical = await resolveStreams('series', 'https://mapple.fun/watch/tv/1399-1-1', { providers: ['mapple'], fetchImpl: sinRed });
+  assert.equal(canonical[0].externalUrl, 'https://mapple.fun/watch/tv/1399-1-1');
+  const ficha = await resolveStreams('movie', 'https://mapple.fun/movie/278', { providers: ['mapple'], fetchImpl: sinRed });
+  assert.equal(ficha[0].externalUrl, 'https://mapple.fun/watch/movie/278');
+});
+
+test('Mapple convierte IMDb con Cinemeta antes de abrir la sesión', async () => {
+  const seen = newMappleSeen();
+  const { fetchImpl } = mock({
+    ...mappleRoutes(seen, { withPow: false }),
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['mapple'], fetchImpl, validateMs: 0 });
+  assert.ok(streams.some((s) => s.url === 'https://cdn.example/mapple/zeus.m3u8'));
+  assert.equal(seen.initBodies[0].mediaId, 278);
 });

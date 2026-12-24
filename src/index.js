@@ -67,7 +67,7 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv,mapple')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -90,6 +90,25 @@ const runtimeOpts = {
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
   publicBase: PUBLIC_BASE_URL,
 };
+
+// Primer resultado de /stream: invitación a la comunidad. Se antepone tras
+// resolver (nunca entra en la caché ni lo reordena la validación) y se
+// desactiva con DISCORD_PROMO=0 o la opción discordPromo:false de
+// createApp; la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
+const DEFAULT_DISCORD_INVITE = 'https://discord.gg/4kaAgKnCku';
+
+export function discordPromoStream(options = {}) {
+  if (options.discordPromo === false || options.discordPromo === '0' || process.env.DISCORD_PROMO === '0') return null;
+  const raw = String(options.discordInviteUrl || process.env.DISCORD_INVITE_URL || DEFAULT_DISCORD_INVITE).trim();
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== 'https:') return null;
+  return {
+    name: 'Discord',
+    title: `Únete a nuestro grupo de Discord\n${url.hostname}${url.pathname}`,
+    externalUrl: url.href,
+  };
+}
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -239,6 +258,7 @@ export function createApp(options = {}) {
   // /debug expone fetches y trace del pipeline (endpoints internos de cada
   // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
   const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
+  const promoStream = discordPromoStream(options);
 
   app.disable('x-powered-by');
   // La API no recibe cuerpos con significado (todo son GET): el límite es
@@ -364,14 +384,20 @@ export function createApp(options = {}) {
     try {
       const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
       const key = `${type}|${id}|${publicBase}`;
-      const streams = streamCache
+      const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);
-      metrics.countStream(!streams?.length);
+      const streams = Array.isArray(resolved) ? resolved : [];
+      metrics.countStream(!streams.length);
       // Corto para el cliente, un poco mayor para el borde: el resultado ya
       // viene cacheado15 min en memoria, el borde no debe multiplicarlo.
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
-      return res.json({ streams });
+      // La invitación a Discord encabeza siempre la lista (fuera de la
+      // caché: se antepone aquí, en cada respuesta).
+      const withPromo = promoStream && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
+        ? [promoStream, ...streams]
+        : streams;
+      return res.json({ streams: withPromo });
     } catch (err) {
       if (err instanceof CacheShedError) {
         // Saturación: se responde vacío y sin cachear antes que encolar más
