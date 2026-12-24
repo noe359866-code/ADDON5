@@ -172,6 +172,7 @@ try {
   const debug = await debugRes.json();
   const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
   const propia = trace.find((line) => line.startsWith('tungtube:')) || '';
+  const fetchLine = trace.find((line) => line.includes('media.tung.download')) || '';
   const match = propia.match(/^tungtube: (\d+) streams/);
   const aporto = match ? Number(match[1]) > 0 : false;
   const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
@@ -180,10 +181,11 @@ try {
     caso: 'tungtube · aportación',
     estado: aporto ? 'ok' : 'fallo',
     resueltos: aporto ? Number(match[1]) : 0,
-    muestra: propia || (consultado ? 'fetch a media.tung.download sin línea de aportación' : 'sin fetch a media.tung.download'),
+    muestra: [propia || (consultado ? 'fetch sin línea tungtube' : 'sin fetch a media.tung.download'), fetchLine]
+      .filter(Boolean).join(' · ').slice(0, 300),
     sondeo: '',
   });
-  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}`);
+  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}${fetchLine ? ` (${fetchLine})` : ''}`);
 } catch (err) {
   console.log(`AVISO comprobación tungtube: ${err && err.message ? err.message : err}`);
 }

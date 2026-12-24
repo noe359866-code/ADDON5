@@ -6,7 +6,7 @@
 // enlaces HLS/MP4 públicos (contrato también usado en streamflix-web123 #71).
 // Solo se consultan IDs IMDb (Stremio envía tt…); los IDs TMDb se ignoran sin
 // tocar la red. Cualquier fallo o respuesta inválida devuelve [].
-import { fetchJson } from './provider-common.js';
+import { fetchText } from './http.js';
 import { normalizeSubtitles } from './provider-common.js';
 import { parseGenericId } from './genericids.js';
 
@@ -79,21 +79,28 @@ export async function resolveTungTube(type, rawId, opts = {}) {
   }
   const timeoutMs = Math.min(REQUEST_TIMEOUT_MS, opts.providerBudgetMs || REQUEST_TIMEOUT_MS);
 
-  let data;
+  // fetchText nunca lanza y anota el estado en el trace (fetch <status> …);
+  // el cuerpo se parsea aparte para poder mostrarlo si no es JSON.
+  const response = await fetchText(`${base}/api/streams?${params}`, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json',
+      Referer: `${base}/`,
+      Origin: base,
+    },
+    timeoutMs,
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  });
+  if (!response) {
+    if (opts.trace) opts.trace.push('tungtube: 0 streams sin respuesta');
+    return [];
+  }
+  let data = null;
   try {
-    data = await fetchJson(`${base}/api/streams?${params}`, {
-      headers: {
-        'User-Agent': BROWSER_UA,
-        Accept: 'application/json',
-        Referer: `${base}/`,
-        Origin: base,
-      },
-      timeoutMs,
-      fetchImpl: opts.fetchImpl,
-      trace: opts.trace,
-    });
-  } catch (err) {
-    if (opts.trace) opts.trace.push(`tungtube: ${String(err?.message || err)}`);
+    data = JSON.parse(response.text);
+  } catch {
+    if (opts.trace) opts.trace.push(`tungtube: 0 streams no-JSON=${String(response.text).slice(0, 200)}`);
     return [];
   }
   const list = data && Array.isArray(data.streams) ? data.streams : [];
