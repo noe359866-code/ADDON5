@@ -111,6 +111,29 @@ jobs:
             echo "::warning::No se pudo fijar PUBLIC_BASE_URL en $app (¿primera creación?). El manifiesto usará el Host de la petición."
           fi
 
+      - name: Fijar DEBUG_TOKEN si existe el secreto
+        env:
+          BEAMUP_URL: ${{ steps.key.outputs.url }}
+          BEAMUP_DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+        run: |
+          # Beamup no tiene panel de variables: igual que PUBLIC_BASE_URL, el
+          # token fijo se fija con dokku config:set --no-restart. Sin secreto
+          # no se toca nada y /debug usa el token temporal del log de arranque
+          # (ver src/index.js). En el primer despliegue la app aún no existe:
+          # avisar y continuar; al re-ejecutar el workflow ya quedará fijado.
+          if [ -z "$BEAMUP_DEBUG_TOKEN" ]; then
+            echo "Sin secreto DEBUG_TOKEN: se deja el token temporal de /debug (log de arranque)."
+            exit 0
+          fi
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+              "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "DEBUG_TOKEN=$BEAMUP_DEBUG_TOKEN"; then
+            echo "DEBUG_TOKEN fijado en la app $app (aplicará en el despliegue de este workflow)"
+          else
+            echo "::warning::No se pudo fijar DEBUG_TOKEN en $app (¿primera creación?). Re-ejecuta el workflow tras el primer despliegue."
+          fi
+
       - name: Empujar a Beamup
         id: deploy
         env:

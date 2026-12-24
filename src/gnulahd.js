@@ -211,7 +211,9 @@ export async function resolveGnulahd(target, opts = {}) {
   log('ficha: ' + page.status + ' bytes=' + page.text.length);
 
   const creds = credentialsFromPage(page.text, target);
-  log('creds=' + (creds ? creds.pid + '/' + creds.tok.slice(0, 10) + '…' : 'null'));
+  // Sin pid/token en el trace: ese rastro acaba en /debug y no debe llevar
+  // ni siquiera un prefijo de la credencial del reproductor.
+  log('creds=' + (creds ? 'ok' : 'null'));
   if (!creds) return streams;
 
   const payload = await fetchPlayerPayload(creds, pageUrl, { ...opts, timeoutMs: remaining(3000) });

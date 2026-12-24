@@ -34,6 +34,10 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   assert.doesNotMatch(workflow, /BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/);
   // Crea la clave, la autoriza en Beamup, la usa y la revoca siempre.
   assert.match(workflow, /beamup-deploy\.js register/);
+  // Beamup no tiene panel de variables: DEBUG_TOKEN llega como secreto de
+  // GitHub y el workflow lo fija con dokku config:set, como PUBLIC_BASE_URL.
+  assert.match(workflow, /secrets\.DEBUG_TOKEN/);
+  assert.match(workflow, /config:set --no-restart[^\n]*DEBUG_TOKEN=/);
   assert.match(workflow, /beamup-sync-keys\.js/);
   assert.match(workflow, /if: always\(\)[\s\S]*beamup-deploy\.js revoke/);
   assert.match(workflow, /\/manifest\.json/);

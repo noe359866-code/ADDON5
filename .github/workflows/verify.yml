@@ -39,6 +39,11 @@ jobs:
       - run: npm ci
 
       - name: Arrancar el add-on
+        env:
+          # Token solo para esta instancia efímera de CI (muere con el job);
+          # sin él el servidor generaría uno temporal en el log y el script
+          # de verificación no podría leer el trace de /debug.
+          DEBUG_TOKEN: verify-streams-ci
         run: |
           PORT=7000 npm start > addon.log 2>&1 &
           echo $! > addon.pid
@@ -53,6 +58,7 @@ jobs:
       - name: Probar 4movie, CinemaOS, SvStream, Cyneva y GnulaHD en vivo
         env:
           CHECK_STREAMS: '1'
+          DEBUG_TOKEN: verify-streams-ci
         run: node scripts/verify-streams.mjs
 
       # El reporte se anota en el check run: los logs de Actions no se pueden

@@ -137,25 +137,56 @@ function withBudget(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// Stremio abandona en silencio las respuestas de /stream que tardan demasiado
+// (y el proxy de Beamup/Render corta la conexión): esperar al proveedor más
+// lento dejaba la lista vacía aunque otro proveedor ya tuviera streams. Por
+// eso la resolución completa tiene un deadline global: al vencer se devuelve
+// lo que haya llegado hasta ese momento. El proveedor cortado sigue en
+// segundo plano (sus timeouts internos lo cierran), pero ya no retiene la
+// respuesta. STREAM_DEADLINE_MS permite ajustarlo sin tocar código.
+const DEFAULT_DEADLINE_MS = 9000;
+
+function deadlineMsOf(opts) {
+  const n = Number(opts.deadlineMs ?? opts.streamDeadlineMs);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_DEADLINE_MS;
+}
+
 /**
  * Resuelve streams: primario + (opcional) proveedores de `opts.providers`
  * en paralelo, añadidos después del primario. Deduplica por url/externalUrl.
+ * Ningún proveedor puede retener la respuesta más allá del deadline global,
+ * y un primario que falla o se cuelga no descarta lo que den los demás.
  */
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
-  const primaryPromise = resolvePrimary(type, rawId, opts);
-  const extrasPromise = names.length
-    ? Promise.allSettled(names.map((name) => {
-      const fn = EXTRA_PROVIDERS[name];
-      if (typeof fn !== 'function') return Promise.resolve([]);
-      const budget = opts.providerBudgetMs || 10000;
-      return withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget);
-    }))
-    : Promise.resolve([]);
-  const [primary, settled] = await Promise.all([primaryPromise, extrasPromise]);
-  const extras = [];
-  for (const result of settled) {
-    if (result.status === 'fulfilled' && Array.isArray(result.value)) extras.push(...result.value);
+  const deadlineMs = deadlineMsOf(opts);
+  const slots = new Array(names.length + 1).fill(null);
+  const jobs = [];
+  const track = (index, promise) => {
+    jobs.push(Promise.resolve(promise).then(
+      (value) => { slots[index] = Array.isArray(value) ? value : []; },
+      () => { slots[index] = []; },
+    ));
+  };
+  track(0, Promise.resolve().then(() => resolvePrimary(type, rawId, opts)));
+  names.forEach((name, index) => {
+    const fn = EXTRA_PROVIDERS[name];
+    if (typeof fn !== 'function') return;
+    const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs);
+    track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget));
+  });
+  let timer;
+  const expired = new Promise((resolveExpired) => {
+    timer = setTimeout(resolveExpired, deadlineMs);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  const timedOut = await Promise.race([
+    Promise.all(jobs).then(() => false),
+    expired.then(() => true),
+  ]);
+  clearTimeout(timer);
+  if (timedOut && Array.isArray(opts.trace)) {
+    opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  return dedupe([...primary, ...extras]);
+  return dedupe(slots.flatMap((slot) => slot || []));
 }

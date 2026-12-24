@@ -247,7 +247,9 @@ function toStreams(result, target) {
       title: title.filter(Boolean).join('\n'),
       url: item.url,
       behaviorHints: {
-        notWebReady: item.format === 'HLS' || item.format === 'DASH',
+        // Solo DASH exige cliente nativo: el HLS/MP4 de CinemaOS no pide
+        // Referer ni Origin, y marcarlo notWebReady lo ocultaba en Stremio Web.
+        notWebReady: item.format === 'DASH',
         proxyHeaders: { request: { 'User-Agent': USER_AGENT }, response: {} },
       },
     };

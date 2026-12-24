@@ -6,12 +6,13 @@
 // Capa de producción:
 // - límite de peticiones por IP y categoría (token bucket) con Retry-After;
 // - caché TTL + LRU de resultados con coalescción de peticiones iguales;
-// - métricas en /api/metrics (opcional, con token) y /health con versión;
+// - métricas en /api/metrics (opcional, con token) y /health mínimo;
 // - cabeceras de seguridad, compresión gzip y acceso en JSON estructurado;
 // - apagado ordenado y keep-alive afinado detrás del proxy de Beamup/Render.
 import compression from 'compression';
 import express from 'express';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
@@ -19,7 +20,7 @@ import { resolveStreams } from './resolve.js';
 import { fetchText, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache } from './cache.js';
-import { categoryOf, clientIp, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
+import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
 
 const PORT = Number(process.env.PORT) || 7000;
@@ -31,6 +32,8 @@ const FOURMOVIE_TIMEOUT_MS = Number(process.env.FOURMOVIE_TIMEOUT_MS) || 8000;
 const CINEMAOS_TIMEOUT_MS = Number(process.env.CINEMAOS_TIMEOUT_MS) || 15000;
 const CINEMAOS_READER_BASE = process.env.CINEMAOS_READER_BASE || '';
 const JINA_API_KEY = process.env.JINA_API_KEY || '';
+// Deadline global de /stream (ver resolve.js); sin variable manda el defecto.
+const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '';
 const SVSTREAM_TIMEOUT_MS = Number(process.env.SVSTREAM_TIMEOUT_MS) || 7000;
@@ -38,6 +41,15 @@ const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
 const UNIQUE_STREAM_TIMEOUT_MS = Number(process.env.UNIQUE_STREAM_TIMEOUT_MS) || 8000;
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url));
+const NOT_FOUND_PAGE = fileURLToPath(new URL('../public/404.html', import.meta.url));
+// Páginas legales: ruta limpia → archivo en public/ (también vale el .html).
+const POLICY_FILES = {
+  '/politicas': 'politicas.html',
+  '/privacidad': 'privacidad.html',
+  '/terminos': 'terminos.html',
+  '/cookies': 'cookies.html',
+  '/dmca': 'dmca.html',
+};
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
@@ -57,6 +69,7 @@ const runtimeOpts = {
   svstreamTimeoutMs: SVSTREAM_TIMEOUT_MS,
   cynevaTimeoutMs: CYNEVA_TIMEOUT_MS,
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
+  deadlineMs: STREAM_DEADLINE_MS,
   publicBase: PUBLIC_BASE_URL,
 };
 
@@ -82,6 +95,22 @@ function tokenMatches(expected, provided) {
 
 function mountWeb(app) {
   app.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
+  // Políticas con URL limpia (/privacidad) además del .html estático.
+  for (const [route, file] of Object.entries(POLICY_FILES)) {
+    app.get(route, (_req, res) => res.sendFile(join(PUBLIC_DIR, file)));
+  }
+  // Sitemap dinámico: el origen público se resuelve por petición, como en
+  // el manifiesto, para no fijar ningún dominio en el repositorio.
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = requestOrigin(req);
+    if (!origin) return res.status(404).json({ error: 'not found' });
+    const urls = ['', ...Object.keys(POLICY_FILES)]
+      .map((path) => `  <url><loc>${origin}${path}</loc></url>`)
+      .join('\n');
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+  });
   app.get('/', (req, res) => {
     if (req.accepts(['html', 'json']) === 'json') return res.json({ ok: true, addon: manifest.id, resources: manifest.resources });
     return res.sendFile(WEB_PAGE);
@@ -106,7 +135,10 @@ async function runSdk() {
       const streams = await resolveStreams(args.type, args.id, { ...runtimeOpts, providers: DEFAULT_PROVIDERS });
       return { streams };
     } catch (err) {
-      return { streams: [], error: String(err && err.message ? err.message : err) };
+      // El detalle del error se queda en el log del servidor: devolverlo al
+      // cliente filtra rutas internas y mensajes de los proveedores.
+      console.error('[addon] error de resolución:', String(err && err.message ? err.message : err));
+      return { streams: [] };
     }
   });
   const router = builder.getRouter();
@@ -200,6 +232,9 @@ export function createApp(options = {}) {
   const limiter = createRateLimiter(options.rateLimits || {});
   const streamCache = options.cache === false ? null : createStreamCache(options.cache || {});
   const metricsToken = String(options.metricsToken ?? process.env.METRICS_TOKEN ?? '').trim();
+  // /debug expone fetches y trace del pipeline (endpoints internos de cada
+  // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
+  const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
@@ -229,7 +264,8 @@ export function createApp(options = {}) {
   });
 
   // Acceso en JSON estructurado + contadores. Se silencian estáticos, media y
-  // el health para no inundar los logs con segmentos HLS.
+  // el health para no inundar los logs con segmentos HLS. Sin IP del cliente:
+  // el log basta con ruta/estado/duración y no guarda quién vio qué.
   app.use((req, res, next) => {
     const startedAt = Date.now();
     res.on('finish', () => {
@@ -252,7 +288,6 @@ export function createApp(options = {}) {
         path,
         status: res.statusCode,
         ms: Date.now() - startedAt,
-        ip: clientIp(req),
       }));
     });
     next();
@@ -293,8 +328,7 @@ export function createApp(options = {}) {
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
           + '</head><body><h1>' + manifest.name + '</h1>'
-          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn, DramaHQ, movy.sc, '
-          + '1flow.st y mp4hydra, más enlaces de CineSrc. Solo entrega HLS, MP4 y archivos compatibles con Stremio. No incluye catálogo.</p>'
+          + '<p>Este add-on resuelve streams y entrega HLS, MP4 y archivos compatibles con Stremio. No incluye catálogo.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`
           + '</body></html>',
         data: { configured: true },
@@ -324,17 +358,22 @@ export function createApp(options = {}) {
       return res.json({ streams });
     } catch (err) {
       metrics.countResolveError();
+      // Igual que en el SDK: el mensaje de error no sale al cliente (puede
+      // contener URLs internas); queda solo en el log del servidor.
+      console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream resolve error', error: String(err && err.message ? err.message : err) }));
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ streams: [], error: String(err && err.message ? err.message : err) });
+      return res.json({ streams: [] });
     }
   };
 
   app.get('/stream/:type/:id', handleStream);
   app.get('/stream/:type/:id.json', handleStream);
 
+  // Solo { ok }: versión y uptime delataban despliegues/reinicios a
+  // cualquier visitante (la versión ya va en el manifiesto público).
   app.get('/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, version: manifest.version, uptimeS: Math.round(process.uptime()) });
+    res.json({ ok: true });
   });
 
   // Métricas: desactivadas (404) salvo que exista METRICS_TOKEN; el acceso es
@@ -354,6 +393,13 @@ export function createApp(options = {}) {
   app.get('/media/uniquestream/:id', (req, res) => serveUniqueHls(req, res, runtimeOpts));
 
   app.get('/debug/:type/:id', async (req, res) => {
+    // Sin DEBUG_TOKEN la ruta no existe (404, como /api/metrics sin token):
+    // antes cualquier visitante podía listar cada endpoint interno que el
+    // pipeline consulta, con estados y rutas, y raspar streams sin pasar por
+    // la caché. Con token, mismo acceso Bearer o ?token= que las métricas.
+    if (!debugToken) return res.status(404).json({ error: 'not found' });
+    const providedDebug = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.token || '');
+    if (!tokenMatches(debugToken, providedDebug)) return res.status(401).json({ error: 'unauthorized' });
     const started = Date.now();
     const fetchLog = [];
     const fetchImpl = async (url, init) => {
@@ -378,8 +424,13 @@ export function createApp(options = {}) {
     }
   });
 
-  app.use((_req, res) => {
-    res.status(404).json({ error: 'not found' });
+  // 404 amable en HTML para navegadores; JSON para clientes/API (sin
+  // Accept: text/html explícito, como hacía el resto de la API).
+  app.use((req, res) => {
+    if ((req.get('accept') || '').toLowerCase().includes('text/html')) {
+      return res.status(404).sendFile(NOT_FOUND_PAGE);
+    }
+    return res.status(404).json({ error: 'not found' });
   });
 
   app.locals.limiter = limiter;
@@ -400,7 +451,20 @@ async function main() {
     console.log(`[addon] sirviendo con stremio-addon-sdk en http://${HOST}:${PORT}`);
     return;
   }
-  const app = createApp();
+  // Beamup no tiene panel de variables de entorno: si no hay DEBUG_TOKEN
+  // fijo (Render, local o `dokku config:set`), se genera uno efímero por
+  // arranque y se imprime una sola vez en el log del servidor. Así el
+  // operator puede diagnosticar /debug en Beamup copiando el token del log
+  // (`dokku logs <app>` o el panel), sin configurar nada; rota en cada
+  // reinicio/despliegue. Con DEBUG_TOKEN definido no se imprime nada. El
+  // log con ese token no se debe compartir: quien lo tenga puede usar
+  // /debug hasta el próximo arranque.
+  let debugToken = String(process.env.DEBUG_TOKEN || '').trim();
+  if (!debugToken) {
+    debugToken = randomBytes(24).toString('hex');
+    console.log(`[addon] token temporal de /debug (vale solo hasta el próximo reinicio): ${debugToken}`);
+  }
+  const app = createApp({ debugToken });
   const server = app.listen(PORT, HOST, () => {
     console.log(`[addon] sirviendo en http://${HOST}:${PORT} (modo express)`);
   });

@@ -68,6 +68,39 @@ manualmente. Las variables opcionales son `BEAMUP_HOST` (por defecto
 y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
 despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 
+**Variables en Beamup (p. ej. `DEBUG_TOKEN`).** El panel de Beamup no tiene
+sección de variables de entorno, pero la app corre sobre Dokku y admite las
+dos vías siguientes, sin tocar el panel:
+
+1. **Secreto de GitHub (recomendado para un token fijo).** Crea el secreto
+   `DEBUG_TOKEN` en Settings → Secrets and variables → Actions (un valor
+   largo y aleatorio). El workflow **Desplegar en Beamup** lo fija en la app
+   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…`, igual que ya
+   hace con `PUBLIC_BASE_URL`, y el push posterior lo aplica. En el primer
+   despliegue la app aún no existe y el paso avisa: re-ejecuta el workflow
+   para fijarlo. El nombre `<app>` es el primer segmento del subdominio
+   (p. ej. `abc123-addon5` en `https://abc123-addon5.baby-beamup.club`).
+2. **Token temporal por arranque (sin configurar nada).** Si no hay
+   `DEBUG_TOKEN`, al arrancar el servidor genera uno efímero y lo imprime
+   una sola vez en su log (`[addon] token temporal de /debug…`). Cópialo
+   del log de la app en Beamup —o con
+   `ssh dokku@a.baby-beamup.club logs <app>`— y úsalo al momento, p. ej.:
+
+   ```bash
+   curl -H "Authorization: Bearer <token-del-log>" \
+     https://<tu-host>/debug/movie/tt0111161
+   ```
+
+   Rota en cada reinicio/despliegue. Quien tenga ese token puede usar
+   `/debug` hasta el siguiente arranque: no compartas el log con el token.
+
+El equivalente manual a mano (con tu clave SSH de Beamup ya registrada) es:
+
+```bash
+ssh dokku@a.baby-beamup.club config:set <app> DEBUG_TOKEN=<token-largo>
+# config:set reinicia la app salvo --no-restart; el token aplica al instante
+```
+
 ### Local o Render
 
 ```bash
@@ -88,6 +121,23 @@ Stremio. Los favoritos y el historial se guardan únicamente en el navegador. La
 fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 `stream`. La interfaz y sus imágenes se sirven desde el propio servidor; no
 requiere claves ni una compilación adicional.
+
+### Políticas y páginas legales
+
+La web enlaza sus políticas desde la barra lateral y el pie, y el servidor las
+sirve con URL limpia (también valen con `.html`):
+
+| Ruta | Página |
+|---|---|
+| `/politicas` | Índice de todas las políticas |
+| `/privacidad` | Política de privacidad (sin cuentas; IP solo en memoria para el límite; historial solo local) |
+| `/terminos` | Términos de uso (no hospeda vídeo; disponibilidad «tal cual»; uso personal) |
+| `/cookies` | Cookies (no se usan cookies propias; solo `localStorage` del navegador) |
+| `/dmca` | Derechos de autor y retiradas (sin contenido hospedado; retiradas vía issues) |
+
+Además: `robots.txt` desaconseja rastrear `/debug` y `/api/`, `/sitemap.xml`
+se genera por petición con el origen público, y las rutas inexistentes
+devuelven una página 404 amable en HTML (JSON para clientes API).
 
 ## Identificadores admitidos
 
@@ -274,6 +324,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
 | `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
@@ -293,6 +344,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `RATE_LIMIT_MEDIA_PER_MIN` | `600` | Presupuesto de `/media/...` (segmentos HLS en tránsito) |
 | `RATE_LIMIT_DISABLED` | *(vacío)* | `1` desactiva el límite de peticiones |
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
+| `DEBUG_TOKEN` | *(vacío)* | Si existe, habilita `GET /debug/:type/:id` (Bearer o `?token=`) y no rota; sin él, `createApp` responde404 y `npm start` genera un token temporal por arranque impreso en el log (el caso Beamup, sin panel de variables; ver «Variables en Beamup») |
 | `ACCESS_LOG` | *(encendido)* | `0` silencia el acceso en JSON estructurado |
 
 ## Operación a escala
@@ -303,14 +355,26 @@ El servidor está preparado para servir a muchos clientes a la vez:
   resueltos se guardan15 min en memoria (los vacíos,1 min, para no martillear
   un proveedor caído) y las peticiones simultáneas del mismo título comparten
   una sola resolución. LRU con tope de500 entradas.
+- **Deadline global de `/stream`** (`src/resolve.js`): primario y extras
+  corren en paralelo, pero la respuesta sale a más tardar a los9 s
+  (`STREAM_DEADLINE_MS`) con lo que haya llegado. Antes se esperaba al
+  proveedor más lento y Stremio descartaba la respuesta por tardía,
+  dejando la lista vacía aunque otro proveedor ya tuviera streams. Un
+  primario que falla tampoco descarta el resto.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
   presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
-  resto300/min — con `Retry-After` y cabeceras `X-RateLimit-*`. Las IPv6 se
+  resto300/min — con `Retry-After` en el429 (sin cabeceras `X-RateLimit-*`:
+  no se anuncia el presupuesto). Las IPv6 se
   agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
   de un proxy de confianza (bucle interior o red privada).
-- **`GET /health`** devuelve `{ ok, version, uptimeS }` sin caché; `app.json`
+- **`GET /health`** devuelve solo `{ ok: true }` sin caché; `app.json`
   declara el healthcheck de arranque que Dokku/Beamup usa para no aceptar un
   despliegue con la app caída.
+- **`GET /debug/:type/:id`** expone `fetches` y `trace` del pipeline
+  (endpoints internos de cada proveedor), así que está cerrado salvo token:
+  sin `DEBUG_TOKEN` fijo responde404, y `npm start` genera uno temporal por
+  arranque (impreso en el log; es la vía de Beamup, que no tiene panel de
+  variables). La web pública resuelve con `/stream`, como Stremio.
 - **`GET /api/metrics`** (opcional): contadores de peticiones por estado,
   resoluciones, caché, límites y RSS. Desactivado (404) salvo que exista
   `METRICS_TOKEN`; acceso con `Authorization: Bearer` o `?token=` y comparación
@@ -320,7 +384,8 @@ El servidor está preparado para servir a muchos clientes a la vez:
   dominio de Beamup es compartido).
 - **Compresión gzip** para JSON/HTML/CSS/JS con umbral de256 B; nunca se
   comprime `/media/...` ni una petición con `Range`.
-- **Acceso en JSON estructurado** (una línea por petición; se silencian
+- **Acceso en JSON estructurado** (una línea por petición, sin IP del
+  cliente; se silencian
   estáticos, `/health` y segmentos HLS) y **apagado ordenado** con SIGTERM:
   keep-alive de65 s detrás del proxy y cierre forzado a los10 s.
 - **CI**: el workflow `Pruebas` ejecuta la suite en cada push a `main` y en
