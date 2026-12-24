@@ -37,9 +37,16 @@ manifiesto tiene esta forma:
 Stremio. `beamup.json` se genera localmente y está ignorado por Git.
 
 También está incluido el workflow manual **Desplegar en Beamup** en GitHub
-Actions. Configura `SSH_PRIVATE_KEY` como secreto del repositorio (la clave
-privada cuyo par público esté en GitHub) y ejecuta el workflow manualmente.
-Las variables opcionales son `BEAMUP_HOST` (por defecto
+Actions. No usa claves estáticas: en cada ejecución genera una clave SSH
+efímera, la registra en tu cuenta (Beamup la autoriza leyendo
+`https://github.com/<usuario>.keys`), empuja el commit y revoca la clave al
+terminar, aunque el despliegue falle.
+
+Configúralo una sola vez: crea un PAT — fine-grained con permiso de cuenta
+**Git SSH keys → Read and write** y _Resource owner_ tu usuario, o clásico con
+el scope `admin:public_key` — y guárdalo como secreto `BEAMUP_GH_TOKEN` en
+Settings → Secrets and variables → Actions; después ejecuta el workflow
+manualmente. Las variables opcionales son `BEAMUP_HOST` (por defecto
 `a.baby-beamup.club`), `USERNAME_GITHUB` (por defecto el propietario del repo)
 y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
 despliega y comprueba `/manifest.json`; no se dispara automáticamente.
