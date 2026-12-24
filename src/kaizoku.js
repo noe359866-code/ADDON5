@@ -1,19 +1,32 @@
-// Kaizoku (kaizoku.site) — catálogo de cine y series por ID TMDb:
-//   película: /watch/movie/{tmdbId}   (página del reproductor, verificada)
-//   serie:    /show/{tmdbId}          (ficha con selector de episodios)
-// No hay deep-link de episodio en sus páginas SSR (probe de
-// /watch/tv/{id}/{s}/{e}, /watch/show/… y /watch/{id}/{s}/{e}: 404), así
-// que la serie enlaza a su ficha. Su sección de anime usa slugs derivados
-// de AniList (/anime/{slug}-{código}), no derivables desde IDs TMDb/IMDb:
-// no se sirve. El reproductor vive en la propia página (sin endpoint de
-// medios directos): se entrega como enlace externo. IMDb vía Cinemeta.
+// Kaizoku (kaizoku.site) — extractor directo HLS/MP4 vía su API JSON
+// pública en api.kaizoku.site (sin clave): por rondas de servidores
+// (polaris; luego neptune/spica; rigel/hermes; asteria/enceladus) se pide
+// /api/streams/movies/sources/{tmdbId}?type=movie|tv&season=&episode=&provider=…
+// y la respuesta trae `sources` [{url,type,quality}] (type "mp4" = MP4
+// directo, el resto HLS) y `subtitles` [{file,label}]. Un 429 de enfriamiento
+// (COOLDOWN) se salta el servidor sin reintentar.
+//
+// Si la API no da fuentes, se cae al comportamiento anterior: enlace externo
+// a la página del reproductor: película /watch/movie/{tmdbId} (verificada),
+// serie /show/{tmdbId} (ficha; no hay deep-link de episodio en sus páginas:
+// /watch/tv/{id}/{s}/{e}, /watch/show/… y /watch/{id}/{s}/{e} devuelven 404).
+// Su sección de anime usa slugs AniList, no derivables desde TMDb/IMDb: no se
+// sirve. Los IDs IMDb pasan por Cinemeta.
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
+import { USER_AGENT } from './http.js';
+import { fetchJson, normalizeSubtitles, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?kaizoku\.site\/(?:watch\/)?(movie|show)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
+const KAIZOKU_ROUNDS = [['polaris'], ['neptune', 'spica'], ['rigel', 'hermes'], ['asteria', 'enceladus']];
+const NON_VIDEO_RE = /\.(?:html?|json|txt|xml|jpg|jpeg|png|gif|webp|svg|ico)$/i;
 
 export function kaizokuBase(opts = {}) {
   return String(opts.kaizokuBase || process.env.KAIZOKU_BASE || 'https://kaizoku.site').replace(/\/+$/, '');
+}
+
+export function kaizokuApiBase(opts = {}) {
+  return String(opts.kaizokuApiBase || process.env.KAIZOKU_API_BASE || 'https://api.kaizoku.site').replace(/\/+$/, '');
 }
 
 /** URL de Kaizoku (ficha o watch de película) → { tmdbId, kind, season, episode }. */
@@ -31,6 +44,89 @@ export function parseKaizokuUrl(rawId) {
 
 export function kaizokuUrl(base, tmdbId, kind) {
   return kind === 'series' ? `${base}/show/${tmdbId}` : `${base}/watch/movie/${tmdbId}`;
+}
+
+function kaizokuQuality(value) {
+  const match = String(value ?? '').match(/(\d{3,4})\s*p/i);
+  if (match) return `${match[1]}p`;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 100 ? `${Math.round(n)}p` : '';
+}
+
+/** Formato de un fuente de la API: manda la extensión; si no, el `type`. */
+function sourceFormat(url, type) {
+  const path = url.pathname.toLowerCase();
+  if (path.endsWith('.mpd')) return 'DASH';
+  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
+  if (path.endsWith('.mp4')) return 'MP4';
+  if (path.endsWith('.m4v')) return 'M4V';
+  if (path.endsWith('.mkv')) return 'MKV';
+  if (path.endsWith('.webm')) return 'WEBM';
+  if (path.endsWith('.mov')) return 'MOV';
+  if (path.endsWith('.avi')) return 'AVI';
+  const declared = String(type || '').trim().toLowerCase();
+  if (declared === 'mp4' || declared === 'fmp4' || declared === 'fragmented') return 'MP4';
+  if (declared === 'mpd' || declared === 'dash') return 'DASH';
+  if (declared === 'mkv') return 'MKV';
+  if (declared === 'webm') return 'WEBM';
+  return 'HLS';
+}
+
+async function tryKaizokuDirect(target, opts) {
+  const apiBase = kaizokuApiBase(opts);
+  const siteBase = kaizokuBase(opts);
+  const timeoutMs = opts.kaizokuTimeoutMs || 2500;
+  const headers = { 'User-Agent': USER_AGENT, Origin: siteBase, Referer: `${siteBase}/` };
+  const typeParam = target.kind === 'series' ? 'tv' : 'movie';
+
+  for (const round of KAIZOKU_ROUNDS) {
+    const results = await Promise.all(round.map(async (server) => {
+      const params = new URLSearchParams({ type: typeParam, provider: server });
+      if (target.kind === 'series') {
+        params.set('season', String(target.season ?? 1));
+        params.set('episode', String(target.episode ?? 1));
+      }
+      const url = `${apiBase}/api/streams/movies/sources/${encodeURIComponent(target.tmdbId)}?${params}`;
+      const payload = await fetchJson(url, {
+        headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
+      });
+      return { server, payload };
+    }));
+
+    const streams = [];
+    const seen = new Set();
+    for (const { server, payload } of results) {
+      const data = payload && typeof payload === 'object' && payload.data && typeof payload.data === 'object'
+        ? payload.data
+        : payload;
+      const sources = Array.isArray(data?.sources) ? data.sources : [];
+      if (!sources.length) continue;
+      const subtitles = normalizeSubtitles(data?.subtitles || payload?.subtitles || [], 'kaizoku', apiBase);
+      for (const source of sources) {
+        const rawUrl = typeof source?.url === 'string' ? source.url.trim() : '';
+        const url = publicUrl(rawUrl, apiBase);
+        if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
+        const format = sourceFormat(url, source?.type);
+        const quality = kaizokuQuality(source?.quality);
+        const stream = streamOf({
+          site: 'kaizoku', url: url.href, format, quality,
+          provider: server, kind: target.kind, season: target.season, episode: target.episode,
+          headers, subtitles,
+        });
+        stream.name = ['Kaizoku', format, quality].filter(Boolean).join(' · ');
+        if (seen.has(stream.url)) continue;
+        seen.add(stream.url);
+        streams.push(stream);
+        if (streams.length >= 8) break;
+      }
+      if (streams.length >= 8) break;
+    }
+    if (streams.length) {
+      if (Array.isArray(opts.trace)) opts.trace.push(`kaizoku api: ${streams.length} directos (ronda ${round.join('/')})`);
+      return streams;
+    }
+  }
+  throw new Error('Kaizoku API sin fuentes directas');
 }
 
 export async function resolveKaizoku(type, rawId, opts = {}) {
@@ -59,6 +155,16 @@ export async function resolveKaizoku(type, rawId, opts = {}) {
     }
   }
   if (!tmdbId) return [];
+
+  // Primero los directos de su API; si no sale ninguno, el enlace externo.
+  if (opts.kaizokuDirect !== false) {
+    try {
+      const direct = await tryKaizokuDirect({ tmdbId, kind, season, episode }, opts);
+      if (direct?.length) return direct;
+    } catch (error) {
+      if (Array.isArray(opts.trace)) opts.trace.push(`kaizoku api: sin directo (${error?.message || error}); enlace externo`);
+    }
+  }
 
   const title = kind === 'series'
     ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`

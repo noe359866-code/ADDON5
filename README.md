@@ -198,14 +198,14 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio 2Embed | `tt0944947:1:1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (embed externo siempre, sin scraping) |
 | Episodio Unlimplay | `tt0944947:1:1` |
-| Película Cinejoy | `tmdb:278`, `cinejoy:278` o `https://cinejoy.pk/movie/278-...` (enlace externo a su reproductor) |
+| Película Cinejoy | `tmdb:278`, `cinejoy:278` o `https://cinejoy.pk/movie/278-...` (HLS directo vía su puerta `api.wing.st`; enlace externo de respaldo) |
 | Episodio Cinejoy | `tmdb:1399:1:1` o `https://cinejoy.pk/watch/tv/1399/1/1` |
 | Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (enlace externo) |
 | Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
 | Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
-| Película Kaizoku | `tmdb:278`, `kaizoku:278` o `https://kaizoku.site/movie/278` (enlace externo a su reproductor) |
+| Película Kaizoku | `tmdb:278`, `kaizoku:278` o `https://kaizoku.site/movie/278` (HLS/MP4 directos de su API; enlace externo de respaldo) |
 | Episodio Kaizoku | `tmdb:1399:1:1` o `https://kaizoku.site/show/1399` (ficha con selector de episodios) |
-| Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (enlace externo) |
+| Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (HLS/MP4 directos de su API; enlace externo de respaldo) |
 | Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
@@ -282,12 +282,16 @@ endpoint de URLs directas, así que se sirve como `externalUrl`
 (`cinesrc.st/embed/movie|tv/{tmdb}[?s=&e=]`) que Stremio abre en su
 reproductor. Los IDs IMDb pasan por Cinemeta.
 
-**Cinejoy**: su reproductor es la propia página `/watch/movie|tv/{tmdb}[/{s}/{e}]`
-y su API de streams está protegida con un handshake WASM (deniega además
-iframes), así que sin navegador no hay medio extraíble desde el servidor: se
-sirve como `externalUrl` a esa página, igual que CineSrc. Acepta también las
-fichas del catálogo (`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan
-por Cinemeta.
+**Cinejoy**: extractor directo HLS. Su reproductor habla con la puerta
+`api.wing.st`, que sella cada petición con `crush.wasm` (clave efímera ECIES,
+cabecera de 98 bytes) y responde cifrado en AES-GCM (AAD `lumen-gate-v2`):
+el extractor reproduce ese protocolo en Node (el WASM se descarga en runtime
+y se cachea, sin vendorizar), recorre los servidores activos —los 4K primero,
+luego Nebula, luego el resto— y entrega la playlist `.m3u8` con sus
+subtítulos `vtt`, descartando másteres 404/410. Si la puerta no responde se
+cae al enlace externo al reproductor (`/watch/movie|tv/{tmdb}[/{s}/{e}]`;
+deniega además iframes). Acepta también las fichas del catálogo
+(`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan por Cinemeta.
 
 **Zoryva**: embed público por ID TMDb según su documentación
 (`zoryva.me/embed/movie/{tmdb}` y `/embed/tv/{tmdb}/{s}/{e}`), sin endpoint de
@@ -295,17 +299,26 @@ URLs directas: se sirve como `externalUrl` con la URL limpia documentada. Su
 ruta de anime usa IDs AniList (otra familia) y no se sirve. Los IDs IMDb
 pasan por Cinemeta.
 
-**Kaizoku**: catálogo por ID TMDb en cine y series; la película enlaza a su
-reproductor (`/watch/movie/{tmdb}`) como `externalUrl`. No hay deep-link
-de episodio en sus páginas (las rutas de watch de series devuelven 404), así
-que la serie enlaza a su ficha (`/show/{tmdb}`) con el selector de episodios.
-Su sección de anime usa slugs de AniList, no derivables desde TMDb/IMDb: no
-se sirve. Los IDs IMDb pasan por Cinemeta.
+**Kaizoku**: extractor directo HLS/MP4. Su API JSON pública
+(`api.kaizoku.site`) entrega por rondas de servidores (polaris; luego
+neptune/spica; rigel/hermes; asteria/enceladus) las fuentes de
+`/api/streams/movies/sources/{tmdb}?type=movie|tv[&season=&episode=]`
+(`type: "mp4"` = MP4 directo, el resto HLS) con subtítulos; un 429 de
+enfriamiento salta el servidor sin reintentar. Si la API no da fuentes se
+cae al enlace externo anterior: la película a su reproductor
+(`/watch/movie/{tmdb}`) y la serie a su ficha (`/show/{tmdb}`; no hay
+deep-link de episodio en sus páginas, las rutas de watch de series devuelven
+404). Su sección de anime usa slugs de AniList, no derivables desde
+TMDb/IMDb: no se sirve. Los IDs IMDb pasan por Cinemeta.
 
-**FrameXTV**: reproductor propio por ID TMDb (`/watch/{tmdb}` en películas y
+**FrameXTV**: extractor directo HLS/MP4. Su API JSON (`api.framextv.cc`)
+lista los servidores disponibles en `/api/providers` (con lista de reserva si
+el listado falla) y entrega por servidor en
+`/api/stream?type=movie|tv&id={tmdb}[&season=&episode=]` las fuentes con
+calidad, servidor y subtítulos. Si la API no da fuentes se cae al enlace
+externo al reproductor propio (`/watch/{tmdb}` en películas y
 `/watch/{tmdb}/{s}/{e}` en episodios; fichas en `/movie/{tmdb}` y
-`/tv/{tmdb}`), sin endpoint de medios directos: se sirve como `externalUrl`.
-Los IDs IMDb pasan por Cinemeta.
+`/tv/{tmdb}`). Los IDs IMDb pasan por Cinemeta.
 
 **1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
 `api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»
@@ -421,10 +434,13 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
 | `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (enlaces externos) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (enlaces externos) |
-| `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (enlaces externos) |
+| `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras y enlaces externos) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (enlaces externos) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (enlaces externos) |
 | `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (enlaces externos) |
+| `KAIZOKU_API_BASE` | `https://api.kaizoku.site` | API de fuentes directas de Kaizoku |
+| `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
+| `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |

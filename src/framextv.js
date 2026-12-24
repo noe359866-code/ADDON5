@@ -1,18 +1,40 @@
-// FrameXTV (framextv.app) — reproductor propio por ID TMDb:
-//   película: /watch/{tmdbId}
-//   episodio: /watch/{tmdbId}/{season}/{episode}
-// Las fichas son /movie/{tmdbId} y /tv/{tmdbId}. El reproductor y su API
-// viven en la propia app (sin endpoint de medios directos extraíble desde
-// el servidor): se entrega como enlace externo. En las URLs /watch/ sin
-// segmentos el tipo es ambiguo (película o serie sin episodio): manda el
-// `type` de la petición. Los IDs IMDb pasan por Cinemeta.
+// FrameXTV (framextv.app) — extractor directo HLS/MP4 vía su API JSON en
+// api.framextv.cc: GET /api/providers lista los servidores disponibles y
+// GET /api/stream?type=movie|tv&id={tmdbId}&provider={id}[&season=&episode=]
+// devuelve { success, sources: [{url,type,quality,server}], subtitles } por
+// servidor. Se recorren los servidores disponibles (concurrencia 4) y se
+// entregan los medios directos con las cabeceras que el API espera.
+//
+// Si la API no da fuentes, se cae al comportamiento anterior: enlace externo
+// al reproductor propio (película /watch/{tmdbId}, episodio
+// /watch/{tmdbId}/{season}/{episode}; las fichas son /movie/{tmdbId} y
+// /tv/{tmdbId}). En las URLs /watch/ sin segmentos el tipo es ambiguo:
+// manda el `type` de la petición. Los IDs IMDb pasan por Cinemeta.
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
+import { USER_AGENT } from './http.js';
+import { fetchJson, normalizeSubtitles, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?framextv\.app\/(watch|movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
+const FRAMEX_FALLBACK = ['sparky', 'bowler', 'titan', 'giant', 'super_barbarian', 'executioner', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
+const NON_VIDEO_RE = /\.(?:html?|json|txt|xml|jpg|jpeg|png|gif|webp|svg|ico)$/i;
 
 export function framextvBase(opts = {}) {
   return String(opts.framextvBase || process.env.FRAME_XTV_BASE || 'https://framextv.app').replace(/\/+$/, '');
+}
+
+export function framextvApiBase(opts = {}) {
+  return String(opts.framextvApiBase || process.env.FRAME_XTV_API_BASE || 'https://api.framextv.cc').replace(/\/+$/, '');
+}
+
+// El API espera el origen de su reproductor (.cc); si el usuario configura
+// otro espejo (framextvBase) se usa ese como origen.
+function framextvSiteBase(opts = {}) {
+  return String(
+    opts.framextvSiteBase
+    || process.env.FRAME_XTV_SITE_BASE
+    || (opts.framextvBase ? framextvBase(opts) : 'https://framextv.cc'),
+  ).replace(/\/+$/, '');
 }
 
 /** URL de FrameXTV (ficha o watch) → { tmdbId, kind, season, episode }. */
@@ -33,6 +55,109 @@ export function framextvUrl(base, tmdbId, kind, season, episode) {
   return kind === 'series'
     ? `${base}/watch/${tmdbId}/${season ?? 1}/${episode ?? 1}`
     : `${base}/watch/${tmdbId}`;
+}
+
+function framexQuality(value) {
+  const match = String(value ?? '').match(/(\d{3,4})\s*p/i);
+  if (match) return `${match[1]}p`;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 100 ? `${Math.round(n)}p` : '';
+}
+
+/** Formato de una fuente: manda la extensión; si no, el `type` declarado. */
+function sourceFormat(url, type) {
+  const path = url.pathname.toLowerCase();
+  if (path.endsWith('.mpd')) return 'DASH';
+  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
+  if (path.endsWith('.mp4')) return 'MP4';
+  if (path.endsWith('.m4v')) return 'M4V';
+  if (path.endsWith('.mkv')) return 'MKV';
+  if (path.endsWith('.webm')) return 'WEBM';
+  if (path.endsWith('.mov')) return 'MOV';
+  if (path.endsWith('.avi')) return 'AVI';
+  const declared = String(type || '').trim().toLowerCase();
+  if (declared === 'hls' || declared === 'm3u8' || declared === 'mpegurl') return 'HLS';
+  if (declared === 'mp4' || declared === 'fmp4' || declared === 'fragmented') return 'MP4';
+  if (declared === 'mpd' || declared === 'dash') return 'DASH';
+  if (declared === 'mkv') return 'MKV';
+  if (declared === 'webm') return 'WEBM';
+  return 'HLS';
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await fn(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+
+async function tryFramextvDirect(target, opts) {
+  const apiBase = framextvApiBase(opts);
+  const siteBase = framextvSiteBase(opts);
+  const timeoutMs = opts.framextvTimeoutMs || 2500;
+  const headers = { 'User-Agent': USER_AGENT, Referer: `${siteBase}/`, Origin: siteBase };
+  const request = {
+    headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
+  };
+
+  const providersPayload = await fetchJson(`${apiBase}/api/providers`, request);
+  let ids = ((providersPayload?.providers) || [])
+    .filter((p) => p && typeof p.id === 'string' && p.id && p.status === 'available')
+    .map((p) => p.id);
+  if (!ids.length) ids = [...FRAMEX_FALLBACK];
+  ids = [...new Set(ids)].slice(0, 12);
+
+  const perProvider = await mapLimit(ids, 4, async (pid) => {
+    const params = new URLSearchParams({
+      type: target.kind === 'series' ? 'tv' : 'movie',
+      id: String(target.tmdbId),
+      provider: pid,
+    });
+    if (target.kind === 'series') {
+      params.set('season', String(target.season ?? 1));
+      params.set('episode', String(target.episode ?? 1));
+    }
+    const payload = await fetchJson(`${apiBase}/api/stream?${params}`, request);
+    if (!payload || payload.success !== true || !Array.isArray(payload.sources)) return [];
+    const subtitles = normalizeSubtitles(payload.subtitles || [], 'framextv', apiBase);
+    const streams = [];
+    for (const source of payload.sources) {
+      if (!source || typeof source.url !== 'string') continue;
+      const url = publicUrl(source.url.trim(), apiBase);
+      if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
+      const format = sourceFormat(url, source.type);
+      const quality = framexQuality(source.quality);
+      const serverLabel = String(source.server || payload.provider || pid)
+        + (source.skipProxy === true ? ' · Direct' : '');
+      const stream = streamOf({
+        site: 'framextv', url: url.href, format, quality,
+        provider: serverLabel, kind: target.kind, season: target.season, episode: target.episode,
+        headers, subtitles,
+      });
+      stream.name = ['FrameXTV', format, quality].filter(Boolean).join(' · ');
+      streams.push(stream);
+    }
+    return streams;
+  });
+
+  const seen = new Set();
+  const streams = [];
+  for (const stream of perProvider.flat()) {
+    if (seen.has(stream.url)) continue;
+    seen.add(stream.url);
+    streams.push(stream);
+    if (streams.length >= 16) break;
+  }
+  if (!streams.length) throw new Error('FrameXTV API sin fuentes directas');
+  if (Array.isArray(opts.trace)) opts.trace.push(`framextv api: ${streams.length} directos`);
+  return streams;
 }
 
 export async function resolveFrameXTV(type, rawId, opts = {}) {
@@ -61,6 +186,16 @@ export async function resolveFrameXTV(type, rawId, opts = {}) {
     }
   }
   if (!tmdbId) return [];
+
+  // Primero los directos de su API; si no sale ninguno, el enlace externo.
+  if (opts.framextvDirect !== false) {
+    try {
+      const direct = await tryFramextvDirect({ tmdbId, kind, season, episode }, opts);
+      if (direct?.length) return direct;
+    } catch (error) {
+      if (Array.isArray(opts.trace)) opts.trace.push(`framextv api: sin directo (${error?.message || error}); enlace externo`);
+    }
+  }
 
   const title = kind === 'series'
     ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`
