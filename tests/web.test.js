@@ -23,7 +23,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   assert.equal(new Set(ids).size, ids.length);
   for (const match of script.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.includes(match[1]), `ID faltante: ${match[1]}`);
-  for (const path of ['/styles.css', '/app.js', '/assets/favicon.svg', '/assets/hero.jpg', '/assets/inter-400.woff2', '/assets/inter-700.woff2']) assert.ok(html.includes(path), path);
+  for (const path of ['/styles.css', '/app.js', '/i18n.js', '/assets/favicon.svg', '/assets/hero.jpg', '/assets/inter-400.woff2', '/assets/inter-700.woff2']) assert.ok(html.includes(path), path);
   assert.ok(html.includes('/vendor/hls.min.js'), 'el reproductor HLS se carga desde /vendor');
   // Nada de controles decorativos: las flechas de carrusel no tenían efecto
   // (la rejilla no se desplaza) y «Ver todos» debe colapsar de verdad.
@@ -72,7 +72,7 @@ test('la raíz sirve la web y conserva JSON explícito, configuración y el mani
 
 test('los recursos estáticos y las rutas stream/debug (con token) siguen accesibles', async () => {
   await withServer(async (base) => {
-    for (const [path, type] of [['/styles.css', /text\/css/], ['/app.js', /javascript/], ['/assets/hero.jpg', /image\/jpeg/], ['/assets/favicon.svg', /image\/svg/], ['/assets/inter-700.woff2', /font\/woff2/]]) {
+    for (const [path, type] of [['/styles.css', /text\/css/], ['/app.js', /javascript/], ['/i18n.js', /javascript/], ['/assets/hero.jpg', /image\/jpeg/], ['/assets/favicon.svg', /image\/svg/], ['/assets/inter-700.woff2', /font\/woff2/]]) {
       const response = await fetch(`${base}${path}`);
       assert.equal(response.status, 200, path);
       assert.match(response.headers.get('content-type'), type, path);
@@ -284,4 +284,28 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     assert.ok(Array.isArray(streams.streams));
     assert.equal(streams.streams[0].name, 'Discord');
   });
+});
+
+
+test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido', () => {
+  const html = read('../public/index.html');
+  const script = read('../public/app.js');
+  const i18nSource = read('../public/i18n.js');
+  assert.ok(html.includes('/i18n.js'), 'el diccionario se carga en la página');
+  assert.ok(html.includes('id="lang-select"'), 'selector de idioma visible en la topbar');
+  for (const code of ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi']) assert.ok(html.includes(`<option value="${code}">`), `opción de idioma ${code}`);
+  const shim = {};
+  new Function('window', i18nSource)(shim);
+  const locales = Object.keys(shim.RAPTOR_I18N).sort();
+  assert.deepEqual(locales, ['de', 'en', 'es', 'fr', 'hi', 'it', 'pt']);
+  const base = Object.keys(shim.RAPTOR_I18N.es).sort();
+  assert.ok(base.length > 100, 'diccionario amplio');
+  for (const code of locales) {
+    assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
+    for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
+  }
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 32);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 32);
+  assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
+  assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
 });

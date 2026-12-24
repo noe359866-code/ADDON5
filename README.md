@@ -131,6 +131,16 @@ fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 `stream`. La interfaz y sus imágenes se sirven desde el propio servidor; no
 requiere claves ni una compilación adicional.
 
+El diseño es corporativo (paleta azul marino/azul, tema claro por defecto con
+alternativa oscura) y la interfaz está disponible en **7 idiomas**: español,
+English, português, français, Deutsch, italiano e हिन्दी. El selector está en
+la barra superior; la elección se guarda en el navegador y, si no hay una
+guardada, se detecta del idioma del sistema. Los textos viven en
+`public/i18n.js` (diccionario `RAPTOR_I18N` con paridad de claves entre
+locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en) y se
+aplican con atributos `data-i18n` en el HTML y la función `t()` en `app.js`.
+Las páginas legales se sirven en español.
+
 ### Políticas y páginas legales
 
 La web enlaza sus políticas desde la barra lateral y el pie, y el servidor las
