@@ -552,9 +552,48 @@
     const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = el('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function install() {
-    const url = new URL('/manifest.json', location.origin).href; $('manifest-url').value = url; $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://'); $('install-dialog').showModal();
+  // Configuración personal (idiomas): si la página se abrió desde una URL
+  // personalizada (/{config}/configure) o se mueven los desplegables del
+  // diálogo, el enlace de instalación lleva la configuración del usuario
+  // en el segmento {config} de la URL (convención oficial de Stremio).
+  let installCustom = false;
+  function configFromPath() {
+    const [first] = location.pathname.split('/').filter(Boolean);
+    if (!first) return null;
+    try {
+      const parsed = JSON.parse(decodeURIComponent(first));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch { return null; }
   }
+  function manifestPath() {
+    if (!installCustom) return '/manifest.json';
+    const config = { languages: $('cfg-languages').value, onlyLanguages: $('cfg-only-languages').value };
+    return `/${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
+  }
+  function refreshInstallFields() {
+    const url = new URL(manifestPath(), location.origin).href;
+    $('manifest-url').value = url;
+    $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://');
+  }
+  function install() {
+    refreshInstallFields();
+    $('install-dialog').showModal();
+  }
+
+  // Desde el botón «Configurar» de Stremio (/configure) o una URL ya
+  // personalizada: precargar los idiomas guardados y abrir el diálogo.
+  (() => {
+    const existing = configFromPath();
+    if (existing) {
+      installCustom = true;
+      if (existing.languages) $('cfg-languages').value = String(existing.languages);
+      if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
+    }
+    for (const id of ['cfg-languages', 'cfg-only-languages']) {
+      $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
+    }
+    if (location.pathname.endsWith('/configure')) install();
+  })();
 
   function openDialog(id) { const dialog = $(id); if (dialog && !dialog.open) dialog.showModal(); }
 

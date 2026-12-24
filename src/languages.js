@@ -226,3 +226,37 @@ export function applyLanguageConfig(streams, opts = {}, trace = null) {
   }
   return out;
 }
+
+// ——— Configuración por usuario (Stremio) ———
+//
+// Cada usuario puede fijar SUS idiomas en su propia instalación: Stremio
+// guarda el objeto de configuración en la URL del add-on como segmento
+// `/{config}/manifest.json` y `/{config}/stream/…`, donde {config} es
+// `encodeURIComponent(JSON.stringify(config))`. Esas claves mandan sobre
+// las variables del servidor (STREAM_LANGUAGES); en la misma petición, el
+// override ?lang= de la web manda sobre ambas.
+
+/**
+ * Objeto de configuración del usuario → { languages?, onlyLanguages? } con
+ * códigos ya normalizados. Una clave presente vale aunque quede vacía
+ * (‘auto’/‘none’ = sin preferencia, que limpia el defecto del servidor).
+ * null si no es un objeto válido.
+ */
+export function userLanguageConfig(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
+  const out = {};
+  if (Object.hasOwn(config, 'languages')) out.languages = parseLanguageConfig(config.languages);
+  if (Object.hasOwn(config, 'onlyLanguages')) out.onlyLanguages = parseLanguageConfig(config.onlyLanguages);
+  return out;
+}
+
+/** Segmento {config} de la URL → configuración de idiomas o null. */
+export function parseUserConfigSegment(segment) {
+  const raw = String(segment || '');
+  if (!raw || raw.length > 4096) return null;
+  try {
+    return userLanguageConfig(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}

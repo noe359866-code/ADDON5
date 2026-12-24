@@ -149,7 +149,7 @@ export function rateLimitMiddleware(limiter, category, onLimited) {
 /** Clasifica una ruta para elegir el presupuesto. */
 export function categoryOf(path) {
   if (path.startsWith('/media/')) return 'media';
-  if (path.startsWith('/stream/')) return 'stream';
+  if (path.startsWith('/stream/') || /^\/[^/]+\/stream\//.test(path)) return 'stream';
   if (path.startsWith('/debug/')) return 'debug';
   if (path === '/health' || path === '/api/metrics') return null;
   return 'web';

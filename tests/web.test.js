@@ -252,3 +252,36 @@ test('el manifiesto reconstruye el dominio de Beamup sin PUBLIC_BASE_URL', async
     assert.equal(local.background, 'http://localhost:7000/assets/hero.jpg');
   });
 });
+
+test('configuración por usuario: manifiesto personalizado, /configure y streams', async () => {
+  const segment = encodeURIComponent(JSON.stringify({ languages: 'es,en', onlyLanguages: 'es' }));
+  await withServer(async (base) => {
+    // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
+    const plain = await (await fetch(`${base}/manifest.json`)).json();
+    assert.equal(plain.behaviorHints.configurable, true);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages']);
+
+    // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
+    const personal = await fetch(`${base}/${segment}/manifest.json`);
+    assert.equal(personal.status, 200);
+    const personalJson = await personal.json();
+    assert.equal(personalJson.behaviorHints.configurable, undefined);
+    assert.equal(personalJson.id, plain.id);
+
+    // …y la página de configuración de esa URL sirve la web con los campos.
+    const page = await fetch(`${base}/${segment}/configure`);
+    assert.equal(page.status, 200);
+    const pageText = await page.text();
+    assert.match(pageText, /id="cfg-languages"/);
+    assert.match(pageText, /id="cfg-only-languages"/);
+
+    // Segmento basura: se ignora y el manifiesto sale sin personalizar.
+    const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();
+    assert.equal(junk.behaviorHints.configurable, true);
+
+    // La ruta de streams personalizada responde (Discord primero, sin red).
+    const streams = await (await fetch(`${base}/${segment}/stream/movie/tt0111161.json`)).json();
+    assert.ok(Array.isArray(streams.streams));
+    assert.equal(streams.streams[0].name, 'Discord');
+  });
+});

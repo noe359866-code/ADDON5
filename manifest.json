@@ -79,5 +79,38 @@
     "https://www.unlimplay.com/"
   ],
   "logo": "/assets/logo.png",
-  "background": "/assets/hero.jpg"
+  "background": "/assets/hero.jpg",
+  "config": [
+    {
+      "key": "languages",
+      "type": "select",
+      "title": "Idiomas preferidos (orden de prioridad)",
+      "default": "es,en",
+      "options": [
+        "es,en",
+        "es",
+        "en,es",
+        "en",
+        "es,en,hi,ta",
+        "hi,ta,te,ml,en",
+        "auto"
+      ]
+    },
+    {
+      "key": "onlyLanguages",
+      "type": "select",
+      "title": "Mostrar solo estos idiomas",
+      "default": "none",
+      "options": [
+        "none",
+        "es",
+        "es,en",
+        "en",
+        "hi,ta,te,ml"
+      ]
+    }
+  ],
+  "behaviorHints": {
+    "configurable": true
+  }
 }

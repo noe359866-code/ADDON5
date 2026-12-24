@@ -7,6 +7,7 @@ import {
   normalizeLanguage, parseLanguageConfig, streamLanguageOf,
   annotateStreamLanguage, orderStreamsByLanguage, filterStreamsByLanguage,
   languageConfigOf, applyLanguageConfig, LANGUAGE_LABELS,
+  userLanguageConfig, parseUserConfigSegment,
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
 import { resolveUnlimplay, extractFinalizePlayerEntries } from '../src/unlimplay.js';
@@ -196,4 +197,25 @@ test('Unlimplay directo: subtitulado→English y latino→Latino tras el resolve
   assert.equal(ordered[0].url, 'https://cdn.ulp.example/subt.m3u8');
   assert.match(ordered[0].name, /English/);
   assert.match(ordered[1].name, /Latino/);
+});
+
+// ——— Configuración por usuario (segmento {config} de la URL de Stremio) ———
+
+test('userLanguageConfig: claves presentes aunque queden vacías; null si no es objeto', () => {
+  assert.deepEqual(userLanguageConfig({ languages: 'es,en' }), { languages: ['es', 'en'] });
+  assert.deepEqual(userLanguageConfig({ languages: 'auto' }), { languages: [] }, 'auto limpia la preferencia');
+  assert.deepEqual(userLanguageConfig({ onlyLanguages: 'es' }), { onlyLanguages: ['es'] });
+  assert.deepEqual(userLanguageConfig({}), {});
+  assert.equal(userLanguageConfig(null), null);
+  assert.equal(userLanguageConfig('es,en'), null);
+  assert.equal(userLanguageConfig(['es']), null);
+});
+
+test('parseUserConfigSegment: acepta el JSON del segmento y rechaza basura', () => {
+  const segment = encodeURIComponent(JSON.stringify({ languages: 'hi,ta', onlyLanguages: 'none' }));
+  assert.deepEqual(parseUserConfigSegment(decodeURIComponent(segment)), { languages: ['hi', 'ta'], onlyLanguages: [] });
+  assert.equal(parseUserConfigSegment('no-es-json'), null);
+  assert.equal(parseUserConfigSegment(''), null);
+  assert.equal(parseUserConfigSegment(undefined), null);
+  assert.equal(parseUserConfigSegment('x'.repeat(5000)), null, 'segmento enorme se ignora');
 });

@@ -419,7 +419,27 @@ español), `en` (english, inglés), `hi` (hindi), `ta` (tamil), `te`
 (`es-MX`, `en-US`…). En la web, el desplegable «Idioma preferido» del
 resolver pide lo mismo una sola vez vía `?lang=es` en la ruta `/stream`
 (acepta también `?only_lang=es`); en Stremio manda la configuración del
-servidor. Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
+servidor. #### Configuración por usuario (enlace personal)
+
+Cada usuario puede fijar **sus** idiomas en su propia instalación, sin
+tocar el servidor: el manifiesto declara los campos `languages` e
+`onlyLanguages` con `behaviorHints.configurable`, así que Stremio muestra
+el botón **Configurar**. Al guardar, la URL de instalación lleva la
+elección del usuario en un segmento —convención oficial de Stremio—:
+
+```
+https://<tu-host>/%7B%22languages%22%3A%22es%2Cen%22%2C%22onlyLanguages%22%3A%22es%22%7D/manifest.json
+```
+
+Es decir: `{config}` = `encodeURIComponent(JSON.stringify(config))`. La
+página `/configure` (y `/{config}/configure`) muestra el mismo formulario
+en el diálogo de instalación de la web, con los idiomas ya elegidos. La
+configuración del usuario manda sobre `STREAM_LANGUAGES` del servidor en
+sus peticiones `/stream`; `?lang=`/`?only_lang=` de la web siguen mandando
+sobre ambas para esa consulta. Sin segmento en la URL, el add-on se
+comporta como siempre (defecto del servidor).
+
+Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
 latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 `STREAM_LANGUAGES=hi,ta,te,en`.
 
