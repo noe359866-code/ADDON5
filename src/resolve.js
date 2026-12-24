@@ -14,11 +14,20 @@ import { resolveOneFlow } from './oneflow.js';
 import { resolveMp4Hydra } from './mp4hydra.js';
 import { resolveTungTube } from './tungtube.js';
 import { resolveMovieBox } from './moviebox.js';
+import { resolveCuevana3K } from './cuevana3k.js';
+import { resolveHomeCine } from './homecine.js';
+import { resolveCuevana } from './cuevana.js';
+import { resolveVidSrc } from './vidsrc.js';
+import { resolveTwoEmbed } from './twoembed.js';
+import { resolveUnlimplay } from './unlimplay.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
 // MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales; CineSrc solo
-// documenta embed y se sirve como enlace externo. Parsean el ID genérico por
-// su cuenta y devuelven [] sin red si no lo entienden.
+// documenta embed y se sirve como enlace externo. Los latinos (Cuevana3K,
+// HomeCine, Cuevana3) buscan por título y extraen los hosts de sus embeds
+// (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su cadena RCP y
+// 2Embed/Unlimplay sirven el embed como enlace externo. Parsean el ID
+// genérico por su cuenta y devuelven [] sin red si no lo entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -28,6 +37,12 @@ export const EXTRA_PROVIDERS = {
   mp4hydra: resolveMp4Hydra,
   tungtube: resolveTungTube,
   moviebox: resolveMovieBox,
+  cuevana3k: resolveCuevana3K,
+  homecine: resolveHomeCine,
+  cuevana: resolveCuevana,
+  vidsrc: resolveVidSrc,
+  '2embed': resolveTwoEmbed,
+  unlimplay: resolveUnlimplay,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

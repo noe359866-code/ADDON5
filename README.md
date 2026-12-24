@@ -186,6 +186,18 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio TungTube | `tt0944947:1:2` o `tmdb:1399:1:2` |
 | Película MovieBox | `tt0133093` (título vía Cinemeta) o `https://movieboxonline.net/movies/{slug-id}` |
 | Episodio MovieBox | `tt0944947:1:2` |
+| Película Cuevana3K | `tt0137523` o `cuevana3k:tt0137523` (busca por título; FileMoon/Dood y embeds externos) |
+| Episodio Cuevana3K | `tt0944947:1:1` o su URL `https://cuevana3k.pro/…` |
+| Película HomeCine | `tt0137523` o `homecine:tt0137523` (busca por título; pestañas Fastream/FileMoon) |
+| Episodio HomeCine | `tt0944947:1:1` |
+| Película Cuevana3 | `tt0137523` o `cuevana:tt0137523` (busca por título; VOE/FileMoon/Dood) |
+| Episodio Cuevana3 | `tt0944947:1:1` |
+| Película VidSrc | `tmdb:550`, `vidsrc:550` o `tt0137523` (cadena RCP; embed externo de respaldo) |
+| Episodio VidSrc | `tmdb:1399:1:1` |
+| Película 2Embed | `tt0137523` o `2embed:tt0137523` (embed externo salvo que la página traiga el medio) |
+| Episodio 2Embed | `tt0944947:1:1` |
+| Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (embed externo siempre, sin scraping) |
+| Episodio Unlimplay | `tt0944947:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
