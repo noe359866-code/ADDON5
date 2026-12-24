@@ -102,7 +102,7 @@ jobs:
           # origen público; el nombre de la app es el subdominio menos el
           # dominio padre. Si la app todavía no existe (primer despliegue), se
           # avisa y se continúa: el push de después la crea.
-          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
           if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
               "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "PUBLIC_BASE_URL=$BEAMUP_URL"; then
@@ -125,7 +125,7 @@ jobs:
             echo "Sin secreto DEBUG_TOKEN: se deja el token temporal de /debug (log de arranque)."
             exit 0
           fi
-          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
           if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
               "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "DEBUG_TOKEN=$BEAMUP_DEBUG_TOKEN"; then
@@ -183,7 +183,7 @@ jobs:
           # dominio— y la comprobación del logo/fondo falló. Ahora la app ya
           # existe: si el valor no está fijado, se fija y dokku reinicia la
           # app con él; los reintentos del curl siguiente absorben el reinicio.
-          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
           current=$(ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
               "dokku@$PUBLIC_HOST" config:get "$app" PUBLIC_BASE_URL 2>/dev/null | tr -d '\r' || true)

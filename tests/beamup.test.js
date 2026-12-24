@@ -49,6 +49,12 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   const checkAt = workflow.indexOf('Comprobar manifiesto publicado');
   assert.ok(pushAt > 0 && fixAt > pushAt && checkAt > fixAt, 'orden push → PUBLIC_BASE_URL → comprobación');
   assert.match(workflow, /config:get[^\n]*PUBLIC_BASE_URL/);
+  // El nombre de la app es solo la primera etiqueta DNS. Con [A-Za-z0-9.-]+
+  // el sed era greedy y capturaba «abc123-addon5.baby-beamup» (parte del
+  // dominio): el config:set apuntaba a una app inexistente y el paso
+  // post-push moría en el despliegue real.
+  assert.doesNotMatch(workflow, /\[A-Za-z0-9\.-\]\+/);
+  assert.match(workflow, /\[A-Za-z0-9-\]\+\)\\\.\./);
 });
 
 test('los scripts de Beamup registran y revocan la clave efímera vía la API de GitHub', () => {
