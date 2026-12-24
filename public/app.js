@@ -62,6 +62,8 @@
     { id: 'kaizoku', name: 'Kaizoku', initials: 'K', color: 'pink', status: 'active', label: 'Activo', description: 'Cine y series por ID TMDb; reproductor /watch/movie y fichas /show como enlace externo.', formats: ['Embed'], example: 'tmdb:278' },
     { id: 'framextv', name: 'FrameXTV', initials: 'F', color: 'cyan', status: 'active', label: 'Activo', description: 'Reproductor propio por ID TMDb (/watch); se abre como enlace externo.', formats: ['Embed'], example: 'tmdb:278' },
     { id: 'mapple', name: 'Mapple', initials: 'M', color: 'orange', status: 'active', label: 'Activo', description: 'HLS/MP4 directo de sus hosters (Zeus, Poseidon…) por ID TMDb, con subtítulos.', formats: ['HLS', 'MP4'], example: 'tmdb:278' },
+    { id: 'moanatv', name: 'MoanaTV', initials: 'M', color: 'teal', status: 'active', label: 'Activo', description: 'Directo de su API (servidores Mikasa, Hange 4K… y Levi con doblajes Hindi/Tamil). Sin pase anti-bot solo responde Levi.', formats: ['HLS', 'MP4'], example: 'moanatv:278' },
+    { id: 'chillflix', name: 'Chillflix', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'Directo de /api/stream-cache y cinepro en chillflix.pw, por ID TMDb.', formats: ['HLS', 'MP4'], example: 'chillflix:278' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
   ];
@@ -174,7 +176,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -193,6 +195,8 @@
         if (host === 'kaizoku.site' || host.endsWith('.kaizoku.site')) return 'kaizoku';
         if (host === 'framextv.app' || host.endsWith('.framextv.app')) return 'framextv';
         if (host === 'mapple.fun' || host.endsWith('.mapple.fun')) return 'mapple';
+        if (host === 'moanatv.live' || host.endsWith('.moanatv.live')) return 'moanatv';
+        if (host === 'chillflix.lol' || host.endsWith('.chillflix.lol') || host === 'chillflix.pw' || host.endsWith('.chillflix.pw')) return 'chillflix';
         if (host === '2embed.cc' || host === '2embed.skin' || host.endsWith('.2embed.cc')) return '2embed';
         if (/^vidsrc(?:me)?\./.test(host) || host === 'vid-src.top') return 'vidsrc';
       } catch { /* invalid URL */ }

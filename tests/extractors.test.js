@@ -9,6 +9,8 @@ import { resolveStreams } from '../src/resolve.js';
 import { resolveCineSrc } from '../src/cinesrc.js';
 import { resolveUnlimplay, extractUlpToken, extractFinalizePlayerUrls } from '../src/unlimplay.js';
 import { resolveZoryva, parseZoryvaExtract } from '../src/zoryva.js';
+import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
+import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -201,4 +203,175 @@ test('Unlimplay: embed sin token no entrega nada (ni el embed externo)', async (
     'unlimplay.com/f/embed/movie/tt0137523': () => textResponse('<html>sin reproductor</html>'),
   });
   assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl }), []);
+});
+
+
+// ——— MoanaTV: lista de tokens → fuentes por servidor (+ Levi/Rivestream) ———
+
+function moanaFetch() {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname === '/api/v/l') {
+      return json({ servers: { fDpLwL: 'tok-mikasa', tK4wQe: 'tok-armin' } });
+    }
+    if (url.pathname === '/api/v/tok-mikasa') {
+      return json({
+        sources: [
+          { url: 'https://cdn.moana.example/mikasa/master.m3u8', quality: '1080p', type: 'hls' },
+          { url: 'https://moanatv.live/watch-on-moanatv.mp4', quality: '720p', type: 'mp4' }, // señuelo: fuera
+        ],
+        subtitles: [{ url: 'https://subs.moana.example/en.vtt', language: 'English' }],
+      });
+    }
+    if (url.pathname === '/api/v/tok-armin') {
+      return json({ sources: [{ url: 'https://kaembed.net/embed-ab12cd.html', type: 'hls', quality: '720p' }], subtitles: [] });
+    }
+    if (url.pathname === '/embed-ab12cd.html') {
+      return textResponse('<script>var src="https://cdn.moana.example/armin/pl.m3u8?tok=9"</script>');
+    }
+    if (url.pathname === '/api/provider') {
+      return json({
+        data: {
+          sources: [
+            { url: 'https://cdn.moana.example/levi/en.mp4', format: 'mp4', quality: '720p | English' },
+            { url: 'https://cdn.moana.example/levi/hi.mp4', format: 'mp4', quality: '720p | Hindi' },
+            { url: 'https://cdn.moana.example/levi/hi480.mp4', format: 'mp4', quality: '480p | Hindi' },
+          ],
+          captions: [],
+        },
+      });
+    }
+    if (/\.m3u8$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    return json({ ok: false });
+  };
+  return { calls, fetchImpl };
+}
+
+test('MoanaTV directo: tokens por servidor, señuelo filtrado, Armin y Levi con idiomas', async () => {
+  const { fetchImpl } = moanaFetch();
+  const out = await resolveMoanaTV('movie', 'moanatv:278', { fetchImpl });
+  assert.ok(out.length >= 3, `salidas: ${out.length}`);
+  assert.ok(out.some((s) => s.name.includes('Mikasa') && s.url.endsWith('/mikasa/master.m3u8')));
+  assert.ok(!out.some((s) => s.url.includes('watch-on-moanatv')), 'el señuelo nunca se entrega');
+  assert.ok(out.some((s) => s.name.includes('Armin') && s.url.includes('/armin/pl.m3u8')));
+  const hindi = out.filter((s) => s.audioLanguage === 'hi');
+  assert.equal(hindi.length, 1, 'un solo Hindi (el mejor)');
+  assert.ok(hindi[0].url.endsWith('/levi/hi.mp4'));
+  assert.ok(out.every((s) => !s.externalUrl));
+});
+
+test('MoanaTV manda temporada/episodio a la lista y a Rivestream', async () => {
+  const { calls, fetchImpl } = moanaFetch();
+  await resolveMoanaTV('series', 'moanatv:tv:1396:2:3', { fetchImpl });
+  const list = calls.find((c) => c.url.pathname === '/api/v/l');
+  assert.equal(list.url.searchParams.get('t'), 'tv');
+  assert.equal(list.url.searchParams.get('se'), '2');
+  assert.equal(list.url.searchParams.get('ep'), '3');
+  const rive = calls.find((c) => c.url.pathname === '/api/provider');
+  assert.equal(rive.url.searchParams.get('season'), '2');
+  assert.equal(rive.url.searchParams.get('episode'), '3');
+  assert.deepEqual(parseMoanaUrl('https://moanatv.live/movie/278-x'), { tmdbId: '278' });
+});
+
+test('MoanaTV sin fuentes reales devuelve [] (nunca el embed ni el señuelo)', async () => {
+  const fetchImpl = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/v/l') return json({ servers: { fDpLwL: 'tok-x' } });
+    if (url.pathname === '/api/v/tok-x') {
+      return json({ sources: [{ url: 'https://moanatv.live/watch-on-moanatv.mp4', type: 'mp4' }], subtitles: [] });
+    }
+    return json({ data: { sources: [] } });
+  };
+  assert.deepEqual(await resolveMoanaTV('movie', 'tmdb:278', { fetchImpl }), []);
+});
+
+// ——— Chillflix: sesión del embed → stream-cache / cinepro (sin «advertise») ———
+
+function advertiseToken() {
+  const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  return `${b64({ alg: 'none' })}.${b64({ scope: 'advertise', content: 'movie:278' })}.sig`;
+}
+
+test('Chillflix descarta la respuesta «advertise» y usa cinepro', async () => {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname.startsWith('/embed/')) {
+      return new Response('<html>player</html>', {
+        headers: { 'content-type': 'text/html', 'set-cookie': 'cf_session=abc; Path=/; HttpOnly' },
+      });
+    }
+    if (url.pathname === '/api/stream-cache') {
+      return json({
+        sources: [
+          { url: 'https://www.chillflix.pw/stream/v1/cf/720/source.mp4', type: 'mp4', quality: '720p' },
+          { url: 'https://www.chillflix.pw/stream/v1/cf/720/playlist.m3u8', type: 'hls', quality: '1080p' },
+        ],
+        subtitles: [],
+        playbackToken: advertiseToken(),
+      });
+    }
+    if (url.pathname === '/api/cinepro/sources') {
+      assert.equal(url.searchParams.get('provider'), 'novahd');
+      assert.match(init.headers.Cookie || '', /cf_session=abc/);
+      return json({
+        sources: [{
+          url: 'https://cdn.chill.example/novahd/movie/master.m3u8',
+          type: 'hls', quality: '1080p', provider: { name: 'NovaHD' },
+          clientPlaybackHeaders: { Origin: 'https://cdn.chill.example' },
+        }],
+        subtitles: [{ file: 'https://subs.chill.example/es.vtt', language: 'Español' }],
+      });
+    }
+    return json({ ok: false });
+  };
+  const out = await resolveChillflix('movie', 'chillflix:278', { fetchImpl });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].url, 'https://cdn.chill.example/novahd/movie/master.m3u8');
+  assert.match(out[0].name, /HLS/);
+  assert.equal(out[0].behaviorHints.proxyHeaders.request.Origin, 'https://cdn.chill.example');
+  assert.equal(out[0].subtitles?.[0]?.url, 'https://subs.chill.example/es.vtt');
+  assert.ok(out.every((s) => !s.externalUrl));
+});
+
+test('Chillflix: si todo es «advertise» no entrega nada', async () => {
+  const fetchImpl = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/embed/')) return textResponse('<html></html>');
+    return json({
+      sources: [{ url: 'https://www.chillflix.pw/stream/v1/cf/720/source.mp4', type: 'mp4' }],
+      playbackToken: advertiseToken(),
+    });
+  };
+  assert.deepEqual(await resolveChillflix('movie', 'tmdb:278', { fetchImpl }), []);
+  assert.equal(isAdvertisePayload({ playbackToken: advertiseToken() }), true);
+  const normal = `${Buffer.from('{"a":1}').toString('base64url')}.${Buffer.from('{"scope":"stream"}').toString('base64url')}.x`;
+  assert.equal(isAdvertisePayload({ playbackToken: normal }), false);
+  assert.deepEqual(parseChillflixUrl('https://www.chillflix.pw/embed/tv/1396/2/3'),
+    { tmdbId: '1396', kind: 'series', season: 2, episode: 3 });
+});
+
+test('MoanaTV y Chillflix responden por la vía del resolver (registrados)', async () => {
+  const { fetchImpl: moanaImpl } = moanaFetch();
+  const viaMoana = await resolveStreams('movie', 'moanatv:278', { providers: ['moanatv'], fetchImpl: moanaImpl });
+  assert.ok(viaMoana.length, 'MoanaTV registrado en el resolver');
+  assert.ok(viaMoana.every((s) => s.url && !s.externalUrl));
+
+  const chillImpl = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/embed/')) return textResponse('<html></html>');
+    if (url.pathname === '/api/stream-cache') {
+      return json({
+        sources: [{ url: 'https://cdn.chill.example/m/master.m3u8', type: 'hls', quality: '720p', provider: { name: 'Cache' } }],
+        subtitles: [],
+      });
+    }
+    if (/\.m3u8$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    return json({ ok: false });
+  };
+  const viaChill = await resolveStreams('movie', 'chillflix:278', { providers: ['chillflix'], fetchImpl: chillImpl });
+  assert.ok(viaChill.length, 'Chillflix registrado en el resolver');
 });

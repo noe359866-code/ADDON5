@@ -12,6 +12,8 @@ import { resolveMapple } from './mapple.js';
 import { resolveCineSrc } from './cinesrc.js';
 import { resolveZoryva } from './zoryva.js';
 import { resolveUnlimplay } from './unlimplay.js';
+import { resolveMoanaTV } from './moanatv.js';
+import { resolveChillflix } from './chillflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -43,7 +45,10 @@ import { applyLanguageConfig } from './languages.js';
 // entregan nada. Cualquier externalUrl que otro proveedor genere como
 // respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
 // Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
-// entienden.
+// entienden. MoanaTV extrae de su API stream.lfmx.app (tokens por servidor
+// + Levi vía Rivestream con doblajes etiquetados; sin pase anti-bot solo
+// responde Levi) y Chillflix de /api/stream-cache y /api/cinepro/sources
+// de chillflix.pw, descartando la respuesta señuelo «advertise».
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -65,6 +70,8 @@ export const EXTRA_PROVIDERS = {
   cinesrc: resolveCineSrc,
   zoryva: resolveZoryva,
   unlimplay: resolveUnlimplay,
+  moanatv: resolveMoanaTV,
+  chillflix: resolveChillflix,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

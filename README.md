@@ -213,6 +213,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (latino; directos vía `/f.php?_hlsextract=1`) |
 | Episodio Unlimplay | `tt0944947:1:1` o `unlimplay:tt0944947:1:1` |
+| Película MoanaTV | `moanatv:278` o `https://moanatv.live/movie/278` (directos de su API; sin pase anti-bot solo Levi) |
+| Episodio MoanaTV | `moanatv:tv:1396:1:1` |
+| Película Chillflix | `chillflix:278` o `https://www.chillflix.pw/embed/movie/278` (directos vía stream-cache/cinepro) |
+| Episodio Chillflix | `chillflix:tv:1396:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -394,6 +398,25 @@ devuelve HLS/MP4 directos. Sin token o sin fuentes no entrega nada (embeds
 prohibidos). El host bloquea el tráfico de datacenters (403 en CI): en ese
 caso simplemente no aporta streams.
 
+**MoanaTV**: extractor directo de su API de reproducción
+(`stream.lfmx.app/api/v`): lista los servidores del título con un token de
+un solo uso por servidor (Mikasa, Hange 4K, Armin…) y pide las fuentes de
+cada uno (HLS/MP4 directos, varias con Origin/Referer del sitio). El
+servidor «Armin» entrega una página con la playlist firmada, que se extrae.
+Además consulta Levi vía `scrapper.rivestream.app` (el mismo que usa el
+sitio), con sus doblajes Hindi/Tamil etiquetados para el filtro de idiomas.
+La API exige un pase anti-bot de unas 2 h (`MOANATV_PASS`): sin pase válido,
+los tokens propios resuelven al clip señuelo `watch-on-moanatv.mp4`, que se
+descarta siempre — sin fuentes reales no entrega nada.
+
+**Chillflix**: extractor directo del reproductor en `chillflix.pw`. Abre
+sesión con la página del embed (`/embed/movie/<tmdb>` o
+`/embed/tv/<tmdb>/<s>/<e>`, que fija la cookie) y pide las fuentes a
+`/api/stream-cache` y, si hace falta, a `/api/cinepro/sources` (NovaHD,
+Rivestream, CineVerse, …), que devuelven HLS/MP4 directos con cabeceras de
+reproducción. A clientes sin sesión válida la API responde un par de
+fuentes «advertise» (token con scope advertise): se descartan siempre.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -456,6 +479,8 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. |
 | StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
 | Ghostflix (`ghostflix.st`) | El reproductor VidBolt devolvió `404` y la API pública `403`/errores en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
+| Catflix (`catflix.mov`) | La web actual es una app SvelteKit cuyo API interno no es público (rutas de datos 404, sin protocolo en extractores públicos); la versión antigua era otro sitio (`catflix.su`). Sin medio directo verificable no se registra: nunca se entregan embeds. |
+| BingeAPI (`bingeapi.com`) | API pública solo para embeber iframes (`bingeapi.st/embed/…`), con página antibot para hosting/datacenter; no hay endpoint público de fuentes. Sin extractor directo no se registra (embeds prohibidos). |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 
 Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se
@@ -531,6 +556,9 @@ proxy no conserva ningún host reconocible.
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |
+| `MOANATV_PASS` | *(vacío)* | Pase anti-bot (~2 h) de la API de MoanaTV; sin él solo responde Levi |
+| `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
+| `CHILLFLIX_BASE` | `https://www.chillflix.pw` | Base del reproductor de Chillflix (embed + API de fuentes) |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
