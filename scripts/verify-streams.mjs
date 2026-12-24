@@ -165,20 +165,25 @@ for (const caso of casos) {
 }
 
 // TungTube: el caso anterior también lo cubre el primario (4movie resuelve
-// tt…), así que se comprueba aparte que su API fue consultada de verdad.
+// tt…), así que se comprueba aparte que su API respondió y aportó streams
+// (el trace lleva la línea propia «tungtube: N streams»).
 try {
   const debugRes = await fetch(`${BASE}/debug/movie/tt0099685`, { signal: AbortSignal.timeout(180000) });
   const debug = await debugRes.json();
+  const trace = Array.isArray(debug.trace) ? debug.trace.map(String) : [];
+  const propia = trace.find((line) => line.startsWith('tungtube: ')) || '';
+  const match = propia.match(/^tungtube: (\d+) streams$/);
+  const aporto = match ? Number(match[1]) > 0 : false;
   const fetches = Array.isArray(debug.fetches) ? debug.fetches : [];
   const consultado = fetches.some((entry) => String(entry?.url ?? entry).includes('media.tung.download'));
   resultados.push({
-    caso: 'tungtube · API consultada',
-    estado: consultado ? 'ok' : 'fallo',
-    resueltos: fetches.length,
-    muestra: consultado ? 'GET media.tung.download/api/streams visto en el trace' : 'sin fetch a media.tung.download en el trace',
+    caso: 'tungtube · aportación',
+    estado: aporto ? 'ok' : 'fallo',
+    resueltos: aporto ? Number(match[1]) : 0,
+    muestra: propia || (consultado ? 'fetch a media.tung.download sin línea de aportación' : 'sin fetch a media.tung.download'),
     sondeo: '',
   });
-  console.log(`${consultado ? 'OK  ' : 'FALLO'} tungtube · API consultada`);
+  console.log(`${aporto ? 'OK  ' : 'FALLO'} tungtube · aportación: ${propia || 'sin datos'}`);
 } catch (err) {
   console.log(`AVISO comprobación tungtube: ${err && err.message ? err.message : err}`);
 }

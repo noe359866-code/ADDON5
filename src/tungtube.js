@@ -92,7 +92,8 @@ export async function resolveTungTube(type, rawId, opts = {}) {
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
     });
-  } catch {
+  } catch (err) {
+    if (opts.trace) opts.trace.push(`tungtube: ${String(err?.message || err)}`);
     return [];
   }
   const list = data && Array.isArray(data.streams) ? data.streams : [];
@@ -127,5 +128,6 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     streams.push(stream);
     if (streams.length >= MAX_STREAMS) break;
   }
+  if (opts.trace) opts.trace.push(`tungtube: ${streams.length} streams`);
   return streams;
 }

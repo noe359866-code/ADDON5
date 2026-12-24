@@ -126,6 +126,18 @@ test('TUNGTUBE_BASE cambia la base y TUNGTUBE_DISABLED la apaga', async () => {
   }
 });
 
+test('el trace anota la aportación de TungTube', async () => {
+  const okTrace = [];
+  const { fetchImpl } = recorder({ streams: [{ url: 'https://cdn.tung.example/x.m3u8', name: '1080p' }] });
+  await resolveTungTube('movie', 'tt0133093', { fetchImpl, trace: okTrace });
+  assert.deepEqual(okTrace, ['tungtube: 1 streams']);
+
+  const errTrace = [];
+  const failing = async () => { throw new Error('500 del servidor'); };
+  await resolveTungTube('movie', 'tt0133093', { fetchImpl: failing, trace: errTrace });
+  assert.ok(errTrace.some((line) => line.startsWith('tungtube: ')), `trace: ${errTrace.join(' | ')}`);
+});
+
 test('el fan-out incluye TungTube tras el primario y deduplica', async () => {
   const seen = [];
   const fetchImpl = async (url) => {
