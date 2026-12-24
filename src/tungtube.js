@@ -128,6 +128,12 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     streams.push(stream);
     if (streams.length >= MAX_STREAMS) break;
   }
-  if (opts.trace) opts.trace.push(`tungtube: ${streams.length} streams`);
+  if (opts.trace) {
+    // Si no aporta nada, se deja constancia de qué devolvió la API para
+    // poder diagnosticar cambios de contrato desde el reporte en vivo.
+    opts.trace.push(streams.length
+      ? `tungtube: ${streams.length} streams`
+      : `tungtube:0 streams respuesta=${String(JSON.stringify(data) || String(data)).slice(0, 300)}`);
+  }
   return streams;
 }
