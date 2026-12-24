@@ -39,6 +39,12 @@ const UNIQUE_STREAM_TIMEOUT_MS = Number(process.env.UNIQUE_STREAM_TIMEOUT_MS) ||
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url));
 const MAX_ID_LENGTH = 4096;
+// Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
+// vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,vidora,bingeapi')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean);
 
 const runtimeOpts = {
   gnulahdBase: GNULAHD_BASE,
@@ -97,7 +103,7 @@ async function runSdk() {
   const builder = new addonSdk(addonSdk.createManifest ? addonSdk.createManifest(manifest) : manifest);
   builder.defineStreamHandler(async (args) => {
     try {
-      const streams = await resolveStreams(args.type, args.id, runtimeOpts);
+      const streams = await resolveStreams(args.type, args.id, { ...runtimeOpts, providers: DEFAULT_PROVIDERS });
       return { streams };
     } catch (err) {
       return { streams: [], error: String(err && err.message ? err.message : err) };
@@ -178,6 +184,7 @@ export async function serveUniqueHls(req, res, opts = {}) {
 export function createApp(options = {}) {
   const app = express();
   const resolve = options.resolve || resolveStreams;
+  const providerList = Array.isArray(options.providers) ? options.providers : DEFAULT_PROVIDERS;
   const metrics = createMetrics();
   const limiter = createRateLimiter(options.rateLimits || {});
   const streamCache = options.cache === false ? null : createStreamCache(options.cache || {});
@@ -270,8 +277,8 @@ export function createApp(options = {}) {
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
           + '</head><body><h1>' + manifest.name + '</h1>'
-          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu. '
-          + '4movie admite IDs IMDb de Stremio; CinemaOS, SvStream y Cyneva aceptan enlaces y aliases con IDs TMDb. No incluye catálogo.</p>'
+          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn y DramaHQ, '
+          + 'más reproductores web de Vidora y BingeAPI. No incluye catálogo.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`
           + '</body></html>',
         data: { configured: true },
@@ -289,7 +296,7 @@ export function createApp(options = {}) {
     }
     const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
     try {
-      const opts = { ...runtimeOpts, publicBase };
+      const opts = { ...runtimeOpts, publicBase, providers: providerList };
       const key = `${type}|${id}|${publicBase}`;
       const streams = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
@@ -343,6 +350,7 @@ export function createApp(options = {}) {
       const streams = await resolve(req.params.type, req.params.id, {
         ...runtimeOpts,
         publicBase: requestOrigin(req) || runtimeOpts.publicBase,
+        providers: providerList,
         fetchImpl,
         trace,
       });

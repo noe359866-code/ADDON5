@@ -46,7 +46,8 @@ test('/health informa versión y uptime sin caché', async () => {
 });
 
 test('las respuestas llevan cabeceras de seguridad y el manifiesto se cachea poco', async () => {
-  await withServer({}, async (base) => {
+  // providers: [] — sin fan-out para que la consulta no salga a la red real.
+  await withServer({ providers: [] }, async (base) => {
     const response = await fetch(`${base}/manifest.json`);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
