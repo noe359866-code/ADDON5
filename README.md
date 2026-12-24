@@ -307,15 +307,20 @@ lista vacía.
 
 Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
 reproducción requeridas. Antes de entregar, cada URL directa se sondea
-con un presupuesto corto (`STREAM_VALIDATE_MS`, 2 s): los streams con
-prueba objetiva de estar muertos (404/410, cuerpo vacío, HTML o JSON de
-error disfrazado, playlist HLS sin segmentos o segmento caído) se
-descartan, y los verificados (magia de contenedor, playlist con segmento
-vivo o manifiesto DASH) se ordenan primero. Los dudosos —403, timeout o
-formato no confirmado desde el servidor, típico de hosts que bloquean
-IPs de datacenter— se conservan detrás de los verificados, porque suelen
-funcionar para el usuario final. Los streams `externalUrl` nunca se
-sondean. Los archivos directos como MP4 o MKV se entregan sin
+con un presupuesto corto (`STREAM_VALIDATE_MS`, 2 s) y sin seguir
+redirecciones. Solo se entregan archivos compatibles servidos
+directamente: HLS, MKV, MP4 y demás contenedores son verificados por la
+sonda (magia de contenedor, playlist con segmento vivo o manifiesto
+DASH, siempre con respuesta directa 2xx). Se descartan los muertos
+objetivos (404/410, cuerpo vacío, HTML o JSON de error disfrazado,
+playlist sin segmentos o segmento caído), los que redirigen (cualquier
+3xx, aunque el destino sirva un medio válido) y los no verificados
+(403, timeout o formato no confirmado desde el servidor). Con
+`STREAM_KEEP_UNVERIFIED=1` los no verificados se conservan detrás de
+los verificados —para hosts que bloquean IPs de datacenter pero sirven
+bien al usuario final— y con `STREAM_ALLOW_REDIRECTS=1` se aceptan las
+redirecciones. Los streams `externalUrl` (embeds) nunca se sondean y se
+entregan tras los directos verificados. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten un presupuesto de10 s por consulta.
@@ -375,7 +380,9 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_PROVIDER_MAX_MS` | `2000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 2 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
-| `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales y se descartan los streams muertos objetivos (404/410, vacío, HTML/JSON de error, playlist o segmento caído); los verificados se entregan primero y los dudosos detrás (0 lo desactiva) |
+| `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
+| `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
+| `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
 | `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |

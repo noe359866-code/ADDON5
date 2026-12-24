@@ -197,6 +197,26 @@ function providerMaxMsOf(opts) {
   return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_PROVIDER_MAX_MS;
 }
 
+// Entrega estricta de directos: solo verificados (contenedor confirmado)
+// y sin redirecciones. STREAM_KEEP_UNVERIFIED=1 conserva los dudosos
+// detrás de los verificados (comportamiento anterior) y
+// STREAM_ALLOW_REDIRECTS=1 deja que la sonda siga 3xx en vez de
+// descartarlos. Las opciones opts.keepUnverified / opts.allowRedirects
+// mandan sobre las variables.
+function keepUnverifiedOf(opts) {
+  const v = opts.keepUnverified ?? opts.streamKeepUnverified;
+  if (v !== undefined) return !!v;
+  const env = process.env.STREAM_KEEP_UNVERIFIED;
+  return env === '1' || env === 'true';
+}
+
+function allowRedirectsOf(opts) {
+  const v = opts.allowRedirects ?? opts.streamAllowRedirects;
+  if (v !== undefined) return !!v;
+  const env = process.env.STREAM_ALLOW_REDIRECTS;
+  return env === '1' || env === 'true';
+}
+
 // Presupuesto de la validación de streams (src/validate.js): 2000 ms por
 // defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código.
 function validateBudgetOf(opts) {
@@ -360,24 +380,33 @@ export async function resolveStreams(type, rawId, opts = {}) {
   }
   let out = dedupe(slots.flatMap((slot) => slot || []));
   // Validación previa a la entrega (src/validate.js): sondeo de cada stream
-  // directo con sus propias cabeceras; se descartan los muertos objetivos
-  // (404/410, errores disfrazados, playlists sin segmentos) y se ordena
-  // verificados → dudosos → externos. Presupuesto propio acotado; si el
+  // directo con sus propias cabeceras, sin seguir redirecciones; se
+  // descartan los muertos objetivos (404/410, errores disfrazados,
+  // playlists sin segmentos), los que redirigen y —en modo estricto por
+  // defecto— los no verificados: solo salen compatibles confirmados
+  // (HLS/MKV/MP4/…) servidos directamente, más los externos. Presupuesto
+  // propio acotado; si el
   // fan-out ya consumió el deadline esperando al primario (cap), se omite
   // para no sumar latencia a una respuesta ya lenta.
   const validateMs = validateBudgetOf(opts);
   if (validateMs > 0 && out.length) {
     const elapsedMs = Date.now() - startedAt;
     if (elapsedMs <= deadlineMs + 4000) {
+      const keepUnverified = keepUnverifiedOf(opts);
       const { streams: validated, stats } = await validateStreams(out, {
         fetchImpl: opts.fetchImpl,
         trace: opts.trace,
         budgetMs: validateMs,
         timeoutMs: opts.probeTimeoutMs,
         concurrency: opts.validateConcurrency,
+        strict: !keepUnverified,
+        allowRedirects: allowRedirectsOf(opts),
       });
       if (Array.isArray(opts.trace)) {
-        opts.trace.push(`validación: ${stats.ok} verificados, ${stats.inconclusive} dudosos, ${stats.external} externos, ${stats.discarded} descartados`);
+        const parts = [`${stats.ok} verificados`, `${stats.external} externos`, `${stats.discarded} descartados`];
+        if (stats.inconclusive) parts.push(keepUnverified ? `${stats.inconclusive} dudosos detrás` : `${stats.inconclusive} no verificados descartados`);
+        if (stats.redirects) parts.push(`${stats.redirects} por redirección`);
+        opts.trace.push(`validación: ${parts.join(', ')}`);
       }
       if (typeof opts.metrics?.countValidated === 'function') opts.metrics.countValidated(stats);
       out = validated;

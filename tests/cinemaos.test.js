@@ -105,7 +105,7 @@ test('CinemaOS acepta video/source HTML y Markdown, pero no imágenes, trailers,
 
 test('CinemaOS resuelve la película por el reproductor renderizado y conserva cabeceras seguras', async () => {
   const { calls, fetchImpl } = mock({ direct: text('Finding sources'), reader: text(snapshot(movie)) });
-  const streams = await resolveStreams('movie', 'cinemaos:278', { fetchImpl, jinaApiKey: 'example' });
+  const streams = await resolveStreams('movie', 'cinemaos:278', { fetchImpl, jinaApiKey: 'example', validateMs: 0 });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, movie);
   assert.equal(streams[0].name, 'CinemaOS · MP4');

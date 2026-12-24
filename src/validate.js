@@ -6,14 +6,20 @@
 //    playlist HLS/MPD válida con segmentos vivos, o cabecera de contenedor
 //    real (MP4/MOV, MKV/WebM, AVI, TS, FLV…).
 //  - 'inconclusive' (dudoso): no se puede confirmar desde el servidor
-//    (timeout, 401/403/429/5xx, formato no reconocido). Muchos hosts
-//    bloquean IPs de datacenter pero sirven bien al dispositivo del
-//    usuario: tirarlos sería peor que entregarlos. Quedan tras los
-//    verificados.
+//    (timeout, 401/403/429/5xx, formato no reconocido). Solo se entregan
+//    directos verificados: por defecto el dudoso se descarta (modo
+//    estricto) y solo con STREAM_KEEP_UNVERIFIED=1 se conserva detrás de
+//    los verificados, para hosts que bloquean IPs de datacenter pero
+//    sirven bien al dispositivo del usuario.
 //  - 'dead' (descartado): prueba objetiva de que no sirve — 404/410, cero
 //    bytes, página HTML o JSON de error disfrazada de medio, playlist sin
 //    segmentos, o segmento del HLS caído. Descartar estos es lo que evita
 //    el «stream malo» y el 410 en el cliente.
+//  - 'redirect' (descartado): la sonda no sigue redirecciones
+//    (redirect: 'manual'); un 3xx —o una respuesta marcada como
+//    redirigida— descarta el stream aunque el destino final sirviera:
+//    solo se entregan archivos compatibles servidos directamente, sin
+//    pasar por intermediarios. STREAM_ALLOW_REDIRECTS=1 lo desactiva.
 //
 // Los `externalUrl` (embeds) nunca se sondean: no son medios directos.
 //
@@ -55,6 +61,11 @@ function statusCategory(status) {
   return 'inconclusive';
 }
 
+/** ¿La respuesta viene de una redirección (3xx o fetch que ya siguió una)? */
+function isRedirectResponse(head) {
+  return !!head && (head.redirected === true || (head.status >= 300 && head.status < 400));
+}
+
 const MP4_BOXES = new Set(['ftyp', 'styp', 'moof', 'mdat', 'free', 'skip', 'wide', 'pnot']);
 
 /** ¿La cabecera corresponde a un contenedor de vídeo conocido? */
@@ -82,7 +93,7 @@ const KNOWN_FILE_EXTS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts'
  * entero, no se descarga más que la cabecera). Null en error de red o
  * timeout; nunca lanza.
  */
-async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBytes = 65536, rangeBytes = null, signal = null } = {}) {
+async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBytes = 65536, rangeBytes = null, signal = null, allowRedirects = false } = {}) {
   if (typeof fetchImpl !== 'function') return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
@@ -94,7 +105,9 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
   try {
     const res = await fetchImpl(String(url), {
       method: 'GET',
-      redirect: 'follow',
+      // Sin seguir redirecciones: un 3xx debe verse como tal para
+      // descartar el stream (STREAM_ALLOW_REDIRECTS=1 vuelve a seguirlas).
+      redirect: allowRedirects ? 'follow' : 'manual',
       signal: controller.signal,
       headers: {
         'User-Agent': USER_AGENT,
@@ -125,7 +138,7 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
     } else if (typeof res.text === 'function') {
       bytes = Buffer.from(await res.text()).subarray(0, capBytes);
     }
-    return { status: res.status, contentType, bytes, finalUrl: res.url || String(url) };
+    return { status: res.status, contentType, bytes, finalUrl: res.url || String(url), redirected: res.redirected === true };
   } catch {
     return null;
   } finally {
@@ -166,8 +179,10 @@ async function probeSegment(segmentUri, baseUrl, headers, opts) {
     capBytes: 4096,
     rangeBytes: 1024,
     signal: opts.signal,
+    allowRedirects: opts.allowRedirects === true,
   });
   if (!head) return 'inconclusive';
+  if (!opts.allowRedirects && isRedirectResponse(head)) return 'redirect';
   const category = statusCategory(head.status);
   if (category === 'dead') return 'dead';
   if (category !== 'live') return 'inconclusive';
@@ -195,8 +210,10 @@ async function probeHls(first, headers, opts) {
       timeoutMs: opts.timeoutMs || 2000,
       capBytes: 262144,
       signal: opts.signal,
+      allowRedirects: opts.allowRedirects === true,
     });
     if (!variant) return 'inconclusive';
+    if (!opts.allowRedirects && isRedirectResponse(variant)) return 'redirect';
     const category = statusCategory(variant.status);
     if (category === 'dead') return 'dead';
     if (category !== 'live') return 'inconclusive';
@@ -213,10 +230,10 @@ async function probeHls(first, headers, opts) {
 }
 
 /**
- * Sonda un stream directo. Devuelve 'ok' | 'inconclusive' | 'dead' |
- * 'external' (los externalUrl no se sondean nunca).
+ * Sonda un stream directo en detalle. Devuelve 'ok' | 'inconclusive' |
+ * 'dead' | 'redirect' | 'external' (los externalUrl no se sondean nunca).
  */
-export async function probeStream(stream, opts = {}) {
+async function probeStreamDetailed(stream, opts = {}) {
   if (!stream?.url) return stream?.externalUrl ? 'external' : 'inconclusive';
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
   if (typeof fetchImpl !== 'function') return 'inconclusive';
@@ -230,8 +247,10 @@ export async function probeStream(stream, opts = {}) {
     capBytes: 65536,
     rangeBytes: 65536,
     signal: opts.signal,
+    allowRedirects: opts.allowRedirects === true,
   });
   if (!first) return 'inconclusive';
+  if (!opts.allowRedirects && isRedirectResponse(first)) return 'redirect';
 
   const category = statusCategory(first.status);
   if (category === 'dead') return 'dead';
@@ -270,15 +289,26 @@ export async function probeStream(stream, opts = {}) {
   return 'inconclusive';
 }
 
+/** Sonda pública: la redirección se reporta como 'dead' (descartado). */
+export async function probeStream(stream, opts = {}) {
+  const verdict = await probeStreamDetailed(stream, opts);
+  return verdict === 'redirect' ? 'dead' : verdict;
+}
+
 /**
  * Valida la lista completa en paralelo (concurrency acotada y presupuesto
- * global `budgetMs`): descarta los 'dead', ordena verificados → dudosos →
- * externos preservando el orden original dentro de cada nivel, y devuelve
- * estadísticas. Lo que no termina a tiempo queda 'inconclusive'.
+ * global `budgetMs`): descarta los 'dead' y los 'redirect', ordena
+ * verificados → dudosos → externos preservando el orden original dentro
+ * de cada nivel, y devuelve estadísticas. Lo que no termina a tiempo
+ * queda 'inconclusive'. En modo estricto (defecto, `opts.strict !== false`)
+ * los inconclusivos también se descartan: solo salen directos verificados
+ * y externos. Con `strict: false` se conserva el comportamiento anterior
+ * (dudosos detrás de los verificados).
  */
 export async function validateStreams(streams, opts = {}) {
   const list = Array.isArray(streams) ? streams : [];
-  const stats = { ok: 0, inconclusive: 0, external: 0, discarded: 0 };
+  const stats = { ok: 0, inconclusive: 0, external: 0, discarded: 0, redirects: 0 };
+  const strict = opts.strict !== false;
   if (!list.length) return { streams: [], stats };
 
   const budgetMs = Number(opts.budgetMs) > 0 ? Number(opts.budgetMs) : 0;
@@ -303,7 +333,7 @@ export async function validateStreams(streams, opts = {}) {
 
   const timedProbe = async (stream) => {
     try {
-      const probe = probeStream(stream, probeOpts);
+      const probe = probeStreamDetailed(stream, probeOpts);
       return budgetPromise ? await Promise.race([probe, budgetPromise]) : await probe;
     } catch {
       return 'inconclusive';
@@ -330,10 +360,28 @@ export async function validateStreams(streams, opts = {}) {
       stats.discarded += 1;
       return;
     }
-    if (verdict === 'ok') stats.ok += 1;
-    else if (verdict === 'external') stats.external += 1;
-    else stats.inconclusive += 1;
-    kept.push({ stream, rank: TIER[verdict] ?? TIER.inconclusive, index: i });
+    if (verdict === 'redirect') {
+      stats.redirects += 1;
+      stats.discarded += 1;
+      return;
+    }
+    if (verdict === 'external') {
+      stats.external += 1;
+      kept.push({ stream, rank: TIER.external, index: i });
+      return;
+    }
+    if (verdict === 'ok') {
+      stats.ok += 1;
+      kept.push({ stream, rank: TIER.ok, index: i });
+      return;
+    }
+    // Dudoso: se cuenta siempre; solo se entrega sin modo estricto.
+    stats.inconclusive += 1;
+    if (strict) {
+      stats.discarded += 1;
+      return;
+    }
+    kept.push({ stream, rank: TIER.inconclusive, index: i });
   });
   kept.sort((a, b) => (a.rank - b.rank) || (a.index - b.index));
   return { streams: kept.map((entry) => entry.stream), stats };

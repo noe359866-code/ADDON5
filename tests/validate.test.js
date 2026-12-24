@@ -146,9 +146,9 @@ test('validateStreams descarta muertos y ordena verificados → dudosos → exte
     { name: 'embed', externalUrl: 'https://player.example/embed/1' },
     { name: 'good', url: 'https://cdn.example/good.mp4' },
   ];
-  const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000 });
+  const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000, strict: false });
   assert.deepEqual(streams.map((s) => s.name), ['good', 'maybe', 'embed']);
-  assert.deepEqual(stats, { ok: 1, inconclusive: 1, external: 1, discarded: 1 });
+  assert.deepEqual(stats, { ok: 1, inconclusive: 1, external: 1, discarded: 1, redirects: 0 });
   // El embed externo jamás se sondea.
   assert.ok(!calls.some((c) => c.url.host === 'player.example'));
 });
@@ -157,7 +157,7 @@ test('con presupuesto agotado lo no sondeado queda dudoso, no muerto', async () 
   const hanging = async () => new Promise(() => {});
   const { streams, stats } = await validateStreams(
     [{ name: 'slow', url: 'https://cdn.example/slow.mp4' }],
-    { fetchImpl: hanging, budgetMs: 60, timeoutMs: 5000 },
+    { fetchImpl: hanging, budgetMs: 60, timeoutMs: 5000, strict: false },
   );
   assert.equal(streams.length, 1);
   assert.equal(stats.inconclusive, 1);
@@ -201,4 +201,71 @@ test('integración: validateMs 0 desactiva el sondeo (el muerto se entrega)', as
     validateMs: 0,
   });
   assert.equal(out.filter((s) => s.name.startsWith('2Embed')).length, 1);
+});
+
+test('una redirección 3xx descarta el stream aunque el destino final sea válido', async () => {
+  const fetchImpl = async (url, init) => {
+    if (init?.redirect === 'manual') {
+      return new Response(null, { status: 302, headers: { location: 'https://cdn.example/final.mp4' } });
+    }
+    return bytesResponse(mp4Bytes());
+  };
+  assert.equal(await probeStream({ url: 'https://cdn.example/redir.mp4' }, { fetchImpl }), 'dead');
+  assert.equal(await probeStream({ url: 'https://cdn.example/redir.mp4' }, { fetchImpl, allowRedirects: true }), 'ok');
+});
+
+test('un máster HLS que redirige se descarta; con allowRedirects se verifica', async () => {
+  const { fetchImpl } = router({
+    'cdn.example/redir-master.m3u8': (_url, init) => (init?.redirect === 'manual'
+      ? new Response(null, { status: 301, headers: { location: 'https://cdn.example/master.m3u8' } })
+      : bytesResponse(MASTER_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' })),
+    'cdn.example/low.m3u8': () => bytesResponse(MEDIA_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' }),
+    'cdn.example/seg1.ts': () => bytesResponse(Buffer.from([0x47]), { status: 206 }),
+  });
+  assert.equal(await probeStream({ url: 'https://cdn.example/redir-master.m3u8' }, { fetchImpl }), 'dead');
+  assert.equal(await probeStream({ url: 'https://cdn.example/redir-master.m3u8' }, { fetchImpl, allowRedirects: true }), 'ok');
+});
+
+test('un segmento HLS que redirige también descarta el stream', async () => {
+  const { fetchImpl } = router({
+    'cdn.example/list.m3u8': () => bytesResponse(MEDIA_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' }),
+    'cdn.example/seg1.ts': () => new Response(null, { status: 302, headers: { location: 'https://cdn.example/seg-final.ts' } }),
+  });
+  assert.equal(await probeStream({ url: 'https://cdn.example/list.m3u8' }, { fetchImpl }), 'dead');
+});
+
+test('validateStreams estricto (defecto): fuera dudosos y redirigidos; dentro verificados y externos', async () => {
+  const { fetchImpl } = router({
+    'cdn.example/good.mp4': () => bytesResponse(mp4Bytes(), { status: 206 }),
+    'cdn.example/maybe.mp4': () => bytesResponse('denied', { status: 403 }),
+    'cdn.example/redir.mp4': () => new Response(null, { status: 302, headers: { location: 'https://cdn.example/good.mp4' } }),
+  });
+  const input = [
+    { name: 'maybe', url: 'https://cdn.example/maybe.mp4' },
+    { name: 'redir', url: 'https://cdn.example/redir.mp4' },
+    { name: 'embed', externalUrl: 'https://player.example/embed/1' },
+    { name: 'good', url: 'https://cdn.example/good.mp4' },
+  ];
+  const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000 });
+  assert.deepEqual(streams.map((s) => s.name), ['good', 'embed']);
+  assert.deepEqual(stats, { ok: 1, inconclusive: 1, external: 1, discarded: 2, redirects: 1 });
+
+  // Sin modo estricto el dudoso vuelve detrás; el que redirige sigue fuera.
+  const lax = await validateStreams(input, { fetchImpl, budgetMs: 5000, strict: false });
+  assert.deepEqual(lax.streams.map((s) => s.name), ['good', 'maybe', 'embed']);
+  assert.deepEqual(lax.stats, { ok: 1, inconclusive: 1, external: 1, discarded: 1, redirects: 1 });
+});
+
+test('integración: un directo que redirige se descarta aunque el destino responda', async () => {
+  const redir = router({
+    '2embed.cc/embed/tt0137523': () => bytesResponse('<script>var s="https://cdn.example/redir.m3u8";</script>', { contentType: 'text/html' }),
+    'cdn.example/redir.m3u8': () => new Response(null, { status: 302, headers: { location: 'https://cdn.example/ok.m3u8' } }),
+    'cdn.example/ok.m3u8': () => bytesResponse(MEDIA_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' }),
+  });
+  const out = await resolveStreams('movie', 'tt0137523', {
+    providers: ['2embed'],
+    fetchImpl: redir.fetchImpl,
+    deadlineMs: 4000,
+  });
+  assert.equal(out.filter((s) => s.name.startsWith('2Embed')).length, 0, JSON.stringify(out));
 });

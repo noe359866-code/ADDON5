@@ -50,6 +50,7 @@ test('pipeline gnulahd: ficha → credenciales → player → Vidara', async () 
   const streams = await resolveStreams('movie', 'gnulahd:pacifico', {
     gnulahdBase: 'https://ww3.gnulahd.nu',
     fetchImpl: gnulaFetch,
+    validateMs: 0,
   });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, VIDARA_HLS);
@@ -86,6 +87,7 @@ test('pipeline gnulahd: episodio por tarjeta gnrd-epc', async () => {
   const streams = await resolveStreams('series', 'https://ww3.gnulahd.nu/the-crown-2x05/', {
     gnulahdBase: 'https://ww3.gnulahd.nu',
     fetchImpl,
+    validateMs: 0,
   });
   assert.equal(streams.length, 1);
   assert.match(streams[0].name, /Subtitulado/);
@@ -223,7 +225,7 @@ test('deadline: sin streams y primario lento, se espera al primario dentro del c
   };
   const started = Date.now();
   const streams = await resolveStreams('movie', 'gnulahd:pacifico', {
-    fetchImpl, gnulahdTimeoutMs: 2000, deadlineMs: 60, primaryCapMs: 2500,
+    fetchImpl, gnulahdTimeoutMs: 2000, deadlineMs: 60, primaryCapMs: 2500, validateMs: 0,
   });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, VIDARA_HLS);

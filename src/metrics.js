@@ -20,6 +20,7 @@ export function createMetrics() {
     streamShed: 0,
     streamValidated: 0,
     streamDiscarded: 0,
+    streamRedirected: 0,
     providerSlowDiscarded: 0,
   };
 
@@ -82,6 +83,7 @@ export function createMetrics() {
     countValidated: (stats) => {
       counters.streamValidated += Number(stats?.ok) || 0;
       counters.streamDiscarded += Number(stats?.discarded) || 0;
+      counters.streamRedirected += Number(stats?.redirects) || 0;
     },
     snapshot,
   };
