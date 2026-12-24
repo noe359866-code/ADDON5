@@ -175,6 +175,20 @@ function deadlineMsOf(opts) {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_DEADLINE_MS;
 }
 
+// Corte duro por proveedor: ningún proveedor (primario o extra) puede
+// tardar más de este tiempo en responder; si se pasa, sus streams se
+// descartan aunque lleguen después (la promesa sigue en segundo plano,
+// pero ya no entra en la respuesta). 2000 ms por defecto;
+// STREAM_PROVIDER_MAX_MS lo ajusta y 0 lo desactiva (entonces manda el
+// deadline global). Con el corte activo, la espera extra al primario
+// (cap) tampoco puede estirarse más allá de este límite.
+const DEFAULT_PROVIDER_MAX_MS = 2000;
+
+function providerMaxMsOf(opts) {
+  const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_PROVIDER_MAX_MS;
+}
+
 // Presupuesto de la validación de streams (src/validate.js): 2000 ms por
 // defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código.
 function validateBudgetOf(opts) {
@@ -205,6 +219,10 @@ function primaryCapMsOf(opts, deadlineMs) {
  * no hay ningún stream y el primario sigue en curso, se le espera hasta el
  * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
  * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
+ * Además, con STREAM_PROVIDER_MAX_MS activo (2000 ms por defecto) ningún
+ * proveedor puede tardar más de ese corte: el que se pasa se descarta
+ * aunque responda después (y el cap al primario queda acotado por el
+ * mismo corte). 0 desactiva el corte y manda solo el deadline global.
  */
 // Circuit breaker por proveedor extra: si agota su presupuesto varias veces
 // seguidas (proveedor caído o colgado), se deja de llamarle durante un
@@ -236,7 +254,21 @@ function positiveInt(value, fallback) {
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
+  const providerMaxMs = providerMaxMsOf(opts);
   const startedAt = Date.now();
+  // Etiqueta del primario para trazas/métricas (su site según el ID pedido).
+  let primaryLabel = 'primario';
+  try { primaryLabel = parseTarget(type, rawId).site || primaryLabel; } catch { /* etiqueta genérica */ }
+  // ¿Algún proveedor fue cortado por pasarse del corte por proveedor? Su
+  // resultado se marca parcial (TTL corto de caché) aunque el resto haya
+  // terminado dentro del deadline global.
+  let cutBySlow = false;
+  const isBudgetError = (error) => error?.message === 'provider budget exceeded';
+  const noteSlow = (label) => {
+    cutBySlow = true;
+    if (typeof opts.metrics?.countProviderSlow === 'function') opts.metrics.countProviderSlow(label);
+    if (Array.isArray(opts.trace)) opts.trace.push(`proveedor lento descartado: ${label} (>${providerMaxMs} ms)`);
+  };
   const breakerThreshold = positiveInt(opts.breakerThreshold, 5);
   const breakerCooldownMs = positiveInt(opts.breakerCooldownMs, 20000);
   const slots = new Array(names.length + 1).fill(null);
@@ -256,7 +288,12 @@ export async function resolveStreams(type, rawId, opts = {}) {
     jobs.push(job);
     return job;
   };
-  const primaryJob = track(0, Promise.resolve().then(() => resolvePrimary(type, rawId, opts)));
+  const primaryPromise = Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
+  const primaryJob = track(0, providerMaxMs > 0 ? withBudget(primaryPromise, providerMaxMs) : primaryPromise, {
+    onFailure: (error) => {
+      if (providerMaxMs > 0 && isBudgetError(error)) noteSlow(primaryLabel);
+    },
+  });
   names.forEach((name, index) => {
     const fn = EXTRA_PROVIDERS[name];
     if (typeof fn !== 'function') return;
@@ -266,13 +303,14 @@ export async function resolveStreams(type, rawId, opts = {}) {
       if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} en enfriamiento`);
       return;
     }
-    const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs);
+    const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs, providerMaxMs > 0 ? providerMaxMs : Infinity);
     track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget), {
       onSuccess: () => {
         state.failures = 0;
         state.openUntil = 0;
       },
-      onFailure: () => {
+      onFailure: (error) => {
+        if (providerMaxMs > 0 && budget === providerMaxMs && isBudgetError(error)) noteSlow(name);
         state.failures += 1;
         if (state.failures >= breakerThreshold) {
           state.failures = 0;
@@ -293,7 +331,8 @@ export async function resolveStreams(type, rawId, opts = {}) {
   ]);
   clearTimeout(timer);
   if (timedOut && !primaryDone && !slots.some((slot) => slot?.length)) {
-    const capMs = primaryCapMsOf(opts, deadlineMs);
+    let capMs = primaryCapMsOf(opts, deadlineMs);
+    if (providerMaxMs > 0) capMs = Math.min(capMs, Math.max(deadlineMs, providerMaxMs));
     const remaining = capMs - deadlineMs;
     if (remaining > 0) {
       let capTimer;
@@ -338,7 +377,7 @@ export async function resolveStreams(type, rawId, opts = {}) {
       opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
     }
   }
-  if (timedOut) {
+  if (timedOut || cutBySlow) {
     // Marca no enumerable: la caché de /stream acorta el TTL de los
     // parciales (no son el resultado completo) y JSON.stringify no la ve,
     // así que nunca llega al cliente.

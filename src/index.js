@@ -37,6 +37,9 @@ const CINEMAOS_READER_BASE = process.env.CINEMAOS_READER_BASE || '';
 const JINA_API_KEY = process.env.JINA_API_KEY || '';
 // Deadline global de /stream (ver resolve.js); sin variable manda el defecto.
 const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
+// Corte por proveedor (ver resolve.js): 0 lo desactiva, por eso se conserva
+// el 0 explícito en vez del patrón `|| undefined` de arriba.
+const STREAM_PROVIDER_MAX_MS = process.env.STREAM_PROVIDER_MAX_MS === undefined ? undefined : Number(process.env.STREAM_PROVIDER_MAX_MS);
 const STREAM_PRIMARY_CAP_MS = Number(process.env.STREAM_PRIMARY_CAP_MS) || undefined;
 // Circuit breakers de proveedores extra (ver resolve.js).
 const PROVIDER_BREAKER_THRESHOLD = Number(process.env.PROVIDER_BREAKER_THRESHOLD) || undefined;
@@ -81,6 +84,7 @@ const runtimeOpts = {
   cynevaTimeoutMs: CYNEVA_TIMEOUT_MS,
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   deadlineMs: STREAM_DEADLINE_MS,
+  providerMaxMs: STREAM_PROVIDER_MAX_MS,
   primaryCapMs: STREAM_PRIMARY_CAP_MS,
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
@@ -443,6 +447,7 @@ export function createApp(options = {}) {
         providers: providerList,
         fetchImpl,
         trace,
+        metrics,
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ id: debugId, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams });

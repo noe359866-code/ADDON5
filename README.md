@@ -350,8 +350,9 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
 | `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
-| `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento |
-| `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s) |
+| `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
+| `STREAM_PROVIDER_MAX_MS` | `2000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 2 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales y se descartan los streams muertos objetivos (404/410, vacío, HTML/JSON de error, playlist o segmento caído); los verificados se entregan primero y los dudosos detrás (0 lo desactiva) |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
@@ -399,19 +400,23 @@ El servidor está preparado para servir a muchos clientes a la vez:
   distintos en vuelo, las nuevas reciben el stale si existe y en último
   caso un `{"streams":[]}` sin cachear al instante — mejor que encolar
   hasta desplomarse (contador `streamShed` en `/api/metrics`).
-- **Deadline global de `/stream`** (`src/resolve.js`): primario y extras
-  corren en paralelo, pero la respuesta sale a más tardar a los9 s
-  (`STREAM_DEADLINE_MS`) con lo que haya llegado. Antes se esperaba al
-  proveedor más lento y Stremio descartaba la respuesta por tardía,
-  dejando la lista vacía aunque otro proveedor ya tuviera streams. Un
-  primario que falla tampoco descarta el resto. Excepción: si a los9 s no
-  ha llegado ningún stream y el primario sigue trabajando, se le espera
-  hasta `STREAM_PRIMARY_CAP_MS` (25 s por defecto) en vez de responder
-  vacío — es el caso de CinemaOS, cuyo presupuesto propio es de15 s.
-  Cada proveedor extra lleva **circuit breaker**: tras
-  `PROVIDER_BREAKER_THRESHOLD` agotamientos seguidos se le deja de llamar
-  durante `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de
-  sonda), para no pagar su timeout en cada título nuevo durante una caída.
+- **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
+  primario y extras corren en paralelo. Ningún proveedor puede tardar
+  más de 2 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
+  descarta aunque llegue después, y los lentos de forma reiterada acaban
+  cayendo en su circuit breaker, así que ni siquiera se les paga ese
+  corte en cada título. Con el corte desactivado (`0`), la respuesta
+  sale a más tardar al deadline global (`STREAM_DEADLINE_MS`, 9 s) con
+  lo que haya llegado —antes se esperaba al proveedor más lento y
+  Stremio descartaba la respuesta por tardía, dejando la lista vacía
+  aunque otro proveedor ya tuviera streams— y si a los 9 s no ha llegado
+  ningún stream se espera al primario hasta `STREAM_PRIMARY_CAP_MS`
+  (25 s), el caso de CinemaOS, cuyo presupuesto propio es de 15 s. Un
+  primario que falla tampoco descarta el resto. Cada proveedor extra
+  lleva **circuit breaker**: tras `PROVIDER_BREAKER_THRESHOLD`
+  agotamientos seguidos se le deja de llamar durante
+  `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de sonda),
+  para no pagar su timeout en cada título nuevo durante una caída.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
   presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
   resto300/min — con `Retry-After` en el429 (sin cabeceras `X-RateLimit-*`:
