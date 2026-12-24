@@ -6,15 +6,16 @@ import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-com
 import { resolveSvStream } from './svstream.js';
 import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
 import { resolveCinejoy } from './cinejoy.js';
-import { resolveZoryva } from './zoryva.js';
 import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
 import { resolveMapple } from './mapple.js';
+import { resolveCineSrc } from './cinesrc.js';
+import { resolveZoryva } from './zoryva.js';
+import { resolveUnlimplay } from './unlimplay.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
 import { resolveMovy } from './movy.js';
-import { resolveCineSrc } from './cinesrc.js';
 import { resolveOneFlow } from './oneflow.js';
 import { resolveMp4Hydra } from './mp4hydra.js';
 import { resolveTungTube } from './tungtube.js';
@@ -24,28 +25,29 @@ import { resolveHomeCine } from './homecine.js';
 import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
-import { resolveUnlimplay } from './unlimplay.js';
 import { validateStreams } from './validate.js';
+import { applyLanguageConfig } from './languages.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
-// MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales; CineSrc solo
-// documenta embed y se sirve como enlace externo. Los latinos (Cuevana3K,
-// HomeCine, Cuevana3) buscan por título y extraen los hosts de sus embeds
-// (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su cadena RCP y
-// 2Embed/Unlimplay sirven el embed como enlace externo. Cinejoy y Zoryva
-// son embeds por ID TMDb (externos); Cyneva entra en el fan-out con un
-// adaptador (resolveCynevaExtra) que reutiliza su API JSON con IDs
-// genéricos, sin duplicar al primario cuando el ID ya es cyneva:. Kaizoku
-// y FrameXTV son reproductores propios por TMDb (externos; en Kaizoku la
-// serie enlaza a su ficha, sin deep-link de episodio). Mapple extrae el
-// HLS/MP4 de sus hosters propios tras su sesión con token y reto PoW.
-// Parsean el ID
-// genérico por su cuenta y devuelven [] sin red si no lo entienden.
+// MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales. Los latinos
+// (Cuevana3K, HomeCine, Cuevana3) buscan por título y extraen los hosts de
+// sus embeds (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su
+// cadena RCP y 2Embed extrae el medio directo de su página. Cyneva entra en
+// el fan-out con un adaptador (resolveCynevaExtra) que reutiliza su API
+// JSON con IDs genéricos, sin duplicar al primario cuando el ID ya es
+// cyneva:. Kaizoku y FrameXTV extraen HLS/MP4 de sus APIs JSON; Cinejoy,
+// el HLS de su puerta wing; Mapple, el de sus hosters tras sesión con PoW.
+// CineSrc, Zoryva y Unlimplay vuelven con extractores directos de su
+// reproductor (server actions de Next.js en CineSrc, /api/extract en
+// Zoryva, /f.php?_hlsextract=1 en Unlimplay): sin medio directo no
+// entregan nada. Cualquier externalUrl que otro proveedor genere como
+// respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
+// Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
+// entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
   movy: resolveMovy,
-  cinesrc: resolveCineSrc,
   oneflow: resolveOneFlow,
   mp4hydra: resolveMp4Hydra,
   tungtube: resolveTungTube,
@@ -55,13 +57,14 @@ export const EXTRA_PROVIDERS = {
   cuevana: resolveCuevana,
   vidsrc: resolveVidSrc,
   '2embed': resolveTwoEmbed,
-  unlimplay: resolveUnlimplay,
   cinejoy: resolveCinejoy,
-  zoryva: resolveZoryva,
   cyneva: resolveCynevaExtra,
   kaizoku: resolveKaizoku,
   framextv: resolveFrameXTV,
   mapple: resolveMapple,
+  cinesrc: resolveCineSrc,
+  zoryva: resolveZoryva,
+  unlimplay: resolveUnlimplay,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
@@ -196,11 +199,11 @@ function deadlineMsOf(opts) {
 // Corte duro por proveedor: ningún proveedor (primario o extra) puede
 // tardar más de este tiempo en responder; si se pasa, sus streams se
 // descartan aunque lleguen después (la promesa sigue en segundo plano,
-// pero ya no entra en la respuesta). 2000 ms por defecto;
+// pero ya no entra en la respuesta). 7000 ms por defecto;
 // STREAM_PROVIDER_MAX_MS lo ajusta y 0 lo desactiva (entonces manda el
 // deadline global). Con el corte activo, la espera extra al primario
 // (cap) tampoco puede estirarse más allá de este límite.
-const DEFAULT_PROVIDER_MAX_MS = 2000;
+const DEFAULT_PROVIDER_MAX_MS = 7000;
 
 function providerMaxMsOf(opts) {
   const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
@@ -257,7 +260,7 @@ function primaryCapMsOf(opts, deadlineMs) {
  * no hay ningún stream y el primario sigue en curso, se le espera hasta el
  * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
  * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
- * Además, con STREAM_PROVIDER_MAX_MS activo (2000 ms por defecto) ningún
+ * Además, con STREAM_PROVIDER_MAX_MS activo (7000 ms por defecto) ningún
  * proveedor puede tardar más de ese corte: el que se pasa se descarta
  * aunque responda después (y el cap al primario queda acotado por el
  * mismo corte). 0 desactiva el corte y manda solo el deadline global.
@@ -389,12 +392,27 @@ export async function resolveStreams(type, rawId, opts = {}) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
   let out = dedupe(slots.flatMap((slot) => slot || []));
+  // Prohibido entregar embeds: cualquier stream con externalUrl (enlace a
+  // una página o reproductor de terceros) se descarta aquí, venga del
+  // primario o de un extra y sea respaldo de un extractor directo o todo
+  // lo que un proveedor sabe dar. Solo salen medios directos compatibles.
+  // (La invitación a Discord no pasa por aquí: se antepone en /stream.)
+  const externalCount = out.filter((stream) => stream?.externalUrl).length;
+  if (externalCount) {
+    out = out.filter((stream) => !stream?.externalUrl);
+    if (Array.isArray(opts.trace)) opts.trace.push(`embeds descartados: ${externalCount} (solo directos)`);
+  }
+  // Idiomas de audio (src/languages.js): se etiqueta cada stream con su
+  // idioma («· Latino», «· Hindi»…) y, si STREAM_LANGUAGES lo pide, se
+  // ordenan primero los preferidos; STREAM_ONLY_LANGUAGES descarta los de
+  // idioma conocido ajeno. Sin configurar, solo se etiquetan.
+  out = applyLanguageConfig(out, opts, opts.trace);
   // Validación previa a la entrega (src/validate.js): sondeo de cada stream
   // directo con sus propias cabeceras, sin seguir redirecciones; se
   // descartan los muertos objetivos (404/410, errores disfrazados,
   // playlists sin segmentos), los que redirigen y —en modo estricto por
   // defecto— los no verificados: solo salen compatibles confirmados
-  // (HLS/MKV/MP4/…) servidos directamente, más los externos. Presupuesto
+  // (HLS/MKV/MP4/…) servidos directamente. Presupuesto
   // propio acotado; si el
   // fan-out ya consumió el deadline esperando al primario (cap), se omite
   // para no sumar latencia a una respuesta ya lenta.

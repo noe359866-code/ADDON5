@@ -5,10 +5,9 @@
 // del servidor elegido (4K primero, luego Nebula, luego el resto). Los
 // .mkv crudos de algunos servidores no son HLS reproducible: solo .m3u8.
 //
-// Si la puerta no responde o ningún servidor da playlist válida, se cae al
-// comportamiento anterior: enlace externo a la página del reproductor
-// (/watch/movie/{tmdbId} o /watch/tv/{tmdbId}/{s}/{e}). Los IDs IMDb pasan
-// por Cinemeta para obtener el TMDb.
+// Si la puerta no responde o ningún servidor da playlist válida, no se
+// entrega nada: el resolver descarta cualquier externalUrl (embeds
+// prohibidos). Los IDs IMDb pasan por Cinemeta para obtener el TMDb.
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { streamOf } from './provider-common.js';
@@ -313,7 +312,7 @@ export async function resolveCinejoy(type, rawId, opts = {}) {
     const direct = await tryWingDirect({ tmdbId, kind, season, episode }, opts);
     if (direct) return [direct];
   } catch (error) {
-    if (Array.isArray(opts.trace)) opts.trace.push(`cinejoy wing: sin directo (${error?.message || error}); enlace externo`);
+    if (Array.isArray(opts.trace)) opts.trace.push(`cinejoy wing: sin directo (${error?.message || error}); sin directo (embeds prohibidos)`);
   }
   return externalStream(cinejoyBase(opts), tmdbId, kind, season, episode);
 }

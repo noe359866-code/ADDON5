@@ -1,7 +1,8 @@
 // Pipelines completos de las fuentes activas con respuestas HTTP simuladas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resetProviderBreakers, resolveStreams } from '../src/resolve.js';
+import { EXTRA_PROVIDERS, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
+import { parseGenericId } from '../src/genericids.js';
 import { createMetrics } from '../src/metrics.js';
 
 const XOR_KEY = Buffer.from('gN7d', 'utf8');
@@ -175,20 +176,27 @@ test('pipeline GnulaHD: el presupuesto compartido cancela Vidara lento', async (
 
 test('deadline global: un primario colgado no retiene los streams rápidos', async () => {
   // El primario (4movie por tmdb:) cuelga hasta que su AbortSignal salta a
-  // los ~8 s; CineSrc resuelve al instante sin red. Sin deadline global la
-  // respuesta esperaría al primario entero y Stremio la daría por perdida.
+  // los ~8 s; un extra directo rápido (stub sin red) resuelve al instante.
+  // Sin deadline global la respuesta esperaría al primario entero y Stremio
+  // la daría por perdida.
   const hangingFetch = (_url, init) => new Promise((_resolve, reject) => {
     init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
   });
-  const started = Date.now();
-  const streams = await resolveStreams('movie', 'tmdb:278', {
-    fetchImpl: hangingFetch,
-    providers: ['cinesrc'],
-    deadlineMs: 250,
-  });
-  assert.ok(Date.now() - started < 2000, 'la respuesta no espera al primario colgado');
-  assert.equal(streams.length, 1);
-  assert.match(streams[0].externalUrl, /cinesrc\.st\/embed\/movie\/278/);
+  EXTRA_PROVIDERS.stubrapido = async () => [{ name: 'Stub', title: 'Stub', url: 'https://cdn.example/fast.m3u8' }];
+  try {
+    const started = Date.now();
+    const streams = await resolveStreams('movie', 'tmdb:278', {
+      fetchImpl: hangingFetch,
+      providers: ['stubrapido'],
+      deadlineMs: 250,
+      validateMs: 0,
+    });
+    assert.ok(Date.now() - started < 2000, 'la respuesta no espera al primario colgado');
+    assert.equal(streams.length, 1);
+    assert.equal(streams[0].url, 'https://cdn.example/fast.m3u8');
+  } finally {
+    delete EXTRA_PROVIDERS.stubrapido;
+  }
 });
 
 test('un primario que lanza no rechaza la resolución completa', async () => {
@@ -354,10 +362,20 @@ test('circuit breaker: un extra que agota su presupuesto deja de llamarse hasta 
 
 test('los alias sevenmovies:/oneflow: y los prefijos en mayúsculas se aceptan como TMDb genérico', async () => {
   const sinDatos = async () => ({ ok: false, status: 500, url: '', text: async () => '' });
-  const seven = await resolveStreams('movie', 'sevenmovies:550', { providers: ['cinesrc'], fetchImpl: sinDatos });
-  assert.equal(seven[0]?.externalUrl, 'https://cinesrc.st/embed/movie/550');
-  const flow = await resolveStreams('series', 'oneflow:1399:1:2', { providers: ['cinesrc'], fetchImpl: sinDatos });
-  assert.equal(flow[0]?.externalUrl, 'https://cinesrc.st/embed/tv/1399?s=1&e=2');
-  const upper = await resolveStreams('movie', 'TMDB:278', { providers: ['cinesrc'], fetchImpl: sinDatos });
-  assert.ok(upper.some((stream) => stream.externalUrl === 'https://cinesrc.st/embed/movie/278'));
+  EXTRA_PROVIDERS.stubalias = async (type, rawId) => {
+    const parsed = parseGenericId(rawId, type);
+    if (!parsed?.tmdbId) return [];
+    const suffix = parsed.kind === 'series' ? `-${parsed.season}-${parsed.episode}` : '';
+    return [{ name: 'Stub', title: 'Stub', url: `https://cdn.example/${parsed.tmdbId}${suffix}.m3u8` }];
+  };
+  try {
+    const seven = await resolveStreams('movie', 'sevenmovies:550', { providers: ['stubalias'], fetchImpl: sinDatos, validateMs: 0 });
+    assert.equal(seven[0]?.url, 'https://cdn.example/550.m3u8');
+    const flow = await resolveStreams('series', 'oneflow:1399:1:2', { providers: ['stubalias'], fetchImpl: sinDatos, validateMs: 0 });
+    assert.equal(flow[0]?.url, 'https://cdn.example/1399-1-2.m3u8');
+    const upper = await resolveStreams('movie', 'TMDB:278', { providers: ['stubalias'], fetchImpl: sinDatos, validateMs: 0 });
+    assert.ok(upper.some((stream) => stream.url === 'https://cdn.example/278.m3u8'));
+  } finally {
+    delete EXTRA_PROVIDERS.stubalias;
+  }
 });

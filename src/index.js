@@ -25,6 +25,7 @@ import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUn
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
+import { parseLanguageConfig, parseUserConfigSegment } from './languages.js';
 
 const PORT = Number(process.env.PORT) || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -48,6 +49,11 @@ const PROVIDER_BREAKER_COOLDOWN_MS = Number(process.env.PROVIDER_BREAKER_COOLDOW
 const CACHE_MAX_CONCURRENT = Number(process.env.CACHE_MAX_CONCURRENT) || undefined;
 const CACHE_STALE_MS = Number(process.env.CACHE_STALE_MS) || undefined;
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
+// Idiomas de audio (ver src/languages.js): STREAM_LANGUAGES ordena primero
+// los preferidos («es,en», «latino,english,hindi,tamil»…); con
+// STREAM_ONLY_LANGUAGES se descartan los de idioma conocido ajeno.
+const STREAM_LANGUAGES = parseLanguageConfig(process.env.STREAM_LANGUAGES || '');
+const STREAM_ONLY_LANGUAGES = parseLanguageConfig(process.env.STREAM_ONLY_LANGUAGES || '');
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '';
 const SVSTREAM_TIMEOUT_MS = Number(process.env.SVSTREAM_TIMEOUT_MS) || 7000;
 const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
@@ -67,7 +73,7 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv,mapple')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -173,6 +179,13 @@ function mountWeb(app) {
     if (CONFIGURE_URL) return res.redirect(302, CONFIGURE_URL);
     if ((req.get('accept') || '').toLowerCase().includes('text/html')) return res.sendFile(WEB_PAGE);
     return next();
+  });
+  // Página de configuración personalizada (Stremio): la misma web detecta
+  // el segmento {config} de la URL y abre el diálogo de instalación con los
+  // idiomas de ese usuario ya elegidos.
+  app.get('/:config/configure', (req, res) => {
+    if (CONFIGURE_URL) return res.redirect(302, CONFIGURE_URL);
+    return res.sendFile(WEB_PAGE);
   });
 }
 
@@ -360,13 +373,23 @@ export function createApp(options = {}) {
 
   // El manifiesto se sirve con logo/fondo propios y absolutos según el host
   // que lo pida: el manifiesto estático no conoce su dominio de despliegue.
-  app.get('/manifest.json', (req, res) => {
+  const manifestHandler = (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
     const origin = requestOrigin(req);
+    const served = { ...manifest };
+    // Como el SDK oficial: con configuración de usuario válida en la URL,
+    // el manifiesto servido ya no anuncia el botón de configurar.
+    if (parseUserConfigSegment(req.params.config)) {
+      served.behaviorHints = { ...(manifest.behaviorHints || {}) };
+      delete served.behaviorHints.configurable;
+      delete served.behaviorHints.configurationRequired;
+    }
     res.json(origin
-      ? { ...manifest, logo: `${origin}/assets/logo.png`, background: `${origin}/assets/hero.jpg` }
-      : { ...manifest, logo: '/assets/logo.png', background: '/assets/hero.jpg' });
-  });
+      ? { ...served, logo: `${origin}/assets/logo.png`, background: `${origin}/assets/hero.jpg` }
+      : { ...served, logo: '/assets/logo.png', background: '/assets/hero.jpg' });
+  };
+  app.get('/manifest.json', manifestHandler);
+  app.get('/:config/manifest.json', manifestHandler);
 
   if (!CONFIGURE_URL) {
     app.get('/configure', (_req, res) => {
@@ -397,9 +420,22 @@ export function createApp(options = {}) {
       return res.json({ streams: [] });
     }
     const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
+    // Override por petición (panel web): ?lang=es,en ordena primero esos
+    // idiomas; ?only_lang=es descarta los de idioma conocido ajeno. Sin
+    // override manda la configuración del servidor (STREAM_LANGUAGES).
+    const queryLanguages = parseLanguageConfig(req.query?.lang || '');
+    const queryOnlyLanguages = parseLanguageConfig(req.query?.only_lang || '');
+    // Configuración personal del usuario (segmento {config} de SU URL de
+    // instalación): manda sobre las variables del servidor; el override
+    // ?lang= de la web sigue mandando sobre ambas.
+    const userConfig = parseUserConfigSegment(req.params.config);
     try {
       const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
-      const key = `${type}|${id}|${publicBase}`;
+      if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
+      if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
+      if (queryLanguages.length) opts.languages = queryLanguages;
+      if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}`;
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);
@@ -439,6 +475,8 @@ export function createApp(options = {}) {
   // que usan la web (public/app.js) y Stremio, así que nada resolvía.
   app.get('/stream/:type/:id.json', handleStream);
   app.get('/stream/:type/:id', handleStream);
+  app.get('/:config/stream/:type/:id.json', handleStream);
+  app.get('/:config/stream/:type/:id', handleStream);
 
   // Solo { ok }: versión y uptime delataban despliegues/reinicios a
   // cualquier visitante (la versión ya va en el manifiesto público).

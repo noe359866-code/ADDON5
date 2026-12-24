@@ -12,8 +12,9 @@
 //      requestToken+token → {success, data:{stream_url}} (la playlist o el
 //      MP4 del hoster). Los subtítulos vienen de la API pública de Wyzie.
 // La serie usa tv_slug "temporada-episodio" y la página canónica es
-// /watch/tv/{tmdbId}-{s}-{e}. Si el protocolo no sale, se cae al enlace
-// externo a esa página. Los IDs IMDb pasan por Cinemeta.
+// /watch/tv/{tmdbId}-{s}-{e}. Si el protocolo no sale no se entrega nada:
+// el resolver descarta cualquier externalUrl (embeds prohibidos). Los IDs
+// IMDb pasan por Cinemeta.
 import { createHash } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
@@ -342,7 +343,7 @@ export async function resolveMapple(type, rawId, opts = {}) {
       const direct = await tryMappleDirect({ tmdbId, kind, season, episode }, opts);
       if (direct?.length) return direct;
     } catch (error) {
-      if (Array.isArray(opts.trace)) opts.trace.push(`mapple: sin directo (${error?.message || error}); enlace externo`);
+      if (Array.isArray(opts.trace)) opts.trace.push(`mapple: sin directo (${error?.message || error}); sin directo (embeds prohibidos)`);
     }
   }
 

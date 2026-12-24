@@ -113,7 +113,7 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
   assert.equal(await getTitleInfoByTmdb('550', 'movie', { fetchImpl }), null);
 });
 
-test('EXTRA_PROVIDERS registra los seis proveedores nuevos', () => {
+test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
   for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
@@ -121,7 +121,7 @@ test('EXTRA_PROVIDERS registra los seis proveedores nuevos', () => {
 
 /* -------------------------------- Cuevana3K ------------------------------- */
 
-test('Cuevana3K: token Hyper → FileMoon HLS, ?v= → externo y Castellano MP4', async () => {
+test('Cuevana3K: token Hyper → FileMoon HLS, ?v= sin directo no se entrega y Castellano MP4', async () => {
   const token = hyperToken('2', 'fmToken1');
   const vParam = Buffer.from('https://vidlink.pro/movie/550', 'utf8').toString('base64');
   const master = 'https://cdnfm.example/hls/m/master.m3u8';
@@ -154,8 +154,9 @@ test('Cuevana3K: token Hyper → FileMoon HLS, ?v= → externo y Castellano MP4'
   assert.ok(mp4, JSON.stringify(mine));
   assert.match(mp4.title, /Castellano · FileMoon/);
 
-  const external = mine.find((s) => s.externalUrl === 'https://vidlink.pro/movie/550');
-  assert.ok(external, JSON.stringify(mine));
+  // La pestaña VidLink solo traía un enlace a su embed: prohibido entregarlo.
+  assert.ok(!mine.some((s) => s.externalUrl), JSON.stringify(mine));
+  assert.ok(!mine.some((s) => s.url === 'https://vidlink.pro/movie/550'), JSON.stringify(mine));
 });
 
 test('Cuevana3K serie: resuelve la página del episodio S01E01', async () => {
@@ -198,7 +199,7 @@ test('HomeCine: oldtitle → pestañas Latino/Castellano con Fastream y FileMoon
 
   const hls = mine.find((s) => s.url === 'https://s40.fastream.to/hls9/hc1/high.m3u8');
   assert.ok(hls, JSON.stringify(mine));
-  assert.equal(hls.name, 'HomeCine · 1080p · HLS');
+  assert.equal(hls.name, 'HomeCine · 1080p · HLS · Latino');
   assert.match(hls.title, /Latino · Fastream/);
 
   const mp4 = mine.find((s) => s.url === 'https://cdnfm.example/hc9.mp4');
@@ -258,7 +259,7 @@ test('VidSrc: cadena RCP desempaquetada con m3u8 y subtítulo', async () => {
   assert.equal(mine[0].subtitles?.length, 1);
 });
 
-test('VidSrc sin cadena RCP: embed externo de respaldo', async () => {
+test('VidSrc sin cadena RCP: sin directo no entrega el embed (prohibido)', async () => {
   const { fetchImpl } = mock({
     'vidsrcme.ru/embed/movie/550': '<html><body>sin reproductor</body></html>',
   });
@@ -268,19 +269,17 @@ test('VidSrc sin cadena RCP: embed externo de respaldo', async () => {
     fetchImpl,
   });
   const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
-  assert.equal(mine.length, 1, JSON.stringify(mine));
-  assert.equal(mine[0].externalUrl, 'https://vidsrcme.ru/embed/movie/550');
+  assert.equal(mine.length, 0, JSON.stringify(mine));
 });
 
 /* -------------------------------- filmmakers ------------------------------ */
 
-test('2Embed: sin m3u8 en el HTML sirve el embed externo por IMDb', async () => {
+test('2Embed: sin m3u8 en el HTML no entrega el embed (prohibido)', async () => {
   const { fetchImpl } = mock({
     '2embed.cc/embed/tt0137523': '<html><body><div id="player"></div></body></html>',
   });
-  const streams = await resolveTwoEmbed('movie', 'tt0137523', { fetchImpl });
-  assert.equal(streams.length, 1);
-  assert.equal(streams[0].externalUrl, 'https://2embed.cc/embed/tt0137523');
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['2embed'], fetchImpl, validateMs: 0 });
+  assert.equal(streams.filter((s) => s.name.startsWith('2Embed')).length, 0, JSON.stringify(streams));
 });
 
 test('2Embed: con m3u8 en el HTML lo sirve directo', async () => {
@@ -298,12 +297,9 @@ test('2Embed sin IMDb (numérico pelado) no resuelve', async () => {
   assert.deepEqual(streams, []);
 });
 
-test('Unlimplay: embed externo por IMDb sin tocar la red', async () => {
+test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
   const noNet = async () => { throw new Error('sin red'); };
-  const movie = await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet });
-  assert.equal(movie[0].externalUrl, 'https://unlimplay.com/f/embed/movie/tt0137523');
-
-  const series = await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet });
-  assert.equal(series[0].externalUrl, 'https://unlimplay.com/f/embed/tv/tt0944947/2/3');
-  assert.match(series[0].title, /S02E03/);
+  // Con la red muerta el extractor no sale y no se cae al embed externo.
+  assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet }), []);
+  assert.deepEqual(await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet }), []);
 });

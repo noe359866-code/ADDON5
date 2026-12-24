@@ -6,6 +6,7 @@
 // #tabN .movieplay iframe). Los iframes (Fastream en su mayoría) se extraen
 // con hostextract; si no se puede, la URL del embed va como externa.
 import { fetchText } from './http.js';
+import { normalizeLanguage } from './languages.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, levenshtein } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
@@ -116,6 +117,8 @@ function directStream(lang, height, extracted, kind, season, episode) {
   if (extracted.referer) {
     stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
   }
+  const languageCode = normalizeLanguage(lang);
+  if (languageCode) stream.audioLanguage = languageCode;
   return stream;
 }
 
