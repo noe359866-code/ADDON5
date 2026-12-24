@@ -8,6 +8,60 @@ export function defaultHeaders() {
   };
 }
 
+// Tope de tamaño de cuerpo de proveedor: estos sitios devuelven HTML/JSON de
+// kilobytes, así que un cuerpo desbocado (origen comprometido, bucle de
+// redirección a un binario…) no debe llegar a agotar la memoria del proceso.
+// 8 MB es un margen holgado; al superarlo la lectura se cancela y se trata
+// como «sin respuesta», igual que un HTTP no-2xx.
+export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+// Lee el cuerpo con tope: Buffer, o null si supera el máximo o la lectura
+// falla. Acepta respuestas reales (stream web) y stubs mínimos { text() }
+// que usan las pruebas.
+export async function readBytesCapped(res, maxBytes = MAX_BODY_BYTES) {
+  if (!res) return null;
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(Buffer.from(value));
+      }
+      return Buffer.concat(chunks, total);
+    } catch {
+      return null;
+    } finally {
+      try { reader.releaseLock(); } catch { /* ya liberado */ }
+    }
+  }
+  if (typeof res.arrayBuffer === 'function') {
+    // Respaldo para stubs sin stream: el cuerpo ya está en memoria, pero al
+    // menos se aplica el mismo tope antes de entregarlo.
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  }
+  if (typeof res.text === 'function') {
+    const text = await res.text();
+    if (typeof text !== 'string') return null;
+    const buf = Buffer.from(text, 'utf8');
+    return buf.length > maxBytes ? null : buf;
+  }
+  return null;
+}
+
+export async function readTextCapped(res, maxBytes = MAX_BODY_BYTES) {
+  const buf = await readBytesCapped(res, maxBytes);
+  return buf === null ? null : buf.toString('utf8');
+}
+
 // Devuelve { text, status, url, headers } o null. Nunca lanza.
 export async function fetchText(url, opts = {}) {
   const {
@@ -30,7 +84,11 @@ export async function fetchText(url, opts = {}) {
       if (opts.trace) opts.trace.push(`fetch ${res ? res.status : 'sin respuesta'} ${url}`);
       return null;
     }
-    const text = await res.text();
+    const text = await readTextCapped(res);
+    if (text === null) {
+      if (opts.trace) opts.trace.push(`fetch cuerpo demasiado grande ${url}`);
+      return null;
+    }
     return { text, status: res.status, url: res.url || url, headers: res.headers };
   } catch (err) {
     if (opts.trace) opts.trace.push(`fetch error ${url} ${String(err && err.message ? err.message : err)}`);
@@ -64,7 +122,9 @@ export async function postJson(url, body, {
       body: JSON.stringify(body),
     });
     if (!res || res.status < 200 || res.status >= 300) return null;
-    return JSON.parse(await res.text());
+    const text = await readTextCapped(res);
+    if (text === null) return null;
+    return JSON.parse(text);
   } catch {
     return null;
   } finally {
@@ -96,7 +156,9 @@ export async function postForm(url, body, {
       body,
     });
     if (!res || res.status < 200 || res.status >= 300) return null;
-    return { text: await res.text(), status: res.status, url: res.url || url, headers: res.headers };
+    const text = await readTextCapped(res);
+    if (text === null) return null;
+    return { text, status: res.status, url: res.url || url, headers: res.headers };
   } catch {
     return null;
   } finally {

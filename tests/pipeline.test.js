@@ -1,7 +1,7 @@
 // Pipelines completos de las fuentes activas con respuestas HTTP simuladas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveStreams } from '../src/resolve.js';
+import { resetProviderBreakers, resolveStreams } from '../src/resolve.js';
 
 const XOR_KEY = Buffer.from('gN7d', 'utf8');
 const VIDARA_HLS = 'https://cdn.vidara.test/hls/master.m3u8';
@@ -199,4 +199,78 @@ test('un primario que lanza no rechaza la resolución completa', async () => {
     deadlineMs: 2000,
   });
   assert.deepEqual(streams, []);
+});
+
+test('deadline: sin streams y primario lento, se espera al primario dentro del cap', async () => {
+  // Antes: vencido el deadline (60 ms) se devolvía [] aunque el primario
+  // fuera a resolver a los 180 ms. Ahora, sin ningún stream todavía, se
+  // espera al primario hasta primaryCapMs.
+  const payload = { langs: [{ label: 'Latino', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/slow' }] }] };
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value === 'https://ww3.gnulahd.nu/ver/pacifico/') {
+      return { ok: true, status: 200, url: value, text: async () => '<html><script>var _gnrdPid = 525774, _gnrdTok = "tokXYZ";</script></html>' };
+    }
+    if (value.includes('/wp-json/gnrd/v1/player')) {
+      return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
+    }
+    if (value === 'https://vidara.to/api/stream') {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ streaming_url: VIDARA_HLS }) };
+    }
+    throw new Error('No se debe consultar ' + value);
+  };
+  const started = Date.now();
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', {
+    fetchImpl, gnulahdTimeoutMs: 2000, deadlineMs: 60, primaryCapMs: 2500,
+  });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, VIDARA_HLS);
+  // Se esperó al primario dentro del cap: resultado completo, sin marca.
+  assert.equal(streams.truncated, undefined);
+  assert.ok(Date.now() - started < 2000, 'no espera al cap entero si el primario responde antes');
+});
+
+test('circuit breaker: un extra que agota su presupuesto deja de llamarse hasta la sonda', async () => {
+  resetProviderBreakers();
+  let encCalls = 0;
+  const hangingFetch = (url, init) => {
+    if (String(url).includes('enc-dec.app')) encCalls += 1;
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+  };
+  const opts = {
+    fetchImpl: hangingFetch,
+    providers: ['sevenmovies'],
+    deadlineMs: 60,
+    breakerThreshold: 2,
+    breakerCooldownMs: 300,
+  };
+  // Dos llamadas agotan el presupuesto del extra (60 ms) → el breaker abre.
+  await resolveStreams('movie', 'tmdb:278', opts);
+  assert.equal(encCalls, 1);
+  await resolveStreams('movie', 'tmdb:278', opts);
+  assert.equal(encCalls, 2);
+  // Abierto: no se paga ni su timeout, ni siquiera se le llama.
+  const started = Date.now();
+  const skipped = await resolveStreams('movie', 'tmdb:278', opts);
+  assert.deepEqual(skipped, []);
+  assert.equal(encCalls, 2, 'con el breaker abierto el proveedor no recibe llamadas');
+  assert.ok(Date.now() - started < 2000);
+  // Vencido el enfriamiento, la siguiente petición hace de sonda.
+  await new Promise((resolve) => setTimeout(resolve, 330));
+  await resolveStreams('movie', 'tmdb:278', opts);
+  assert.equal(encCalls, 3, 'tras el enfriamiento se prueba al proveedor una vez');
+  resetProviderBreakers();
+});
+
+test('los alias sevenmovies:/oneflow: y los prefijos en mayúsculas se aceptan como TMDb genérico', async () => {
+  const sinDatos = async () => ({ ok: false, status: 500, url: '', text: async () => '' });
+  const seven = await resolveStreams('movie', 'sevenmovies:550', { providers: ['cinesrc'], fetchImpl: sinDatos });
+  assert.equal(seven[0]?.externalUrl, 'https://cinesrc.st/embed/movie/550');
+  const flow = await resolveStreams('series', 'oneflow:1399:1:2', { providers: ['cinesrc'], fetchImpl: sinDatos });
+  assert.equal(flow[0]?.externalUrl, 'https://cinesrc.st/embed/tv/1399?s=1&e=2');
+  const upper = await resolveStreams('movie', 'TMDB:278', { providers: ['cinesrc'], fetchImpl: sinDatos });
+  assert.ok(upper.some((stream) => stream.externalUrl === 'https://cinesrc.st/embed/movie/278'));
 });

@@ -1,5 +1,5 @@
 // CinemaOS: enlaces públicos del reproductor, sin guardar URLs firmadas.
-import { decodeEntities, USER_AGENT } from './http.js';
+import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
 
 export const CINEMAOS_BASE = 'https://cinemaos.live';
 export const CINEMAOS_READER_BASE = 'https://r.jina.ai/';

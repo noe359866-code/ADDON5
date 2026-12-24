@@ -218,6 +218,18 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
     'https://www.1flow.st/',
     'https://mp4hydra.org/',
     'https://mp4hydra.top/',
+    'movy:',
+    'cinesrc:',
+    '1flow:',
+    'oneflow:',
+    'sevenmovies:',
+    '7movies:',
+    'tungtube:',
+    'moviebox:',
+    'mp4hydra:',
+    'https://movieboxonline.net/',
+    'https://www.mp4hydra.org/',
+    'https://www.mp4hydra.top/',
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
@@ -242,6 +254,10 @@ test('cinesrc devuelve el embed como enlace externo con ID TMDb o IMDb', async (
 
   const viaUrl = await resolveStreams('movie', 'https://cinesrc.st/embed/movie/278', { providers: ['cinesrc'], fetchImpl: sinRed });
   assert.equal(viaUrl[0].externalUrl, 'https://cinesrc.st/embed/movie/278');
+
+  // Una query con basura no debe colar «NaN» en el embed generado.
+  const garbage = await resolveStreams('series', 'https://cinesrc.st/embed/tv/1399?s=abc&e=x', { providers: ['cinesrc'], fetchImpl: sinRed });
+  assert.equal(garbage[0].externalUrl, 'https://cinesrc.st/embed/tv/1399?s=1&e=1');
 });
 
 test('cinesrc convierte IMDb con Cinemeta y usa CINESRC_BASE si cambia', async () => {

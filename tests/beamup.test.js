@@ -41,6 +41,14 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   assert.match(workflow, /beamup-sync-keys\.js/);
   assert.match(workflow, /if: always\(\)[\s\S]*beamup-deploy\.js revoke/);
   assert.match(workflow, /\/manifest\.json/);
+  // PUBLIC_BASE_URL debe reasegurarse DESPUÉS del push: en el primer
+  // despliegue la app no existe aún para el config:set previo y el
+  // manifiesto salía con el Host interno (logo sin dominio → check rojo).
+  const pushAt = workflow.indexOf('Empujar a Beamup');
+  const fixAt = workflow.indexOf('Garantizar PUBLIC_BASE_URL tras el push');
+  const checkAt = workflow.indexOf('Comprobar manifiesto publicado');
+  assert.ok(pushAt > 0 && fixAt > pushAt && checkAt > fixAt, 'orden push → PUBLIC_BASE_URL → comprobación');
+  assert.match(workflow, /config:get[^\n]*PUBLIC_BASE_URL/);
 });
 
 test('los scripts de Beamup registran y revocan la clave efímera vía la API de GitHub', () => {

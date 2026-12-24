@@ -1,7 +1,8 @@
-// Servidor del add-on de Stremio (solo recurso stream).
-// Soporta el SDK de Stremio si está instalado y, si no, monta un servidor
-// Express equivalente (manifest / configure / stream/... ), de modo que el
-// add-on también se puede probar sin dependencias.
+// Servidor del add-on de Stremio (solo recurso stream): un único servidor
+// Express (manifest / configure / stream/... ) con la web pública en la raíz.
+// Antes existía una segunda vía con el SDK oficial que nunca se instalaba
+// (no está en package.json) y que, de activarse, servía otro comportamiento
+// sin límite de peticiones, caché ni cabeceras de seguridad: eliminada.
 //
 // Capa de producción:
 // - límite de peticiones por IP y categoría (token bucket) con Retry-After;
@@ -11,15 +12,17 @@
 // - apagado ordenado y keep-alive afinado detrás del proxy de Beamup/Render.
 import compression from 'compression';
 import express from 'express';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import cluster from 'node:cluster';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
 import { resolveStreams } from './resolve.js';
-import { fetchText, USER_AGENT } from './http.js';
+import { fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
-import { createStreamCache } from './cache.js';
+import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
 
@@ -34,12 +37,20 @@ const CINEMAOS_READER_BASE = process.env.CINEMAOS_READER_BASE || '';
 const JINA_API_KEY = process.env.JINA_API_KEY || '';
 // Deadline global de /stream (ver resolve.js); sin variable manda el defecto.
 const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
+const STREAM_PRIMARY_CAP_MS = Number(process.env.STREAM_PRIMARY_CAP_MS) || undefined;
+// Circuit breakers de proveedores extra (ver resolve.js).
+const PROVIDER_BREAKER_THRESHOLD = Number(process.env.PROVIDER_BREAKER_THRESHOLD) || undefined;
+const PROVIDER_BREAKER_COOLDOWN_MS = Number(process.env.PROVIDER_BREAKER_COOLDOWN_MS) || undefined;
+// Caché de streams: resoluciones simultáneas máximas y ventana SWR (ver cache.js).
+const CACHE_MAX_CONCURRENT = Number(process.env.CACHE_MAX_CONCURRENT) || undefined;
+const CACHE_STALE_MS = Number(process.env.CACHE_STALE_MS) || undefined;
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '';
 const SVSTREAM_TIMEOUT_MS = Number(process.env.SVSTREAM_TIMEOUT_MS) || 7000;
 const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
 const UNIQUE_STREAM_TIMEOUT_MS = Number(process.env.UNIQUE_STREAM_TIMEOUT_MS) || 8000;
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
+const HLS_VENDOR_FILE = fileURLToPath(new URL('../node_modules/hls.js/dist/hls.min.js', import.meta.url));
 const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url));
 const NOT_FOUND_PAGE = fileURLToPath(new URL('../public/404.html', import.meta.url));
 // Páginas legales: ruta limpia → archivo en public/ (también vale el .html).
@@ -70,6 +81,9 @@ const runtimeOpts = {
   cynevaTimeoutMs: CYNEVA_TIMEOUT_MS,
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   deadlineMs: STREAM_DEADLINE_MS,
+  primaryCapMs: STREAM_PRIMARY_CAP_MS,
+  breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
+  breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
   publicBase: PUBLIC_BASE_URL,
 };
 
@@ -91,10 +105,27 @@ function tokenMatches(expected, provided) {
   return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
-// --- Interfaz web y compatibilidad con el SDK oficial -----------------------
+// --- Interfaz web -------------------------------------------------------------
 
 function mountWeb(app) {
-  app.use(express.static(PUBLIC_DIR, { index: false, maxAge: '1h' }));
+  // Reproductor HLS de la web: se sirve desde node_modules para no versionar
+  // 612K de código de terceros en public/. Si falta (instalación parcial),
+  // la web lo detecta (sin window.Hls) y cae a HLS nativo o al enlace directo.
+  app.get('/vendor/hls.min.js', (_req, res) => {
+    if (!existsSync(HLS_VENDOR_FILE)) return res.status(404).end();
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(HLS_VENDOR_FILE);
+  });
+  app.use(express.static(PUBLIC_DIR, {
+    index: false,
+    maxAge: '1h',
+    setHeaders: (res, path) => {
+      // Imágenes/fuentes cambian raramente: un día de caché en el navegador
+      // ahorra peticiones al origen sin atrapar despliegues (sin immutable;
+      // el ETag sigue permitiendo revalidar al vencer).
+      if (path.includes('/assets/')) res.setHeader('Cache-Control', 'public, max-age=86400');
+    },
+  }));
   // Políticas con URL limpia (/privacidad) además del .html estático.
   for (const [route, file] of Object.entries(POLICY_FILES)) {
     app.get(route, (_req, res) => res.sendFile(join(PUBLIC_DIR, file)));
@@ -121,42 +152,6 @@ function mountWeb(app) {
     return next();
   });
 }
-
-async function runSdk() {
-  let addonSdk;
-  try {
-    addonSdk = (await import('stremio-addon-sdk')).default;
-  } catch {
-    return false;
-  }
-  const builder = new addonSdk(addonSdk.createManifest ? addonSdk.createManifest(manifest) : manifest);
-  builder.defineStreamHandler(async (args) => {
-    try {
-      const streams = await resolveStreams(args.type, args.id, { ...runtimeOpts, providers: DEFAULT_PROVIDERS });
-      return { streams };
-    } catch (err) {
-      // El detalle del error se queda en el log del servidor: devolverlo al
-      // cliente filtra rutas internas y mensajes de los proveedores.
-      console.error('[addon] error de resolución:', String(err && err.message ? err.message : err));
-      return { streams: [] };
-    }
-  });
-  const router = builder.getRouter();
-  if (typeof router !== 'function') {
-    addonSdk.serveHTTP(router, { port: PORT });
-    return true;
-  }
-  const app = express();
-  mountWeb(app);
-  app.use(router);
-  await new Promise((resolve, reject) => {
-    const server = app.listen(PORT, HOST, resolve);
-    server.on('error', reject);
-  });
-  return true;
-}
-
-// --- Servidor equivalente sin dependencias ----------------------------------
 
 function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
@@ -230,15 +225,22 @@ export function createApp(options = {}) {
   const providerList = Array.isArray(options.providers) ? options.providers : DEFAULT_PROVIDERS;
   const metrics = createMetrics();
   const limiter = createRateLimiter(options.rateLimits || {});
-  const streamCache = options.cache === false ? null : createStreamCache(options.cache || {});
+  const cacheOptions = {
+    ...(CACHE_MAX_CONCURRENT ? { maxConcurrent: CACHE_MAX_CONCURRENT } : {}),
+    ...(CACHE_STALE_MS ? { staleMs: CACHE_STALE_MS } : {}),
+    ...(options.cache || {}),
+  };
+  const streamCache = options.cache === false ? null : createStreamCache(cacheOptions);
   const metricsToken = String(options.metricsToken ?? process.env.METRICS_TOKEN ?? '').trim();
   // /debug expone fetches y trace del pipeline (endpoints internos de cada
   // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
   const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false }));
+  // La API no recibe cuerpos con significado (todo son GET): el límite es
+  // solo un cortafuegos anti-basura, no un presupuesto funcional.
+  app.use(express.json({ limit: '64kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 
   // Cabeceras de seguridad en todas las respuestas (JSON, HTML y estáticos).
   app.use((req, res, next) => {
@@ -268,6 +270,11 @@ export function createApp(options = {}) {
   // el log basta con ruta/estado/duración y no guarda quién vio qué.
   app.use((req, res, next) => {
     const startedAt = Date.now();
+    // ID por petición: el mismo valor va en la cabecera de respuesta y en la
+    // línea de log, para correlacionar una queja de usuario con su traza.
+    const requestId = randomUUID();
+    req.id = requestId;
+    res.setHeader('X-Request-Id', requestId);
     res.on('finish', () => {
       metrics.countResponse(res.statusCode);
       if (process.env.ACCESS_LOG === '0') return;
@@ -284,8 +291,10 @@ export function createApp(options = {}) {
       console.log(JSON.stringify({
         t: new Date().toISOString(),
         msg: 'http',
+        id: requestId,
         method: req.method,
-        path,
+        // Acotada: un id de miles de caracteres no debe volcarse entero al log.
+        path: path.slice(0, 300),
         status: res.statusCode,
         ms: Date.now() - startedAt,
       }));
@@ -338,7 +347,10 @@ export function createApp(options = {}) {
 
   const handleStream = async (req, res) => {
     const type = String(req.params.type || '');
-    const id = String(req.params.id || '');
+    // Red de seguridad: la ruta .json ya entrega el id sin sufijo, pero si
+    // algún cliente/proxy lo deja pegado («tt0137523.json») ningún parser lo
+    // acepta y la lista sale vacía sin tocar la red. Se quita antes de todo.
+    const id = String(req.params.id || '').replace(/\.json$/i, '');
     if (type.length + id.length > MAX_ID_LENGTH) {
       metrics.countStream(true);
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
@@ -357,17 +369,30 @@ export function createApp(options = {}) {
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
       return res.json({ streams });
     } catch (err) {
-      metrics.countResolveError();
-      // Igual que en el SDK: el mensaje de error no sale al cliente (puede
-      // contener URLs internas); queda solo en el log del servidor.
-      console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream resolve error', error: String(err && err.message ? err.message : err) }));
+      if (err instanceof CacheShedError) {
+        // Saturación: se responde vacío y sin cachear antes que encolar más
+        // trabajo contra los proveedores; Stremio reintenta al siguiente
+        // título y la ráfaga no tumba el proceso.
+        metrics.countShed();
+        metrics.countStream(true);
+        console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream shed', id: req.id || '', path: String(req.path || '').slice(0, 300) }));
+      } else {
+        metrics.countResolveError();
+        // Igual que en el SDK: el mensaje de error no sale al cliente (puede
+        // contener URLs internas); queda solo en el log del servidor.
+        console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream resolve error', id: req.id || '', error: String(err && err.message ? err.message : err) }));
+      }
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ streams: [] });
     }
   };
 
-  app.get('/stream/:type/:id', handleStream);
+  // La ruta .json DEBE registrarse primero. Con el orden inverso Express
+  // casa /:id antes y captura «4movie:550.json» entero: el id no lo acepta
+  // ningún proveedor y /stream respondía siempre {"streams":[]} — es la URL
+  // que usan la web (public/app.js) y Stremio, así que nada resolvía.
   app.get('/stream/:type/:id.json', handleStream);
+  app.get('/stream/:type/:id', handleStream);
 
   // Solo { ok }: versión y uptime delataban despliegues/reinicios a
   // cualquier visitante (la versión ya va en el manifiesto público).
@@ -400,6 +425,9 @@ export function createApp(options = {}) {
     if (!debugToken) return res.status(404).json({ error: 'not found' });
     const providedDebug = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.token || '');
     if (!tokenMatches(debugToken, providedDebug)) return res.status(401).json({ error: 'unauthorized' });
+    // Igual que en /stream: un «.json» pegado al id no es un slug válido y
+    // mandaba la consulta a GnulaHD sin sentido («tt0137523.json»).
+    const debugId = String(req.params.id || '').replace(/\.json$/i, '');
     const started = Date.now();
     const fetchLog = [];
     const fetchImpl = async (url, init) => {
@@ -409,7 +437,7 @@ export function createApp(options = {}) {
     const trace = [];
     try {
       // Sin caché: /debug existe para ver el pipeline real en cada consulta.
-      const streams = await resolve(req.params.type, req.params.id, {
+      const streams = await resolve(req.params.type, debugId, {
         ...runtimeOpts,
         publicBase: requestOrigin(req) || runtimeOpts.publicBase,
         providers: providerList,
@@ -417,10 +445,10 @@ export function createApp(options = {}) {
         trace,
       });
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ id: req.params.id, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams });
+      res.json({ id: debugId, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams });
     } catch (err) {
       res.setHeader('Cache-Control', 'no-store');
-      res.status(500).json({ id: req.params.id, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams: [], error: String(err?.message || err) });
+      res.status(500).json({ id: debugId, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams: [], error: String(err?.message || err) });
     }
   });
 
@@ -431,6 +459,20 @@ export function createApp(options = {}) {
       return res.status(404).sendFile(NOT_FOUND_PAGE);
     }
     return res.status(404).json({ error: 'not found' });
+  });
+
+  // Errores que llegan antes del handler (p. ej. un «%» malformado en un
+  // parámetro, que Express convierte en URIError al decodificarlo, o un JSON
+  // inválido en el cuerpo): sin esto responde el handler por defecto con
+  // HTML y la pila/rutas del servidor. Aquí: JSON limpio y detalle solo al log.
+  app.use((err, _req, res, _next) => {
+    const rawStatus = Number.isInteger(err?.status) ? err.status : err?.statusCode;
+    const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'unhandled error', status, error: String(err?.message || err) }));
+    if (res.headersSent) return;
+    res.setHeader('Cache-Control', 'no-store');
+    const message = status === 400 ? 'bad request' : status === 404 ? 'not found' : status < 500 ? 'error' : 'internal error';
+    return res.status(status).json({ error: message });
   });
 
   app.locals.limiter = limiter;
@@ -445,36 +487,57 @@ function normalizeBanner() {
   return banner || manifest.background || manifest.logo;
 }
 
+// Beamup no tiene panel de variables de entorno: si no hay DEBUG_TOKEN
+// fijo (Render, local o `dokku config:set`), se genera uno efímero por
+// arranque y se imprime una sola vez en el log del servidor. Así el
+// operator puede diagnosticar /debug en Beamup copiando el token del log
+// (`dokku logs <app>` o el panel), sin configurar nada; rota en cada
+// reinicio/despliegue. Con DEBUG_TOKEN definido no se imprime nada. El
+// log con ese token no se debe compartir: quien lo tenga puede usar
+// /debug hasta el próximo arranque. En modo clúster lo genera el primario
+// (una sola impresión) y lo pasa a los workers por env: si cada worker
+// generara el suyo, /debug fallaría de forma intermitente al caer en
+// workers alternos.
+function ensureDebugToken() {
+  const fromEnv = String(process.env.DEBUG_TOKEN || '').trim();
+  if (fromEnv) return fromEnv;
+  const token = randomBytes(24).toString('hex');
+  console.log(`[addon] token temporal de /debug (vale solo hasta el próximo reinicio): ${token}`);
+  return token;
+}
+
+// Nº de workers del clúster: WEB_CONCURRENCY (patrón habitual de PaaS). Sin
+// la variable se sirve con un solo proceso: en un contenedor pequeño el
+// nº de CPUs del host no dice nada del presupuesto real, y lanzar decenas
+// de workers contra 256 MB sería peor que no lanzar ninguno.
+export function webConcurrency(env = process.env) {
+  const n = Number(env.WEB_CONCURRENCY);
+  return Number.isFinite(n) && n > 1 ? Math.min(Math.floor(n), 16) : 1;
+}
+
 async function main() {
-  const sdk = await runSdk();
-  if (sdk) {
-    console.log(`[addon] sirviendo con stremio-addon-sdk en http://${HOST}:${PORT}`);
-    return;
-  }
-  // Beamup no tiene panel de variables de entorno: si no hay DEBUG_TOKEN
-  // fijo (Render, local o `dokku config:set`), se genera uno efímero por
-  // arranque y se imprime una sola vez en el log del servidor. Así el
-  // operator puede diagnosticar /debug en Beamup copiando el token del log
-  // (`dokku logs <app>` o el panel), sin configurar nada; rota en cada
-  // reinicio/despliegue. Con DEBUG_TOKEN definido no se imprime nada. El
-  // log con ese token no se debe compartir: quien lo tenga puede usar
-  // /debug hasta el próximo arranque.
-  let debugToken = String(process.env.DEBUG_TOKEN || '').trim();
-  if (!debugToken) {
-    debugToken = randomBytes(24).toString('hex');
-    console.log(`[addon] token temporal de /debug (vale solo hasta el próximo reinicio): ${debugToken}`);
-  }
+  const debugToken = ensureDebugToken();
   const app = createApp({ debugToken });
   const server = app.listen(PORT, HOST, () => {
-    console.log(`[addon] sirviendo en http://${HOST}:${PORT} (modo express)`);
+    console.log(`[addon] sirviendo en http://${HOST}:${PORT}`);
   });
   // Detrás del proxy de Beamup/Render el keep-alive corto corta conexiones
   // vivas:65 s mantiene por encima del timeout por defecto de nginx (60 s).
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  // Cortafuegos anti-goteo: una petición completa no puede tardar más de
+  // 2 min (de sobra sobre el cap del primario,30 s, y el proxy de media,
+  //15 s); detrás de nginx manda su propio timeout, aquí se es estricto en
+  // conexiones directas.
+  server.requestTimeout = 120_000;
 
-  const banner = await fetchText(normalizeBanner(), { timeoutMs: 4000 }).catch(() => null);
-  if (banner) console.log(`[addon] banner listo (${banner.status})`);
+  // normalizeBanner puede devolver la ruta relativa del manifiesto
+  // («/assets/hero.jpg»): fetch exige URL absoluta y solo haría ruido.
+  const bannerUrl = normalizeBanner();
+  if (/^https?:\/\//i.test(bannerUrl)) {
+    const banner = await fetchText(bannerUrl, { timeoutMs: 4000 }).catch(() => null);
+    if (banner) console.log(`[addon] banner listo (${banner.status})`);
+  }
   server.on('error', (err) => {
     console.error('[addon] error de servidor:', err.message);
   });
@@ -506,9 +569,70 @@ async function main() {
   });
 }
 
+// Modo clúster (WEB_CONCURRENCY>1): el primario reparte el socket entre
+// workers y los repone si mueren, con tope de reinicios por ventana para no
+// fundir el contenedor en un bucle si el fallo es del código. Cada worker
+// tiene su propia caché/límites/métricas (un proceso = una memoria); el
+// token de /debug se comparte (ver ensureDebugToken).
+function runPrimary(count) {
+  const debugToken = ensureDebugToken();
+  console.log(`[addon] modo clúster: ${count} workers (WEB_CONCURRENCY)`);
+  const restartTimes = [];
+  let shuttingDown = false;
+
+  function forkWorker() {
+    const worker = cluster.fork({ ...process.env, DEBUG_TOKEN: debugToken });
+    worker.on('exit', (code, signal) => {
+      console.log(JSON.stringify({
+        t: new Date().toISOString(),
+        msg: 'worker exit',
+        pid: worker.process.pid,
+        code,
+        signal,
+      }));
+      if (shuttingDown) return;
+      const now = Date.now();
+      while (restartTimes.length && now - restartTimes[0] > 60_000) restartTimes.shift();
+      if (restartTimes.length >= 5) {
+        console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'worker restart budget exhausted' }));
+        if (!Object.keys(cluster.workers || {}).length) process.exit(1);
+        return;
+      }
+      restartTimes.push(now);
+      setTimeout(forkWorker, 250);
+    });
+    return worker;
+  }
+
+  for (let i = 0; i < count; i += 1) forkWorker();
+
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(JSON.stringify({ t: new Date().toISOString(), msg: 'shutdown', signal, cluster: true }));
+    for (const worker of Object.values(cluster.workers || {})) worker.kill(signal);
+    const force = setTimeout(() => process.exit(0), 12_000);
+    force.unref();
+    const check = setInterval(() => {
+      if (!Object.keys(cluster.workers || {}).length) {
+        clearInterval(check);
+        process.exit(0);
+      }
+    }, 200);
+    check.unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((err) => {
-    console.error('[addon] no se pudo arrancar:', err);
-    process.exit(1);
-  });
+  const workers = webConcurrency();
+  if (workers > 1 && cluster.isPrimary && !process.env.NODE_TEST_CONTEXT) {
+    runPrimary(workers);
+  } else {
+    main().catch((err) => {
+      console.error('[addon] no se pudo arrancar:', err);
+      process.exit(1);
+    });
+  }
 }

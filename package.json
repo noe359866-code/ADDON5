@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "compression": "^1.8.2",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "hls.js": "^1.7.5"
   },
   "license": "GPL-3.0-or-later",
   "repository": {

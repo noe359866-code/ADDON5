@@ -6,9 +6,9 @@ import { createApp } from '../src/index.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-async function withServer(callback) {
+async function withServer(callback, options = {}) {
   // Token de debug solo para el test: sin él /debug responde 404 a propósito.
-  const server = createApp({ debugToken: 'debug-test' }).listen(0, '127.0.0.1');
+  const server = createApp({ debugToken: 'debug-test', ...options }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}`;
   try { await callback(base); }
@@ -23,6 +23,22 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   assert.equal(new Set(ids).size, ids.length);
   for (const match of script.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.includes(match[1]), `ID faltante: ${match[1]}`);
   for (const path of ['/styles.css', '/app.js', '/assets/favicon.svg', '/assets/hero.jpg', '/assets/inter-400.woff2', '/assets/inter-700.woff2']) assert.ok(html.includes(path), path);
+  assert.ok(html.includes('/vendor/hls.min.js'), 'el reproductor HLS se carga desde /vendor');
+  // Nada de controles decorativos: las flechas de carrusel no tenían efecto
+  // (la rejilla no se desplaza) y «Ver todos» debe colapsar de verdad.
+  assert.doesNotMatch(html, /titles-(prev|next)/);
+  assert.match(script, /visible\.slice\(0, 4\)/);
+  // El backdrop del menú móvil no debe sobrevivir a un viewport de escritorio.
+  assert.match(css, /@media \(min-width: 981px\)/);
+  assert.match(css, /\.sidebar-backdrop, \.sidebar-backdrop\.open \{ display: none;/);
+  assert.match(script, /createElement\('track'\)/, 'el reproductor añade los subtítulos del stream como <track>');
+  assert.doesNotMatch(script, /hls\.js no cargó/);
+  // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
+  // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
+  assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
+  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox']) {
+    assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
+  }
   assert.match(html, /lang="es"/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /aria-live="polite"/);
@@ -127,5 +143,42 @@ test('el 404 es amable en HTML y JSON para clientes API', async () => {
     const json = await fetch(`${base}/no-existe`, { headers: { Accept: 'application/json' } });
     assert.equal(json.status, 404);
     assert.deepEqual(await json.json(), { error: 'not found' });
+  });
+});
+
+test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre vacío)', async () => {
+  // La web y Stremio piden /stream/:type/:id.json. Si la ruta /:id se registra
+  // primero, Express captura «tt0137523.json» como id y ningún proveedor lo
+  // acepta: la respuesta era {"streams":[]} sin tocar la red, siempre.
+  const seen = [];
+  await withServer(async (base) => {
+    for (const [path, expectedId] of [
+      ['/stream/movie/tt0137523.json', 'tt0137523'],
+      ['/stream/movie/tt0137523', 'tt0137523'],
+      ['/stream/movie/4movie%3A550.json', '4movie:550'],
+      ['/stream/series/tt0944947%3A1%3A2.json', 'tt0944947:1:2'],
+    ]) {
+      const response = await fetch(`${base}${path}`);
+      assert.equal(response.status, 200, path);
+      const data = await response.json();
+      assert.equal(data.streams.length, 1, path);
+      assert.equal(seen.at(-1), expectedId, path);
+    }
+    // /debug con el sufijo pegado: antes «tt0137523.json» se buscaba como
+    // slug de GnulaHD; ahora se resuelve el mismo id que en /stream.
+    const debug = await fetch(`${base}/debug/movie/tt0137523.json`, { headers: { Authorization: 'Bearer debug-test' } });
+    const debugData = await debug.json();
+    assert.equal(debugData.id, 'tt0137523');
+    assert.equal(seen.at(-1), 'tt0137523');
+    const vendor = await fetch(`${base}/vendor/hls.min.js`);
+    assert.equal(vendor.status, 200);
+    assert.match(vendor.headers.get('content-type'), /javascript/);
+    assert.ok((await vendor.arrayBuffer()).byteLength > 100000, 'hls.js servido desde node_modules');
+  }, {
+    cache: false,
+    resolve: async (_type, id) => {
+      seen.push(id);
+      return [{ name: 'Stub HLS', title: 'Stub', url: 'https://cdn.example/movie.m3u8' }];
+    },
   });
 });
