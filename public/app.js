@@ -51,6 +51,12 @@
     { id: 'tungtube', name: 'TungTube', initials: 'T', color: 'pink', status: 'active', label: 'Activo', description: 'Lista TMDB + /api/play con HLS directo; IMDb vía Cinemeta.', formats: ['HLS'], example: 'tt0133093' },
     { id: 'moviebox', name: 'MovieBox', initials: 'M', color: 'cyan', status: 'active', label: 'Activo', description: 'movieboxonline.net: búsqueda por título y MP4360P–1080P con Referer.', formats: ['MP4'], example: 'tt0133093' },
     { id: 'uniquestream', name: 'UniqueStream', initials: 'U', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Anime; requiere enlaces o IDs propios y puede necesitar relay.', formats: ['HLS'], example: 'uniquestream:series:C5goYEDN' },
+    { id: 'cuevana3k', name: 'Cuevana3K', initials: 'C', color: 'violet', status: 'active', label: 'Activo', description: 'Latino/Castellano por título (IMDb); embeds FileMoon/Dood y reproductores externos.', formats: ['HLS', 'MP4', 'Embed'], example: 'tt0137523' },
+    { id: 'homecine', name: 'HomeCine', initials: 'H', color: 'cyan', status: 'active', label: 'Activo', description: 'Latino/Castellano por título (IMDb); iframes Fastream/FileMoon de sus pestañas.', formats: ['HLS', 'MP4', 'Embed'], example: 'tt0137523' },
+    { id: 'cuevana', name: 'Cuevana3', initials: 'C', color: 'pink', status: 'active', label: 'Activo', description: 'Latino/Castellano por título (IMDb); servidores VOE/FileMoon/Dood de Cuevana3.', formats: ['HLS', 'MP4', 'Embed'], example: 'tt0137523' },
+    { id: 'vidsrc', name: 'VidSrc', initials: 'V', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs TMDb; cadena RCP de vidsrcme con HLS directo y embed externo de respaldo.', formats: ['HLS', 'Embed'], example: 'tmdb:550' },
+    { id: '2embed', name: '2Embed', initials: '2', color: 'violet', status: 'active', label: 'Activo', description: 'Embed por ID IMDb; se abre como enlace externo si la página no trae el medio.', formats: ['Embed'], example: 'tt0137523' },
+    { id: 'unlimplay', name: 'Unlimplay', initials: 'U', color: 'orange', status: 'active', label: 'Activo', description: 'Embed latino por ID IMDb (/f/embed); enlace externo para el dispositivo.', formats: ['Embed'], example: 'tt0137523' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
   ];
@@ -163,7 +169,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -173,6 +179,12 @@
         if (host === 'movieboxonline.net') return 'moviebox';
         if (host === '7movies.mn' || host === '7movies.la' || host === '7movies.fyi') return 'sevenmovies';
         if (host === 'dramahq.tv') return 'dramahq';
+        if (host === 'cuevana3k.pro' || host.endsWith('.cuevana3k.pro')) return 'cuevana3k';
+        if (host === 'homecine.to' || host.endsWith('.homecine.to')) return 'homecine';
+        if (host === 'cuevana3.is' || host.endsWith('.cuevana3.is')) return 'cuevana';
+        if (host === 'unlimplay.com' || host.endsWith('.unlimplay.com')) return 'unlimplay';
+        if (host === '2embed.cc' || host === '2embed.skin' || host.endsWith('.2embed.cc')) return '2embed';
+        if (/^vidsrc(?:me)?\./.test(host) || host === 'vid-src.top') return 'vidsrc';
       } catch { /* invalid URL */ }
       return '';
     }
@@ -226,6 +238,7 @@
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
     movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', tungtube: 'tmdb:',
+    vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', cuevana: 'tmdb:', '2embed': 'tmdb:', unlimplay: 'tmdb:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
@@ -263,8 +276,8 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
@@ -275,7 +288,7 @@
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error('El ID y la fuente no coinciden. Cambia la fuente a Automática o usa un ID compatible.');

@@ -1,0 +1,485 @@
+// Extractores de hosts de vídeo (Fastream, FileMoon, DoodStream, StreamTape,
+// Uqload, VOE) portados de latam_scrapper (TMaldonado460): la misma lógica de
+// desempaquetado P.A.C.K.E.R. y de decodificación VOE, adaptada a
+// `fetchText` (topes de cuerpo, trace) y a la convención de opts del repo.
+//
+// Contrato: cada extractor devuelve { url, label, height?, referer } o null
+// y nunca lanza. Los tests mockean `fetchImpl`, así que el desempaquetado y
+// la decodificación quedan cubiertos sin red.
+import { fetchText } from './http.js';
+
+const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+function b36(n) {
+  let s = '';
+  let x = n;
+  while (x) {
+    s = BASE36[x % 36] + s;
+    x = Math.floor(x / 36);
+  }
+  return s || '0';
+}
+
+export function b64Decode(s) {
+  const clean = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+  return Buffer.from(clean, 'base64').toString('latin1');
+}
+
+/**
+ * Desempaqueta un eval P.A.C.K.E.R. clásico (p,a,c,k,e,d) sin ejecutarlo.
+ * Devuelve el JS desempaquetado o null si no hay bloque packed.
+ */
+export function unpackEval(packed) {
+  const m = String(packed || '').match(
+    /eval\(function\(p,a,c,k,e,d\)[\s\S]*?\}\('(.*?)',(\d+),(\d+),'([^']*)'\.split\('\|'\)/,
+  );
+  if (!m) return null;
+  const [, raw, , cStr, wordsStr] = m;
+  const count = parseInt(cStr, 10);
+  const dict = wordsStr.split('|');
+  let p = raw;
+  for (let i = count - 1; i >= 0; i -= 1) {
+    if (i < dict.length && dict[i]) {
+      p = p.replace(new RegExp(`\\b${b36(i)}\\b`, 'g'), dict[i]);
+    }
+  }
+  return p
+    .replace(/\\'/g, "'")
+    .replace(/\\\\/g, '\\')
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_s, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_s, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+/**
+ * Las playlists master de estos CDN llevan token de un solo uso, pero las
+ * variantes listadas dentro son reutilizables: se resuelve la de mayor
+ * resolución y se devuelve esa URL. Si el master no se puede leer se
+ * devuelve tal cual (el primer fetch del reproductor aún funcionaría).
+ */
+export async function resolveHlsMaster(masterUrl, referer, opts = {}) {
+  const fallback = { url: String(masterUrl) };
+  const res = await fetchText(String(masterUrl), {
+    referer,
+    timeoutMs: opts.hlsMasterTimeoutMs || 5000,
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  });
+  if (!res) return fallback;
+  const variants = [];
+  for (const m of res.text.matchAll(/RESOLUTION=(\d+)x(\d+)[^\n]*\n([^\n]+)/g)) {
+    const url = m[3].trim();
+    if (url && !url.startsWith('#')) variants.push({ height: parseInt(m[2], 10), url });
+  }
+  if (!variants.length) return fallback;
+  const best = variants.reduce((a, b) => (a.height > b.height ? a : b));
+  try {
+    return { url: new URL(best.url, String(masterUrl)).href, height: best.height };
+  } catch {
+    return fallback;
+  }
+}
+
+function pageTimeout(opts) {
+  return opts.hostTimeoutMs || 6000;
+}
+
+async function getText(url, referer, opts) {
+  return fetchText(url, {
+    referer,
+    timeoutMs: pageTimeout(opts),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  });
+}
+
+/* -------------------------------- Fastream ------------------------------- */
+
+export function isFastreamHost(host) {
+  return String(host || '').includes('fastream');
+}
+
+async function extractFastream(url, referer, opts) {
+  const ref = referer || url.origin;
+  const embedUrl = url.href.replace('/e/', '/embed-').replace('/d/', '/embed-');
+  const res = await getText(embedUrl, ref, opts);
+  if (!res || /No such file/i.test(res.text)) return null;
+  const unpacked = unpackEval(res.text);
+  const match = unpacked && unpacked.match(/file:\s*["'](https:[^"']+)["']/);
+  if (!match) return null;
+  const { url: best, height } = await resolveHlsMaster(match[1], ref, opts);
+  return { url: best, label: 'Fastream', height, referer: ref };
+}
+
+/* -------------------------------- FileMoon ------------------------------- */
+
+export const FILEMOON_HOST_RE =
+  /(^|\.)(filemoon\.(sx|art|com|org|net|info|xyz|top|cc|to)|1azayf9w\.xyz|222i8x\.lol|81u6xl9d\.xyz|8mhlloqo\.fun|96ar\.com|bf0skv\.org|boosteradx\.online|c1z39\.com|cinegrab\.com|f51rm\.com|furher\.in|kerapoxy\.cc|l1afav\.net|moonmov\.pro|smdfs40r\.skin|xcoic\.com|z1ekv717\.fun)$/;
+// Los clones de FileMoon rotan dominios .lol (p. ej. el servidor Hyper de Cuevana3K).
+export const FILEMOON_CLONE_RE = /\.lol$/;
+
+export function isFileMoonHost(host) {
+  return FILEMOON_HOST_RE.test(host) || FILEMOON_CLONE_RE.test(host);
+}
+
+async function extractFileMoon(url, referer, opts) {
+  const host = url.hostname.toLowerCase();
+  const isClone = FILEMOON_CLONE_RE.test(host) && !FILEMOON_HOST_RE.test(host);
+  const pathId = url.pathname.replace(/\/+$/, '').replace(/^\/(e|d|v)\//, '');
+  if (!pathId) return null;
+  const ref = referer || `https://${host}/`;
+
+  let html;
+  if (isClone) {
+    // Los clones embeben directamente en /v/{id} o /e/{id}.
+    const embedPath = url.pathname.startsWith('/v/') ? `/v/${pathId}` : `/e/${pathId}`;
+    const res = await getText(`https://${host}${embedPath}`, ref, opts);
+    if (!res) return null;
+    html = res.text;
+  } else {
+    let res = await getText(`https://${host}/d/${pathId}`, ref, opts);
+    if (!res) {
+      // Ruta nueva del reproductor: https://{host}/{id}/stream
+      res = await getText(`https://${host}/${pathId}/stream`, ref, opts);
+      const link = res && res.text.match(/<a\s+href="([^"]+)"/);
+      if (link && /m3u8|\.mp4/.test(link[1])) {
+        const streamUrl = link[1].replace(/&amp;/g, '&');
+        return { url: streamUrl, label: 'FileMoon', referer: ref };
+      }
+      return null;
+    }
+    html = res.text;
+  }
+
+  if (/Page not found/i.test(html)) return null;
+
+  // Iframes anidados (atrapadores de anuncios): el último manda.
+  const iframes = [...html.matchAll(/iframe.*?src=["'](.*?)[\"']/g)];
+  if (iframes.length) {
+    const iframeUrl = new URL(iframes[iframes.length - 1][1], `https://${host}/`);
+    const nested = await getText(iframeUrl.href, ref, opts);
+    if (nested) html = nested.text;
+  }
+
+  const unpacked = unpackEval(html) || html;
+  let match = unpacked.match(/file:\s*["']((?:https?:)?\/\/[^"']+\.m3u8[^"']*)["']/);
+  if (!match) match = unpacked.match(/file:\s*["'](https?:\/\/[^"']+)["']/);
+  if (!match) {
+    // Clones estilo pixibay: var links={"hls2":"https://…m3u8?…",…}
+    match = unpacked.match(/["']hls\d+["']\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/);
+  }
+  if (!match) return null;
+
+  let raw = match[1].replace(/\\\//g, '/');
+  if (raw.startsWith('//')) raw = `https:${raw}`;
+  const { url: best, height } = await resolveHlsMaster(raw, ref, opts);
+  return { url: best, label: 'FileMoon', height, referer: ref };
+}
+
+/* ------------------------------- DoodStream ------------------------------ */
+
+const DOOD_HOSTS = new Set(['doodstream.com', 'myvidplay.com', 'playmogo.com']);
+export const DOOD_DOMAIN_RE =
+  /(^|\.)(dood|d0000?d|d0o0d|do0od|doood|doooood|doods?|ds2play|ds2video|dsvplay|vidply|all3do|do7go|doply|vide0|vvide0|d-s)\.(to|watch|so|cx|la|ws|sh|pm|wf|re|yt|li|work|pro|stream|com|co|net|club)$/;
+
+export function isDoodStreamHost(host) {
+  return DOOD_DOMAIN_RE.test(host) || host === 'dood.to';
+}
+
+async function extractDoodStream(url, referer, opts) {
+  const videoId = url.pathname.replace(/\/+$/, '').split('/').pop();
+  if (!videoId) return null;
+  let host = url.hostname.toLowerCase();
+  if (!DOOD_HOSTS.has(host)) host = 'playmogo.com';
+
+  let webUrl = new URL(`https://${host}/d/${videoId}`);
+  let res = await getText(webUrl.href, `https://${host}/`, opts);
+  if (!res) return null;
+  if (res.url !== webUrl.href) {
+    const finalHost = new URL(res.url).hostname.toLowerCase();
+    webUrl = new URL(`https://${finalHost}/d/${videoId}`);
+    res = await getText(webUrl.href, `https://${finalHost}/`, opts);
+    if (!res) return null;
+  }
+
+  let html = res.text;
+  const iframeMatch = html.match(/<iframe\s+src="([^"]+)"/);
+  if (iframeMatch) {
+    const iframeUrl = new URL(iframeMatch[1], webUrl);
+    const inner = await getText(iframeUrl.href, webUrl.href, opts);
+    if (!inner) return null;
+    html = inner.text;
+  } else {
+    const inner = await getText(webUrl.href.replace('/d/', '/e/'), webUrl.href, opts);
+    if (!inner) return null;
+    html = inner.text;
+  }
+
+  const match = html.match(
+    /dsplayer\.hotkeys[^']+'([^']+).+?function\s*makePlay.+?return[^?]+([^"]+)/s,
+  );
+  if (!match) return null;
+
+  const token = match[2];
+  const passUrl = new URL(match[1], webUrl);
+  const pass = await getText(passUrl.href, webUrl.href, opts);
+  if (!pass) return null;
+
+  const src = pass.text.includes('cloudflarestorage.') ? pass.text.trim() : pass.text + token + String(Date.now());
+  if (!/^https?:/.test(src)) return null;
+  return { url: src, label: 'DoodStream', referer: webUrl.href };
+}
+
+/* ------------------------------- Streamtape ------------------------------ */
+
+export const STREAMTAPE_HOST_RE =
+  /(^|\.)(streamtape|strtape|streamta|strcloud|strtpe|scloud|stape|shavetape|streamadblockplus|streamadblocker|tapewithadblock|adblocktape|antiadtape|tapeblocker|streamnoads|tapeadvertisement|tapeadsenjoyer|watchadsontape|tpead|advertape|gettapeads|advtpe)\.(com|cloud|net|pe|site|link|cc|online|fun|cash|to|xyz|org|wiki|club|me|art)$/;
+
+export function isStreamtapeHost(host) {
+  return STREAMTAPE_HOST_RE.test(host) || host === 'streamtape.com';
+}
+
+// El src de StreamTape viene como concatenación JS de literales con
+// .substring(n) ocasionales: '//srv/' + 'ZZget_video…'.substring(2).
+// Se interpreta literal a literal (equivalente a la intención del
+// decodeSrc de referencia, pero válido para cualquier forma de comillas).
+function decodeStreamtapeSrc(raw) {
+  const text = String(raw || '');
+  let out = '';
+  const literalRe = /(["'])((?:(?!\1)[\s\S])*)\1((?:\s*\.substring\(\d+\))*)/g;
+  let match;
+  while ((match = literalRe.exec(text))) {
+    let chunk = match[2];
+    for (const sub of match[3].matchAll(/substring\((\d+)\)/g)) {
+      chunk = chunk.slice(parseInt(sub[1], 10));
+    }
+    out += chunk;
+  }
+  return out;
+}
+
+async function extractStreamtape(url, referer, opts) {
+  const videoId = url.pathname.replace(/\/+$/, '').split('/').pop();
+  if (!videoId) return null;
+  const host = url.hostname.toLowerCase();
+  const webUrl = new URL(`https://${host}/e/${videoId}`);
+  const ref = `https://${host}/`;
+
+  // 503 aquí es Cloudflare protegiendo el host: sin reintento, el dispatcher
+  // devuelve null y el llamante puede usar el embed externo.
+  const res = await getText(webUrl.href, ref, opts);
+  if (!res) return null;
+
+  const matches = [...res.text.matchAll(/ById\('.+?=\s*(["']\/\/[^;<]+)/g)];
+  const raw = matches.length ? matches[matches.length - 1][1] : undefined;
+  if (!raw) return null;
+
+  const decoded = decodeStreamtapeSrc(raw);
+  if (!decoded) return null;
+  let srcUrl = decoded + '&stream=1';
+  if (srcUrl.startsWith('//')) srcUrl = `https:${srcUrl}`;
+  const played = await getText(srcUrl, webUrl.href, opts);
+  if (!played || !/\.(mp4|m3u8)(\?|$)/.test(played.url)) return null;
+  return { url: played.url, label: 'Streamtape', referer: webUrl.href };
+}
+
+/* --------------------------------- Uqload -------------------------------- */
+
+export function isUqloadHost(host) {
+  return /(^|\.)uqload\./.test(host);
+}
+
+async function extractUqload(url, referer, opts) {
+  void referer;
+  const videoId = url.pathname.replace(/\/+$/, '').split('/').pop();
+  if (!videoId) return null;
+  const res = await getText(`https://uqload.vc/embed-${videoId}.html`, undefined, opts);
+  if (!res || /File Not Found/i.test(res.text)) return null;
+  const match = res.text.match(/sources:\s*\[\{\s*file:\s*['"]([^'"]+)['"]/);
+  if (!match) return null;
+  return { url: match[1], label: 'Uqload' };
+}
+
+/* ----------------------------------- VOE --------------------------------- */
+
+const VOE_EXTRA_DOMAINS = new Set([
+  '19turanosephantasia.com', '20demidistance9elongations.com', '30sensualizeexpression.com',
+  '321naturelikefurfuroid.com', '35volitantplimsoles5.com', '449unceremoniousnasoseptal.com',
+  '745mingiestblissfully.com', 'adrianmissionminute.com', 'alleneconomicmatter.com',
+  'antecoxalbobbing1010.com', 'apinchcaseation.com', 'audaciousdefaulthouse.com',
+  'availedsmallest.com', 'bigclatterhomesguideservice.com', 'boonlessbestselling244.com',
+  'bradleyviewdoctor.com', 'brittneystandardwestern.com', 'brucevotewithin.com',
+  'christopheruntilpoint.com', 'chromotypic.com', 'chuckle-tube.com',
+  'cindyeyefinal.com', 'counterclockwisejacky.com', 'crownmakermacaronicism.com',
+  'crystaltreatmenteast.com', 'cyamidpulverulence530.com', 'diananatureforeign.com',
+  'donaldlineelse.com', 'edwardarriveoften.com', 'erikcoldperson.com',
+  'figeterpiazine.com', 'fittingcentermondaysunday.com', 'fraudclatterflyingcar.com',
+  'gamoneinterrupted.com', 'generatesnitrosate.com', 'goofy-banana.com',
+  'graceaddresscommunity.com', 'greaseball6eventual20.com', 'guidon40hyporadius9.com',
+  'heatherdiscussionwhen.com', 'housecardsummerbutton.com', 'jamessoundcost.com',
+  'jamiesamewalk.com', 'jasminetesttry.com', 'jayservicestuff.com',
+  'jennifercertaindevelopment.com', 'jilliandescribecompany.com', 'johnalwayssame.com',
+  'jonathansociallike.com', 'josephseveralconcern.com', 'kathleenmemberhistory.com',
+  'kellywhatcould.com', 'kennethofficialitem.com', 'kristiesoundsimply.com',
+  'lancewhosedifficult.com', 'launchreliantcleaverriver.com', 'lauradaydo.com',
+  'lisatrialidea.com', 'loriwithinfamily.com', 'lukecomparetwo.com',
+  'lukesitturn.com', 'mariatheserepublican.com', 'matriculant401merited.com',
+  'maxfinishseveral.com', 'metagnathtuggers.com', 'michaelapplysome.com',
+  'mikaylaarealike.com', 'nathanfromsubject.com', 'nectareousoverelate.com',
+  'nonesnanking.com', 'paulkitchendark.com', 'realfinanceblogcenter.com',
+  'rebeccaneverbase.com', 'reputationsheriffkennethsand.com', 'richardsignfish.com',
+  'roberteachfinal.com', 'robertordercharacter.com', 'robertplacespace.com',
+  'sandratableother.com', 'sandrataxeight.com', 'scatch176duplicities.com',
+  'sethniceletter.com', 'shannonpersonalcost.com', 'simpulumlamerop.com',
+  'stevenimaginelittle.com', 'strawberriesporail.com', 'telyn610zoanthropy.com',
+  'timberwoodanotia.com', 'toddpartneranimal.com', 'toxitabellaeatrebates306.com',
+  'uptodatefinishconferenceroom.com', 'valeronevijao.com', 'walterprettytheir.com',
+  'wolfdyslectic.com', 'yodelswartlike.com',
+]);
+
+export function isVoeHost(host) {
+  return host.includes('voe') || host === 'smoki.cc' || VOE_EXTRA_DOMAINS.has(host);
+}
+
+function voeDecode(ct, lutsRaw) {
+  const lut = String(lutsRaw)
+    .slice(2, -2)
+    .split("','")
+    .map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  let txt = '';
+  for (const ch of String(ct)) {
+    let x = ch.charCodeAt(0);
+    if (x > 64 && x < 91) x = ((x - 52) % 26) + 65;
+    else if (x > 96 && x < 123) x = ((x - 84) % 26) + 97;
+    txt += String.fromCharCode(x);
+  }
+  for (const entry of lut) {
+    txt = txt.replace(new RegExp(entry, 'g'), '');
+  }
+  const first = b64Decode(txt);
+  const second = [...first].map((c) => String.fromCharCode(c.charCodeAt(0) - 3)).join('');
+  const third = b64Decode([...second].reverse().join(''));
+  return JSON.parse(third);
+}
+
+async function extractVoe(url, referer, opts) {
+  const ref = referer || url.origin;
+  let webUrl = url;
+  if (!webUrl.pathname.includes('/e/')) {
+    webUrl = new URL(`/e${webUrl.pathname}`, webUrl.origin);
+  }
+
+  let res = await getText(webUrl.href, ref, opts);
+  if (!res) return null;
+  let html = res.text;
+  while (html.includes('const currentUrl')) {
+    const redirect = html.match(/window\.location\.href\s*=\s*'([^']+)/);
+    if (!redirect) break;
+    webUrl = new URL(redirect[1], webUrl);
+    res = await getText(webUrl.href, ref, opts);
+    if (!res) return null;
+    html = res.text;
+  }
+
+  if (/An error occurred during encoding/i.test(html)) return null;
+
+  const heightMatch = html.match(/<b>(\d{3,})p<\/b>/);
+  const height = heightMatch ? parseInt(heightMatch[1], 10) : undefined;
+
+  // Variante moderna ofuscada: json">["…"]</script> + script externo con la LUT.
+  const modern = html.match(/json">\["([^"]+)"\]<\/script>\s*<script\s*src="([^"]+)/);
+  if (modern) {
+    const scriptUrl = new URL(modern[2], webUrl);
+    const script = await getText(scriptUrl.href, ref, opts);
+    const repl = script && script.text.match(/(\[(?:'\W{2}'[,\]]){1,9})/);
+    if (repl) {
+      try {
+        const decoded = voeDecode(modern[1], repl[1]);
+        const candidates = ['file', 'source', 'direct_access_url']
+          .filter((k) => typeof decoded[k] === 'string' && decoded[k])
+          .map((k) => decoded[k]);
+        if (candidates.length) {
+          candidates.sort((a, b) => {
+            const da = parseInt(a.match(/\d+/)?.[0] ?? '0', 10);
+            const db = parseInt(b.match(/\d+/)?.[0] ?? '0', 10);
+            return db - da;
+          });
+          return { url: candidates[0], label: 'VOE', height, referer: ref };
+        }
+      } catch {
+        // cae a las variantes legacy de abajo
+      }
+    }
+  }
+
+  const patterns = [
+    /mp4["']:\s*["']([^"']+)["'],\s*["']video_height["']:\s*(\d+)/,
+    /hls['"]:\s*['"]([^'"]+)/,
+    /hls["']:\s*["']([^"']+)["'],\s*["']video_height["']:\s*(\d+)/,
+  ];
+  for (const pattern of patterns) {
+    const m = html.match(pattern);
+    if (m && m[1]) {
+      return { url: m[1].replace(/\\\//g, '/'), label: 'VOE', height, referer: ref };
+    }
+  }
+  return null;
+}
+
+/* ------------------------------ Dispatcher ------------------------------- */
+
+const HOST_EXTRACTORS = [
+  { label: 'DoodStream', test: isDoodStreamHost, fn: extractDoodStream },
+  { label: 'Streamtape', test: isStreamtapeHost, fn: extractStreamtape },
+  { label: 'FileMoon', test: isFileMoonHost, fn: extractFileMoon },
+  { label: 'Uqload', test: isUqloadHost, fn: extractUqload },
+  { label: 'Fastream', test: isFastreamHost, fn: extractFastream },
+  { label: 'VOE', test: isVoeHost, fn: extractVoe },
+];
+
+const HOST_LABELS = [
+  [/fastream/i, 'Fastream'],
+  [/filemoon/i, 'FileMoon'],
+  [/dood|playmogo|myvidplay/i, 'DoodStream'],
+  [/streamtape|strtape|tape/i, 'Streamtape'],
+  [/uqload/i, 'Uqload'],
+  [/voe|smoki/i, 'VOE'],
+  [/streamwish|filemoon/i, 'Streamwish'],
+];
+
+/** Etiqueta legible del host para nombrar el stream (o el hostname). */
+export function hostLabelOf(rawUrl) {
+  let host = '';
+  try {
+    host = new URL(String(rawUrl)).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+  for (const [re, label] of HOST_LABELS) {
+    if (re.test(host)) return label;
+  }
+  return host.replace(/^www\./, '');
+}
+
+/**
+ * Extrae la URL directa de un embed de host conocido. Devuelve
+ * { url, label, height?, referer } o null si el host no se reconoce o la
+ * extracción falla (el llamante decide el respaldo externo).
+ */
+export async function extractHostStream(rawUrl, referer, opts = {}) {
+  let url;
+  try {
+    url = new URL(String(rawUrl));
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const host = url.hostname.toLowerCase();
+  const entry = HOST_EXTRACTORS.find((candidate) => candidate.test(host));
+  if (!entry) return null;
+  try {
+    return await entry.fn(url, referer, opts);
+  } catch {
+    return null;
+  }
+}
