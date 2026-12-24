@@ -358,7 +358,7 @@ export function createApp(options = {}) {
     }
     const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
     try {
-      const opts = { ...runtimeOpts, publicBase, providers: providerList };
+      const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
       const key = `${type}|${id}|${publicBase}`;
       const streams = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))

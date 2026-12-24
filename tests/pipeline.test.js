@@ -118,7 +118,7 @@ test('pipeline GnulaHD: omite hosters retirados y portales de descarga sin consu
     if (value.includes('/wp-json/gnrd/v1/player')) return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
     throw new Error('No se debe consultar ' + value);
   };
-  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl });
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl, validateMs: 0 });
   assert.deepEqual(streams.map((stream) => stream.url), [direct]);
   assert.equal(calls.length, 2);
 });
@@ -147,7 +147,7 @@ test('pipeline GnulaHD: Vidara se consulta en paralelo y no espera hosters retir
     }
     throw new Error('No se debe consultar ' + value);
   };
-  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl });
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl, validateMs: 0 });
   assert.deepEqual(streams.map((stream) => stream.url), ['https://cdn.example/first.m3u8', 'https://cdn.example/second.m3u8']);
   assert.equal(calls.length, 4);
 });

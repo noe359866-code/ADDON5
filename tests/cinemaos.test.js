@@ -11,6 +11,22 @@ function text(value = '', status = 200) {
   return new Response(value, { status, headers: { 'content-type': 'text/plain' } });
 }
 
+// La validación de streams sondea las URLs finales: las rutas de medio no
+// declaradas sirven un medio válido mínimo (playlist o cabecera MP4) para
+// que la sonda las verifique como vivas, igual que un CDN real.
+const MEDIA_PATH = /\.(?:m3u8|mpd|mp4|m4v|mov|mkv|webm|avi|ts|m2ts|mts|mpg|mpeg|wmv|flv|ogv|3gp)$/i;
+function mediaFixture(pathname) {
+  if (/\.m3u8$/i.test(pathname)) {
+    return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n', { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+  }
+  if (/\.mpd$/i.test(pathname)) {
+    return new Response('<?xml version="1.0"?><MPD></MPD>', { headers: { 'content-type': 'application/dash+xml' } });
+  }
+  const buf = Buffer.alloc(64, 0);
+  buf.write('ftypisom', 4, 'ascii');
+  return new Response(buf, { status: 206, headers: { 'content-type': 'video/mp4' } });
+}
+
 function mock(routes = {}) {
   const calls = [];
   const fetchImpl = async (input, init) => {
@@ -20,7 +36,12 @@ function mock(routes = {}) {
     const route = routes[key];
     if (route instanceof Error) throw route;
     if (typeof route === 'function') return route(url, init);
-    return route ?? text('');
+    if (route !== undefined && route !== null) return route;
+    try {
+      const { pathname } = new URL(url);
+      if (MEDIA_PATH.test(pathname)) return mediaFixture(pathname);
+    } catch { /* URL no válida: comportamiento anterior */ }
+    return text('');
   };
   return { calls, fetchImpl };
 }
@@ -101,7 +122,7 @@ test('CinemaOS reintenta sin caché si el primer render está vacío y conserva 
     direct: text('Finding sources'), reader: text('Finding sources'),
     retry: text(snapshot(episode, 'Game of Thrones', 'CinemaOS S01 · E01')),
   });
-  const streams = await resolveStreams('series', 'https://cinemaos.live/player/1399/1/1', { fetchImpl });
+  const streams = await resolveStreams('series', 'https://cinemaos.live/player/1399/1/1', { fetchImpl, validateMs: 0 });
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, episode);
   assert.equal(streams[0].title, 'Game of Thrones\nCinemaOS · Prism\nS01E01');
@@ -117,7 +138,7 @@ test('CinemaOS devuelve medios directos sin esperar al lector y no reintenta lí
     direct: text(`<video src="${movie}"></video>`),
     reader: (_url, init) => new Promise((resolve) => init.signal.addEventListener('abort', () => resolve(text('')), { once: true })),
   });
-  assert.equal((await resolveStreams('movie', 'cinemaos:278', { fetchImpl: direct.fetchImpl }))[0].url, movie);
+  assert.equal((await resolveStreams('movie', 'cinemaos:278', { fetchImpl: direct.fetchImpl, validateMs: 0 }))[0].url, movie);
   assert.equal(direct.calls.length, 2);
   assert.equal(direct.calls.find(({ url }) => url.startsWith('https://r.jina.ai/')).init.signal.aborted, true);
   const limited = mock({ direct: text('error', 403), reader: text('rate limit', 429) });

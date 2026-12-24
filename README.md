@@ -284,7 +284,16 @@ automático (`MP4HYDRA_BASE` fija uno). Solo películas: las series devuelven
 lista vacía.
 
 Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
-reproducción requeridas. Los archivos directos como MP4 o MKV se entregan sin
+reproducción requeridas. Antes de entregar, cada URL directa se sondea
+con un presupuesto corto (`STREAM_VALIDATE_MS`, 2 s): los streams con
+prueba objetiva de estar muertos (404/410, cuerpo vacío, HTML o JSON de
+error disfrazado, playlist HLS sin segmentos o segmento caído) se
+descartan, y los verificados (magia de contenedor, playlist con segmento
+vivo o manifiesto DASH) se ordenan primero. Los dudosos —403, timeout o
+formato no confirmado desde el servidor, típico de hosts que bloquean
+IPs de datacenter— se conservan detrás de los verificados, porque suelen
+funcionar para el usuario final. Los streams `externalUrl` nunca se
+sondean. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten un presupuesto de10 s por consulta.
@@ -343,6 +352,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s) |
+| `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales y se descartan los streams muertos objetivos (404/410, vacío, HTML/JSON de error, playlist o segmento caído); los verificados se entregan primero y los dudosos detrás (0 lo desactiva) |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
 | `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |

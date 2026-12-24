@@ -20,6 +20,7 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { resolveUnlimplay } from './unlimplay.js';
+import { validateStreams } from './validate.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
 // MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales; CineSrc solo
@@ -174,6 +175,14 @@ function deadlineMsOf(opts) {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_DEADLINE_MS;
 }
 
+// Presupuesto de la validación de streams (src/validate.js): 2000 ms por
+// defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código.
+function validateBudgetOf(opts) {
+  if (opts.validate === false || opts.streamValidate === false) return 0;
+  const n = Number(opts.validateMs ?? opts.streamValidateMs ?? process.env.STREAM_VALIDATE_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 10000) : 2000;
+}
+
 // Tope para esperar SOLO al primario cuando al vencer el deadline aún no hay
 // ningún stream: devolver [] a los 9 s descarta proveedores legítimos cuyo
 // presupuesto propio es mayor (CinemaOS admite 15 s con reintento lector).
@@ -227,6 +236,7 @@ function positiveInt(value, fallback) {
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
+  const startedAt = Date.now();
   const breakerThreshold = positiveInt(opts.breakerThreshold, 5);
   const breakerCooldownMs = positiveInt(opts.breakerCooldownMs, 20000);
   const slots = new Array(names.length + 1).fill(null);
@@ -301,7 +311,33 @@ export async function resolveStreams(type, rawId, opts = {}) {
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  const out = dedupe(slots.flatMap((slot) => slot || []));
+  let out = dedupe(slots.flatMap((slot) => slot || []));
+  // Validación previa a la entrega (src/validate.js): sondeo de cada stream
+  // directo con sus propias cabeceras; se descartan los muertos objetivos
+  // (404/410, errores disfrazados, playlists sin segmentos) y se ordena
+  // verificados → dudosos → externos. Presupuesto propio acotado; si el
+  // fan-out ya consumió el deadline esperando al primario (cap), se omite
+  // para no sumar latencia a una respuesta ya lenta.
+  const validateMs = validateBudgetOf(opts);
+  if (validateMs > 0 && out.length) {
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs <= deadlineMs + 4000) {
+      const { streams: validated, stats } = await validateStreams(out, {
+        fetchImpl: opts.fetchImpl,
+        trace: opts.trace,
+        budgetMs: validateMs,
+        timeoutMs: opts.probeTimeoutMs,
+        concurrency: opts.validateConcurrency,
+      });
+      if (Array.isArray(opts.trace)) {
+        opts.trace.push(`validación: ${stats.ok} verificados, ${stats.inconclusive} dudosos, ${stats.external} externos, ${stats.discarded} descartados`);
+      }
+      if (typeof opts.metrics?.countValidated === 'function') opts.metrics.countValidated(stats);
+      out = validated;
+    } else if (Array.isArray(opts.trace)) {
+      opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
+    }
+  }
   if (timedOut) {
     // Marca no enumerable: la caché de /stream acorta el TTL de los
     // parciales (no son el resultado completo) y JSON.stringify no la ve,

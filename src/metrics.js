@@ -18,6 +18,8 @@ export function createMetrics() {
     streamEmpty: 0,
     resolveErrors: 0,
     streamShed: 0,
+    streamValidated: 0,
+    streamDiscarded: 0,
   };
 
   // Latencia del event loop (deriva de un temporizador de 1 s): si el proceso
@@ -67,6 +69,10 @@ export function createMetrics() {
     },
     countResolveError: () => { counters.resolveErrors += 1; },
     countShed: () => { counters.streamShed += 1; },
+    countValidated: (stats) => {
+      counters.streamValidated += Number(stats?.ok) || 0;
+      counters.streamDiscarded += Number(stats?.discarded) || 0;
+    },
     snapshot,
   };
 }
