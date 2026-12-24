@@ -18,14 +18,32 @@
   const normalize = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const read = (key, fallback) => { try { const value = JSON.parse(localStorage.getItem(`flixlatam:${key}`)); return value ?? fallback; } catch { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(`flixlatam:${key}`, JSON.stringify(value)); } catch { /* private mode */ } };
-  const defaults = { light: false, compact: false, motion: true, disabled: false };
+  const defaults = { light: true, compact: false, motion: true, disabled: false };
   const stored = read('settings', {});
   const settings = { ...defaults, ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}) };
   const storedFavorites = read('favorites', []);
   const favorites = new Set(Array.isArray(storedFavorites) ? storedFavorites.filter((id) => typeof id === 'string') : []);
   const storedHistory = read('history', []);
   let history = Array.isArray(storedHistory) ? storedHistory.filter((row) => row && typeof row.id === 'string' && typeof row.type === 'string').slice(0, 15) : [];
-  const state = { titleFilter: 'all', genre: 'all', titleQuery: '', showAll: false, providerFilter: 'all', current: null, controller: null, searchIndex: -1, lastResult: null };
+  const state = { titleFilter: 'all', genre: 'all', titleQuery: '', showAll: false, providerFilter: 'all', current: null, controller: null, searchIndex: -1, lastResult: null, lastTarget: null };
+
+  // Idiomas de interfaz (7): diccionario en /i18n.js, persistido por usuario.
+  const I18N = window.RAPTOR_I18N || { es: {} };
+  const PROVIDER_TEXT = window.RAPTOR_PROVIDER_TEXT || {};
+  const UI_LANGS = ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi'];
+  const DOC_TITLES = { es: 'Tu centro de streams', en: 'Your stream hub', pt: 'Seu centro de streams', fr: 'Votre centre de flux', de: 'Deine Stream-Zentrale', it: 'Il tuo hub di stream', hi: 'आपका स्ट्रीम हब' };
+  const GENRE_KEY = { 'acción': 'genreAction', 'ciencia ficción': 'genreSciFi', drama: 'genreDrama', 'fantasía': 'genreFantasy' };
+  const storedLang = read('ui-lang', null);
+  const navLang = String(navigator.language || 'es').split('-')[0].toLowerCase();
+  let lang = UI_LANGS.includes(storedLang) ? storedLang : (UI_LANGS.includes(navLang) ? navLang : 'es');
+  function t(key, params) {
+    let text = (I18N[lang] && I18N[lang][key]) ?? I18N.es[key] ?? key;
+    if (params) for (const [name, value] of Object.entries(params)) text = text.split(`{${name}}`).join(String(value));
+    return text;
+  }
+  function providerText(provider) {
+    return (PROVIDER_TEXT[lang] && PROVIDER_TEXT[lang][provider.id]) || (PROVIDER_TEXT.es && PROVIDER_TEXT.es[provider.id]) || provider.description;
+  }
 
   const titles = [
     { id: 'fight-club', title: 'El club de la pelea', search: 'Fight Club', type: 'movie', year: '1999', genre: 'drama', tmdb: '550', imdb: 'tt0137523', image: 'fight-club', position: '50% 45%', badge: 'PELÍCULA', description: 'Drama · 1999' },
@@ -62,6 +80,11 @@
     { id: 'kaizoku', name: 'Kaizoku', initials: 'K', color: 'pink', status: 'active', label: 'Activo', description: 'Cine y series por ID TMDb; reproductor /watch/movie y fichas /show como enlace externo.', formats: ['Embed'], example: 'tmdb:278' },
     { id: 'framextv', name: 'FrameXTV', initials: 'F', color: 'cyan', status: 'active', label: 'Activo', description: 'Reproductor propio por ID TMDb (/watch); se abre como enlace externo.', formats: ['Embed'], example: 'tmdb:278' },
     { id: 'mapple', name: 'Mapple', initials: 'M', color: 'orange', status: 'active', label: 'Activo', description: 'HLS/MP4 directo de sus hosters (Zeus, Poseidon…) por ID TMDb, con subtítulos.', formats: ['HLS', 'MP4'], example: 'tmdb:278' },
+    { id: 'moanatv', name: 'MoanaTV', initials: 'M', color: 'teal', status: 'active', label: 'Activo', description: 'Directo de su API (servidores Mikasa, Hange 4K… y Levi con doblajes Hindi/Tamil). Sin pase anti-bot solo responde Levi.', formats: ['HLS', 'MP4'], example: 'moanatv:278' },
+    { id: 'chillflix', name: 'Chillflix', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'Directo de /api/stream-cache y cinepro en chillflix.pw, por ID TMDb.', formats: ['HLS', 'MP4'], example: 'chillflix:278' },
+    { id: 'kissbae', name: 'KissBae', initials: 'K', color: 'rose', status: 'active', label: 'Activo', description: 'Dramas asiáticos: directo vía VidBolt por ID TMDb y servidores de su página (Vidozen, VidZen, VidLy, VidLux). Solo temporada 1.', formats: ['HLS', 'MP4'], example: 'kissbae:289517' },
+    { id: 'bingebox', name: 'BingeBox', initials: 'B', color: 'violet', status: 'active', label: 'Activo', description: 'Espejo de PopcornMovies: directo vía playToken + /api/sources. Detrás de Cloudflare: necesita cf_clearance válida en el servidor.', formats: ['HLS', 'MP4'], example: 'bingebox:278' },
+    { id: 'zxcstream', name: 'ZXCStream', initials: 'Z', color: 'indigo', status: 'active', label: 'Activo', description: 'Descubre su backend por los portales y pide token firmado (SHA-512) a sus servidores Icarus, Berkas, Orion… por ID TMDb.', formats: ['HLS', 'MP4'], example: 'zxcstream:278' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
   ];
@@ -82,9 +105,9 @@
     $('setting-motion').checked = Boolean(settings.motion);
     $('setting-disabled').checked = Boolean(settings.disabled);
     $('theme-toggle').replaceChildren(icon(settings.light ? 'moon' : 'sun'));
-    $('theme-toggle').setAttribute('aria-label', settings.light ? 'Activar modo oscuro' : 'Activar modo claro');
-    $('theme-toggle').setAttribute('title', settings.light ? 'Activar modo oscuro' : 'Activar modo claro');
-    document.querySelector('meta[name="theme-color"]').content = settings.light ? '#f3f5fb' : '#080a12';
+    $('theme-toggle').setAttribute('aria-label', settings.light ? t('themeDark') : t('themeLight'));
+    $('theme-toggle').setAttribute('title', settings.light ? t('themeDark') : t('themeLight'));
+    document.querySelector('meta[name="theme-color"]').content = settings.light ? '#f8fafc' : '#0b1220';
     save('settings', settings);
   }
 
@@ -118,7 +141,7 @@
     const grid = $('title-grid'); grid.replaceChildren();
     $('titles-empty').hidden = visible.length !== 0;
     $('favorite-count').textContent = String(favorites.size);
-    $('show-all').replaceChildren(document.createTextNode(state.showAll ? 'Ver menos ' : 'Ver todos '), icon('arrow'));
+    $('show-all').replaceChildren(document.createTextNode(`${t(state.showAll ? 'showLess' : 'showAll')} `), icon('arrow'));
     $('show-all').hidden = visible.length <= 4 && !state.showAll;
     for (const title of state.showAll ? visible : visible.slice(0, 4)) {
       const card = el('article', 'title-card');
@@ -126,20 +149,20 @@
       card.append(image);
       const top = el('div', 'title-card-top');
       const favorite = button('', `favorite-button${favorites.has(title.id) ? ' saved' : ''}`, 'heart');
-      favorite.setAttribute('aria-label', `${favorites.has(title.id) ? 'Quitar de' : 'Añadir a'} favoritos: ${title.title}`);
+      favorite.setAttribute('aria-label', t(favorites.has(title.id) ? 'favRemoveAria' : 'favAddAria', { title: title.title }));
       favorite.setAttribute('aria-pressed', String(favorites.has(title.id)));
-      favorite.title = favorites.has(title.id) ? 'Quitar de favoritos' : 'Añadir a favoritos';
+      favorite.title = favorites.has(title.id) ? t('favRemove') : t('favAdd');
       favorite.addEventListener('click', () => {
         if (favorites.has(title.id)) favorites.delete(title.id); else favorites.add(title.id);
         save('favorites', [...favorites]); renderTitles();
-        toast(favorites.has(title.id) ? 'Añadido a favoritos' : 'Eliminado de favoritos');
+        toast(t(favorites.has(title.id) ? 'addedFav' : 'removedFav'));
       });
-      top.append(el('span', 'title-type', title.badge), favorite);
-      const body = el('div', 'title-card-body'); body.append(el('h3', '', title.title), el('p', '', title.description));
+      top.append(el('span', 'title-type', t(title.type === 'series' ? 'badgeSeries' : 'badgeMovie')), favorite);
+      const body = el('div', 'title-card-body'); body.append(el('h3', '', title.title), el('p', '', `${t(GENRE_KEY[title.genre] || 'genreDrama')} · ${title.year}`));
       const actions = el('div', 'title-card-actions');
-      const test = button('Probar streams', 'button button-primary', 'play');
+      const test = button(t('testStreamsBtn'), 'button button-primary', 'play');
       test.addEventListener('click', () => loadTitle(title));
-      const details = button('Ver ID', 'button button-secondary', 'info');
+      const details = button(t('viewIdBtn'), 'button button-secondary', 'info');
       details.addEventListener('click', () => toast(`IMDb: ${title.imdb} · TMDb: ${title.tmdb}`));
       actions.append(test, details); body.append(actions); card.append(top, body); grid.append(card);
     }
@@ -149,23 +172,25 @@
     const visible = providers.filter((provider) => (settings.disabled || provider.status !== 'disabled' || state.providerFilter === 'disabled') && (state.providerFilter === 'all' || provider.status === state.providerFilter));
     const grid = $('provider-grid'); grid.replaceChildren();
     const count = providers.filter((provider) => provider.status === 'active').length;
-    $('provider-summary').textContent = `${count} activos · 1 condicional${settings.disabled || state.providerFilter === 'disabled' ? ' · 2 no activos' : ''}`;
-    $('provider-toggle').replaceChildren(document.createTextNode(settings.disabled ? 'Ocultar no activos ' : 'Ver no activos '), icon('arrow'));
+    $('provider-summary').textContent = `${t('providersActiveN', { n: count })} · ${t('providersConditionalN')}${settings.disabled || state.providerFilter === 'disabled' ? ` · ${t('providersInactiveN', { n: 2 })}` : ''}`;
+    $('provider-toggle').replaceChildren(document.createTextNode(`${t(settings.disabled ? 'hideInactive' : 'showInactive')} `), icon('arrow'));
+    const statCount = $('stat-providers-count'); if (statCount) statCount.textContent = String(count);
+    const navCount = $('nav-providers-count'); if (navCount) navCount.textContent = String(count);
     for (const provider of visible) {
       const card = el('article', 'provider-card'); card.id = `provider-${provider.id}`;
       const top = el('div', 'provider-top');
-      const copy = el('div'); copy.append(el('h3', '', provider.name), el('small', '', provider.id === '4movie' ? 'IMDb / TMDb' : provider.id === 'uniquestream' ? 'Anime · fuera del manifiesto' : provider.status === 'disabled' ? 'Referencia' : 'Integración'));
-      top.append(el('span', `provider-logo ${provider.color}`, provider.initials), copy, el('span', `provider-status ${provider.status}`, provider.label));
+      const copy = el('div'); copy.append(el('h3', '', provider.name), el('small', '', provider.id === '4movie' ? 'IMDb / TMDb' : provider.id === 'uniquestream' ? t('provAnimeNote') : provider.status === 'disabled' ? t('provReference') : t('provIntegration')));
+      top.append(el('span', `provider-logo ${provider.color}`, provider.initials), copy, el('span', `provider-status ${provider.status}`, t(`status${provider.status[0].toUpperCase()}${provider.status.slice(1)}`)));
       const bottom = el('div', 'provider-bottom'); const tags = el('div', 'format-tags');
       provider.formats.forEach((format) => tags.append(el('span', 'format-tag', format)));
       const actions = el('div', 'provider-actions');
       if (provider.example) {
-        const test = button('', 'icon-button', 'terminal'); test.title = `Probar ${provider.name}`; test.setAttribute('aria-label', `Probar ${provider.name}`);
+        const test = button('', 'icon-button', 'terminal'); test.title = t('testProvider', { name: provider.name }); test.setAttribute('aria-label', t('testProvider', { name: provider.name }));
         test.addEventListener('click', () => { loadExample(provider.example, (provider.id === 'uniquestream' || provider.id === 'dramahq') ? 'series' : 'movie', provider.id); }); actions.append(test);
       }
-      const info = button('', 'icon-button', 'info'); info.title = `Información de ${provider.name}`; info.setAttribute('aria-label', `Información de ${provider.name}`);
-      info.addEventListener('click', () => toast(provider.description)); actions.append(info);
-      bottom.append(tags, actions); card.append(top, el('p', '', provider.description), bottom); grid.append(card);
+      const info = button('', 'icon-button', 'info'); info.title = t('infoProvider', { name: provider.name }); info.setAttribute('aria-label', t('infoProvider', { name: provider.name }));
+      info.addEventListener('click', () => toast(providerText(provider))); actions.append(info);
+      bottom.append(tags, actions); card.append(top, el('p', '', providerText(provider)), bottom); grid.append(card);
     }
   }
 
@@ -174,7 +199,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|kissbae\.com|bingebox\.st|popcornmovies\.st|zxcstream\.(?:com|xyz)|zxcprime\.xyz|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -193,6 +218,11 @@
         if (host === 'kaizoku.site' || host.endsWith('.kaizoku.site')) return 'kaizoku';
         if (host === 'framextv.app' || host.endsWith('.framextv.app')) return 'framextv';
         if (host === 'mapple.fun' || host.endsWith('.mapple.fun')) return 'mapple';
+        if (host === 'moanatv.live' || host.endsWith('.moanatv.live')) return 'moanatv';
+        if (host === 'chillflix.lol' || host.endsWith('.chillflix.lol') || host === 'chillflix.pw' || host.endsWith('.chillflix.pw')) return 'chillflix';
+        if (host === 'kissbae.com' || host.endsWith('.kissbae.com')) return 'kissbae';
+        if (host === 'bingebox.st' || host.endsWith('.bingebox.st') || host === 'popcornmovies.st' || host.endsWith('.popcornmovies.st')) return 'bingebox';
+        if (host === 'zxcstream.com' || host.endsWith('.zxcstream.com') || host === 'zxcstream.xyz' || host.endsWith('.zxcstream.xyz') || host === 'zxcprime.xyz') return 'zxcstream';
         if (host === '2embed.cc' || host === '2embed.skin' || host.endsWith('.2embed.cc')) return '2embed';
         if (/^vidsrc(?:me)?\./.test(host) || host === 'vid-src.top') return 'vidsrc';
       } catch { /* invalid URL */ }
@@ -253,11 +283,11 @@
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
   function numericTarget(provider, digits) {
-    if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio (uniquestream:…), no un ID TMDb.');
-    if (provider === 'gnulahd') throw new Error('GnulaHD usa slugs (gnulahd:el-club-de-la-pelea) o su URL, no un ID TMDb.');
-    if (provider === 'dramahq') throw new Error('DramaHQ busca por título: usa un ID IMDb (tt…) o la URL de dramahq.tv.');
-    if (provider === 'mp4hydra') throw new Error('MP4Hydra busca por título: usa un ID IMDb (tt…) o un slug mp4hydra:…');
-    if (provider === 'moviebox') throw new Error('MovieBox usa un ID IMDb (tt…) o la URL de movieboxonline.net, no un TMDb numérico.');
+    if (provider === 'uniquestream') throw new Error(t('errUniqTmdb'));
+    if (provider === 'gnulahd') throw new Error(t('errGnuTmdb'));
+    if (provider === 'dramahq') throw new Error(t('errDramaTitle'));
+    if (provider === 'mp4hydra') throw new Error(t('errMp4Title'));
+    if (provider === 'moviebox') throw new Error(t('errMovieboxImdb'));
     return `${NUMERIC_PREFIX[provider] || '4movie:'}${digits}`;
   }
 
@@ -265,14 +295,14 @@
     let raw = $('resolver-id').value.trim();
     const type = $('resolver-type').value;
     const provider = $('resolver-provider').value;
-    if (!raw) throw new Error('Introduce un ID o un enlace.');
-    if (provider === 'mp4hydra' && type === 'series') throw new Error('MP4Hydra solo publica películas. Cambia la fuente o el tipo.');
+    if (!raw) throw new Error(t('errNoId'));
+    if (provider === 'mp4hydra' && type === 'series') throw new Error(t('errMp4MoviesOnly'));
     const known = providerFrom(raw);
     // Dominio sin esquema («4movie.in/movie/278») → URL completa.
     if (known && !/^https?:\/\//i.test(raw) && /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(raw)) raw = `https://${raw}`;
     if (/^https?:\/\//i.test(raw)) {
       let url;
-      try { url = new URL(raw); } catch { throw new Error('El enlace no es válido.'); }
+      try { url = new URL(raw); } catch { throw new Error(t('errInvalidLink')); }
       // Episodio por query solo donde el parser lo lee; GnulaHD, DramaHQ y
       // UniqueStream ya llevan temporada/episodio en la ruta.
       const queryEpisode = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'sevenmovies', 'movy', 'cinesrc', 'oneflow'].includes(known);
@@ -286,14 +316,14 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
-      if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) throw new Error('Esta fuente necesita un ID TMDb numérico, no un IMDb tt….');
-      if (provider === 'gnulahd') throw new Error('GnulaHD usa slugs o su URL, no un ID IMDb. Pega la URL de la ficha.');
-      if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio (uniquestream:…), no un IMDb.');
+      if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) throw new Error(t('errTmdbNeeded'));
+      if (provider === 'gnulahd') throw new Error(t('errGnuImdb'));
+      if (provider === 'uniquestream') throw new Error(t('errUniqOwn'));
     }
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
@@ -301,7 +331,7 @@
       const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
-      else throw new Error('El ID y la fuente no coinciden. Cambia la fuente a Automática o usa un ID compatible.');
+      else throw new Error(t('errMismatch'));
     }
     if (/^\d{1,12}$/.test(raw)) {
       raw = numericTarget(provider, raw);
@@ -311,13 +341,13 @@
       if (provider === 'gnulahd') raw = `gnulahd:${raw}`;
       else if (provider === 'mp4hydra') raw = `mp4hydra:${raw}`;
       else if (provider === 'uniquestream') raw = `uniquestream:${type === 'series' ? 'series:' : 'movie:'}${raw}`;
-      else if (provider !== 'auto') throw new Error('Con un slug suelto solo funcionan GnulaHD, MP4Hydra y UniqueStream. Pega un ID tt…, un alias o una URL.');
+      else if (provider !== 'auto') throw new Error(t('errSlugOnly'));
     }
     if (type === 'series') {
       const season = Number($('resolver-season').value); const episode = Number($('resolver-episode').value);
-      if (!Number.isInteger(season) || season < 0 || season > 999999 || !Number.isInteger(episode) || episode < 1 || episode > 999999) throw new Error('Introduce una temporada y un episodio válidos.');
-      if (known === 'mp4hydra') throw new Error('MP4Hydra solo publica películas. Cambia la fuente o el tipo.');
-      if (/^uniquestream:(?:watch|episode|movie):/i.test(raw)) throw new Error('Para un episodio de UniqueStream usa el alias uniquestream:series:ID o un enlace de episodio.');
+      if (!Number.isInteger(season) || season < 0 || season > 999999 || !Number.isInteger(episode) || episode < 1 || episode > 999999) throw new Error(t('errSeasonEpisode'));
+      if (known === 'mp4hydra') throw new Error(t('errMp4MoviesOnly'));
+      if (/^uniquestream:(?:watch|episode|movie):/i.test(raw)) throw new Error(t('errUniqEpisode'));
       if (/^uniquestream:series:[^:]+$/i.test(raw)) raw += `:${season}:${episode}`;
       else if (/^(?:tt\d{6,12}|[a-z0-9][a-z0-9-]*:(?:(?:movie|tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw) && !/:\d+:\d+$/.test(raw)) raw += `:${season}:${episode}`;
       else if (/^gnulahd:(.+)$/i.test(raw) && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
@@ -328,26 +358,26 @@
 
   function emptyResult(title, description, symbol = 'terminal') {
     const box = el('div', 'result-empty'); const badge = el('span', 'result-empty-icon'); badge.append(icon(symbol));
-    box.append(badge, el('h3', '', title), el('p', '', description), el('span', 'result-empty-note', 'Sin iframes · Sin páginas de descarga'));
+    box.append(badge, el('h3', '', title), el('p', '', description), el('span', 'result-empty-note', t('noIframesNote')));
     return box;
   }
 
-  function resetResult() { $('resolver-results').replaceChildren(emptyResult('El siguiente stream empieza aquí', 'Introduce un ID o usa un ejemplo. Los enlaces compatibles aparecerán en este panel.')); }
+  function resetResult() { $('resolver-results').replaceChildren(emptyResult(t('resultEmptyTitle'), t('resultEmptyDesc'))); }
 
   function setBusy(busy) {
-    const submit = $('resolve-button'); submit.disabled = busy; submit.replaceChildren(busy ? el('span', 'spinner') : icon('bolt'), el('span', '', busy ? 'Resolviendo…' : 'Resolver streams')); $('cancel-resolve').hidden = !busy;
+    const submit = $('resolve-button'); submit.disabled = busy; submit.replaceChildren(busy ? el('span', 'spinner') : icon('bolt'), el('span', '', busy ? t('resolving') : t('resolveBtn'))); $('cancel-resolve').hidden = !busy;
   }
 
   function renderHistory() {
     const list = $('activity-list'); list.replaceChildren();
     if (!history.length) {
-      const empty = el('div', 'activity-empty'); const copy = el('div'); copy.append(el('strong', '', 'Aún no hay actividad'), el('p', '', 'Las pruebas del resolver aparecerán aquí.')); empty.append(icon('clock'), copy); list.append(empty); return;
+      const empty = el('div', 'activity-empty'); const copy = el('div'); copy.append(el('strong', '', t('activityEmptyTitle')), el('p', '', t('activityEmptyText'))); empty.append(icon('clock'), copy); list.append(empty); return;
     }
     for (const row of history) {
       const item = el('div', 'activity-row'); const badge = el('span', 'activity-icon'); badge.append(icon(row.count ? 'play' : 'terminal'));
-      const copy = el('div'); copy.append(el('strong', '', row.id), el('small', '', `${row.type === 'series' ? 'Serie' : 'Película'} · ${row.count ? `${row.count} ${row.count === 1 ? 'stream' : 'streams'}` : 'Sin streams'}`));
-      const time = el('span', 'activity-time', Number.isFinite(row.at) ? new Date(row.at).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : '');
-      const retry = button('Repetir', 'text-button', 'refresh'); retry.addEventListener('click', () => { loadExample(row.id, row.type); $('resolver-form').requestSubmit(); });
+      const copy = el('div'); copy.append(el('strong', '', row.id), el('small', '', `${row.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${row.count ? t(row.count === 1 ? 'streamsCountOne' : 'streamsCountMany', { n: row.count }) : t('noStreamsWord')}`));
+      const time = el('span', 'activity-time', Number.isFinite(row.at) ? new Date(row.at).toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' }) : '');
+      const retry = button(t('retryBtn'), 'text-button', 'refresh'); retry.addEventListener('click', () => { loadExample(row.id, row.type); $('resolver-form').requestSubmit(); });
       item.append(badge, copy, time, retry); list.append(item);
     }
   }
@@ -407,7 +437,7 @@
     closePlayer();
     $('player-title').textContent = stream.name || 'Stream';
     $('player-open').href = stream.url;
-    $('player-copy').onclick = () => copyText(stream.url, 'Enlace copiado');
+    $('player-copy').onclick = () => copyText(stream.url, t('linkCopied'));
     const note = $('player-note');
     note.textContent = ''; note.hidden = true;
     const video = $('player-video');
@@ -418,7 +448,7 @@
       activeHls.attachMedia(video);
       activeHls.on(window.Hls.Events.ERROR, (_event, data) => {
         if (data && data.fatal) {
-          note.textContent = 'No se pudo reproducir en el navegador: el proveedor puede exigir cabeceras propias o bloquear CORS. Copia el enlace y úsalo en Stremio.';
+          note.textContent = t('playerNoteHlsFail');
           note.hidden = false;
         }
       });
@@ -427,7 +457,7 @@
     } else if (!isHls) {
       video.src = stream.url;
     } else {
-      note.textContent = 'Este navegador no puede reproducir HLS (sin soporte de MediaSource ni HLS nativo). Copia el enlace y úsalo en Stremio o VLC.';
+      note.textContent = t('playerNoteNoHls');
       note.hidden = false;
     }
     // Subtítulos externos del proveedor como <track> (los incrustados en el
@@ -439,12 +469,12 @@
       track.kind = 'subtitles';
       track.src = sub.url;
       track.srclang = String(sub.lang || 'und').slice(0, 12);
-      track.label = String(sub.label || sub.lang || 'Subtítulo').slice(0, 60);
+      track.label = String(sub.label || sub.lang || t('subtitleWord')).slice(0, 60);
       if (index === 0) track.default = true;
       video.append(track);
     });
     if (note.hidden && needsNativeHeaders(stream)) {
-      note.textContent = 'Este stream pide cabeceras especiales (Referer/Origin): el navegador no puede enviarlas y el proveedor puede responder 403. En Stremio sí se reproduce con ellas.';
+      note.textContent = t('playerNoteHeaders');
       note.hidden = false;
     }
     openDialog('player-dialog');
@@ -461,11 +491,11 @@
     // servidor sí había resuelto uno. Se aceptan ambos enlaces.
     const streams = (Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream));
     if (!streams.length) {
-      box.append(emptyResult('No se encontraron streams', 'El proveedor puede estar temporalmente inaccesible o no tener este título. Prueba otro ID o fuente.', 'search'));
+      box.append(emptyResult(t('noStreamsTitle'), t('noStreamsDesc'), 'search'));
     } else {
-      const header = el('div', 'result-header'); header.append(el('strong', '', `${streams.length} ${streams.length === 1 ? 'stream encontrado' : 'streams encontrados'}`));
-      const tools = el('div', 'result-tools'); const copy = button('', 'icon-button', 'copy'); copy.title = 'Copiar resultado JSON'; copy.setAttribute('aria-label', 'Copiar resultado JSON'); copy.addEventListener('click', () => copyText(JSON.stringify(data, null, 2), 'Resultado copiado'));
-      const download = button('', 'icon-button', 'download'); download.title = 'Descargar resultado JSON'; download.setAttribute('aria-label', 'Descargar resultado JSON'); download.addEventListener('click', () => downloadJson(data, 'raptor-streams.json')); tools.append(copy, download); header.append(tools); box.append(header);
+      const header = el('div', 'result-header'); header.append(el('strong', '', t(streams.length === 1 ? 'foundOne' : 'foundMany', { n: streams.length })));
+      const tools = el('div', 'result-tools'); const copy = button('', 'icon-button', 'copy'); copy.title = t('copyJson'); copy.setAttribute('aria-label', t('copyJson')); copy.addEventListener('click', () => copyText(JSON.stringify(data, null, 2), t('resultCopied')));
+      const download = button('', 'icon-button', 'download'); download.title = t('downloadJson'); download.setAttribute('aria-label', t('downloadJson')); download.addEventListener('click', () => downloadJson(data, 'raptor-streams.json')); tools.append(copy, download); header.append(tools); box.append(header);
       const list = el('div', 'stream-list');
       streams.forEach((stream) => {
         const href = streamHref(stream);
@@ -473,17 +503,17 @@
         const card = el('article', 'stream-card'); const top = el('div', 'stream-card-top'); top.append(el('strong', '', stream.name || 'Stream'));
         const format = streamFormat(stream); if (format) top.append(el('span', 'stream-format', format));
         const q = quality(stream); if (q) top.append(el('span', 'stream-quality', q));
-        if (external) top.append(el('span', 'stream-external', 'Enlace externo'));
+        if (external) top.append(el('span', 'stream-external', t('externalLink')));
         if (!external && Array.isArray(stream.subtitles) && stream.subtitles.length) top.append(el('span', 'stream-external', `CC · ${stream.subtitles.length}`));
         card.append(top);
         if (stream.title) card.append(el('p', '', stream.title));
-        if (!external && needsNativeHeaders(stream)) card.append(el('p', 'stream-note', 'Requiere cabeceras del proveedor (Referer/Origin) al reproducir: en Stremio funciona; en el navegador el proveedor puede responder 403.'));
+        if (!external && needsNativeHeaders(stream)) card.append(el('p', 'stream-note', t('streamHeadersNote')));
         const bottom = el('div', 'stream-card-bottom'); const url = el('span', 'stream-url', href); url.title = href;
         if (playableInWeb(stream)) {
-          const play = button('', 'icon-button', 'play'); play.title = 'Reproducir en la web'; play.setAttribute('aria-label', 'Reproducir stream en la web'); play.addEventListener('click', () => openPlayer(stream)); bottom.append(play);
+          const play = button('', 'icon-button', 'play'); play.title = t('playWeb'); play.setAttribute('aria-label', t('playWeb')); play.addEventListener('click', () => openPlayer(stream)); bottom.append(play);
         }
-        const copyStream = button('', 'icon-button', 'copy'); copyStream.title = external ? 'Copiar enlace externo' : 'Copiar enlace'; copyStream.setAttribute('aria-label', 'Copiar enlace del stream'); copyStream.addEventListener('click', () => copyText(href, external ? 'Enlace externo copiado' : 'Enlace copiado'));
-        const open = el('a', 'icon-button'); open.href = href; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.title = external ? 'Abrir reproductor externo' : 'Abrir enlace directo'; open.setAttribute('aria-label', external ? 'Abrir reproductor externo' : 'Abrir enlace del stream'); open.append(icon('external'));
+        const copyStream = button('', 'icon-button', 'copy'); copyStream.title = t(external ? 'copyLinkExternal' : 'copyLink'); copyStream.setAttribute('aria-label', t('copyStreamAria')); copyStream.addEventListener('click', () => copyText(href, t(external ? 'linkExternalCopied' : 'linkCopied')));
+        const open = el('a', 'icon-button'); open.href = href; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.title = t(external ? 'openExternal' : 'openDirect'); open.setAttribute('aria-label', t('openStreamAria')); open.append(icon('external'));
         bottom.append(url, copyStream, open); card.append(bottom); list.append(card);
       });
       box.append(list);
@@ -492,7 +522,7 @@
     // README): la caja técnica solo aparece si la respuesta la trae.
     const hasDebug = Number.isFinite(data.elapsedMs) || (Array.isArray(data.fetches) && data.fetches.length > 0) || (Array.isArray(data.trace) && data.trace.length > 0);
     if (hasDebug) {
-      const details = el('details', 'debug-box'); const summary = el('summary', '', `Detalles técnicos · ${Number.isFinite(data.elapsedMs) ? `${data.elapsedMs} ms` : ''} · ${Array.isArray(data.fetches) ? data.fetches.length : 0} consultas`); const content = el('pre', '', JSON.stringify({ id: target.raw, type: target.type, elapsedMs: data.elapsedMs, fetches: data.fetches || [], trace: data.trace || [] }, null, 2)); details.append(summary, content); box.append(details);
+      const details = el('details', 'debug-box'); const summary = el('summary', '', `${t('techDetails')} · ${Number.isFinite(data.elapsedMs) ? `${data.elapsedMs} ms` : ''} · ${t('techQueries', { n: Array.isArray(data.fetches) ? data.fetches.length : 0 })}`); const content = el('pre', '', JSON.stringify({ id: target.raw, type: target.type, elapsedMs: data.elapsedMs, fetches: data.fetches || [], trace: data.trace || [] }, null, 2)); details.append(summary, content); box.append(details);
     }
     return streams.length;
   }
@@ -503,7 +533,7 @@
     let target;
     try { target = formatTarget(); } catch (error) { toast(error.message, true); return; }
     const controller = new AbortController(); state.controller = controller; setBusy(true);
-    const box = $('resolver-results'); box.replaceChildren(emptyResult('Buscando streams compatibles…', 'Consultando el proveedor. Esta operación puede tardar unos segundos.', 'refresh'));
+    const box = $('resolver-results'); box.replaceChildren(emptyResult(t('searchingTitle'), t('searchingDesc'), 'refresh'));
     // El timeout se marca aparte: AbortSignal.reason no existe en Safari
     // antiguo y un timeout se anunciaba como «prueba cancelada».
     let timedOut = false;
@@ -518,34 +548,35 @@
         try { const body = await response.json(); if (body && body.error) detail = ` (${body.error})`; } catch { /* respuesta sin cuerpo */ }
         if (response.status === 429) {
           const retry = response.headers.get('retry-after');
-          throw new Error(`El servidor está limitando las peticiones${retry ? `; reintenta en ${retry} s` : ''}.${detail}`);
+          throw new Error(`${t('errRateLimitedA')}${retry ? `; ${t('errRetryIn', { s: retry })}` : ''}.${detail}`);
         }
-        throw new Error(`El servidor respondió ${response.status}${detail}.`);
+        throw new Error(`${t('errServerResponded', { status: response.status })}${detail}.`);
       }
       const data = await response.json();
-      if (!data || !Array.isArray(data.streams)) throw new Error('El servidor devolvió una respuesta no válida.');
+      if (!data || !Array.isArray(data.streams)) throw new Error(t('errInvalidResponse'));
       if (state.controller !== controller) return;
       const count = renderResult(data, target);
+      state.lastTarget = target;
       remember({ id: target.raw, type: target.type }, count);
-      if (count) toast(`${count} ${count === 1 ? 'stream encontrado' : 'streams encontrados'}`);
+      if (count) toast(t(count === 1 ? 'foundOne' : 'foundMany', { n: count }));
     } catch (error) {
       if (state.controller !== controller) return;
       if (controller.signal.aborted) {
-        box.replaceChildren(emptyResult(timedOut ? 'Tiempo de espera agotado' : 'Prueba cancelada', timedOut ? 'El servidor tardó demasiado. Inténtalo de nuevo o prueba otro proveedor.' : 'Puedes iniciar otra búsqueda cuando quieras.', 'clock'));
-        if (timedOut) toast('El servidor tardó demasiado en responder.', true);
-      } else { box.replaceChildren(emptyResult('No se pudo consultar el servidor', 'Comprueba tu conexión e inténtalo de nuevo.', 'info')); toast(error.message || 'No se pudo consultar el servidor.', true); }
+        box.replaceChildren(emptyResult(timedOut ? t('errTimeoutTitle') : t('errCancelledTitle'), timedOut ? t('errTimeoutDesc') : t('errCancelledDesc'), 'clock'));
+        if (timedOut) toast(t('timeoutToast'), true);
+      } else { box.replaceChildren(emptyResult(t('errUnreachableTitle'), t('errUnreachableDesc'), 'info')); toast(error.message || t('errUnreachableTitle'), true); }
     } finally { clearTimeout(timer); if (state.controller === controller) { state.controller = null; setBusy(false); } }
   }
 
-  async function copyText(text, message = 'Copiado al portapapeles') {
+  async function copyText(text, message) {
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
       else {
         const field = el('textarea'); field.value = text; field.style.position = 'fixed'; field.style.opacity = '0'; document.body.append(field); field.select();
         if (!document.execCommand('copy')) throw new Error('copy failed'); field.remove();
       }
-      toast(message);
-    } catch { toast('No se pudo copiar. Selecciona el texto y cópialo manualmente.', true); }
+      toast(message || t('copied'));
+    } catch { toast(t('copyFailed'), true); }
   }
 
   function downloadJson(value, filename) {
@@ -603,9 +634,9 @@
     const query = normalize($('global-search').value.trim()); const box = $('search-results'); box.replaceChildren(); state.searchIndex = -1;
     if (!query) { hideSearch(); return; }
     // Sin resultados de proveedores: la sección está oculta y no se listan.
-    const found = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? 'Serie' : 'Película'} · ${title.year}`, type: 'title', item: title })).slice(0, 6);
-    if (/^(?:tt\d+|\d+|[a-z]+:|https?:)/i.test(query)) found.unshift({ title: `Resolver “${$('global-search').value.trim()}”`, detail: 'Abrir en el resolver', type: 'id', item: $('global-search').value.trim() });
-    if (!found.length) { box.append(el('div', 'search-empty', 'Sin coincidencias. Puedes introducir un ID en el resolver.')); box.hidden = false; return; }
+    const found = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${title.year}`, type: 'title', item: title })).slice(0, 6);
+    if (/^(?:tt\d+|\d+|[a-z]+:|https?:)/i.test(query)) found.unshift({ title: t('searchResolveFor', { q: $('global-search').value.trim() }), detail: t('searchOpenResolver'), type: 'id', item: $('global-search').value.trim() });
+    if (!found.length) { box.append(el('div', 'search-empty', t('searchNoMatch'))); box.hidden = false; return; }
     found.forEach((result) => {
       const item = button('', 'search-result', result.type === 'provider' ? 'layers' : result.type === 'id' ? 'terminal' : 'film'); const copy = el('span'); copy.append(el('strong', '', result.title), el('small', '', result.detail)); item.append(copy);
       item.addEventListener('click', () => { hideSearch(); $('global-search').value = ''; if (result.type === 'title') loadTitle(result.item); else if (result.type === 'provider') { if (result.item.example) loadExample(result.item.example, result.item.id === 'uniquestream' ? 'series' : 'movie'); else { state.providerFilter = 'disabled'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); scrollToSection('proveedores'); } } else loadExample(result.item); }); box.append(item);
@@ -613,12 +644,12 @@
   }
 
   async function health() {
-    const dot = $('health-dot'); const label = $('health-label'); dot.className = 'status-dot checking'; label.textContent = 'Comprobando';
+    const dot = $('health-dot'); const label = $('health-label'); dot.className = 'status-dot checking'; label.textContent = t('healthChecking');
     const started = performance.now(); const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 7000);
     try {
       const response = await fetch('/health', { cache: 'no-store', signal: controller.signal }); if (!response.ok) throw new Error('unhealthy'); const data = await response.json(); if (!data.ok) throw new Error('unhealthy');
-      dot.className = 'status-dot'; label.textContent = 'En línea'; const latency = Math.round(performance.now() - started); $('latency-value').replaceChildren(document.createTextNode(`${latency} `), el('span', '', 'ms'));
-    } catch { dot.className = 'status-dot offline'; label.textContent = 'Sin conexión'; $('latency-value').replaceChildren(document.createTextNode('— '), el('span', '', 'ms')); }
+      dot.className = 'status-dot'; label.textContent = t('healthOnline'); const latency = Math.round(performance.now() - started); $('latency-value').replaceChildren(document.createTextNode(`${latency} `), el('span', '', 'ms'));
+    } catch { dot.className = 'status-dot offline'; label.textContent = t('healthOffline'); $('latency-value').replaceChildren(document.createTextNode('— '), el('span', '', 'ms')); }
     finally { clearTimeout(timer); }
   }
 
@@ -627,7 +658,7 @@
     try { const response = await fetch('/manifest.json'); if (!response.ok) return; const data = await response.json(); if (data.version) all('[data-version]').forEach((node) => { node.textContent = data.version; }); } catch { /* keep bundled version */ }
   }
 
-  function setNav(id) { all('[data-nav]').forEach((node) => { node.classList.toggle('active', node.dataset.nav === id); const dot = node.querySelector('.nav-dot'); if (dot) dot.remove(); if (node.dataset.nav === id) node.append(el('span', 'nav-dot')); }); const names = { inicio: 'Inicio', explorar: 'Explorar', proveedores: 'Proveedores', resolver: 'Resolver', actividad: 'Actividad' }; $('breadcrumb-current').textContent = names[id] || 'Inicio'; }
+  function setNav(id) { all('[data-nav]').forEach((node) => { node.classList.toggle('active', node.dataset.nav === id); const dot = node.querySelector('.nav-dot'); if (dot) dot.remove(); if (node.dataset.nav === id) node.append(el('span', 'nav-dot')); }); const names = { inicio: t('navInicio'), explorar: t('navExplorar'), proveedores: t('navProveedores'), resolver: t('navResolver'), actividad: t('navActividad') }; $('breadcrumb-current').textContent = names[id] || t('navInicio'); }
 
   function closeMenu() { $('sidebar').classList.remove('open'); $('sidebar-backdrop').classList.remove('open'); $('menu-toggle').setAttribute('aria-expanded', 'false'); }
 
@@ -635,11 +666,12 @@
   all('[data-open-settings]').forEach((node) => node.addEventListener('click', () => openDialog('settings-dialog')));
   all('[data-open-shortcuts]').forEach((node) => node.addEventListener('click', () => openDialog('shortcuts-dialog')));
   all('dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close(); } }));
-  $('copy-manifest').addEventListener('click', () => copyText($('manifest-url').value, 'URL del manifiesto copiada'));
-  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch('/manifest.json'); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast('No se pudo descargar el manifiesto.', true); } });
+  $('copy-manifest').addEventListener('click', () => copyText($('manifest-url').value, t('manifestCopied')));
+  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch('/manifest.json'); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
   $('theme-toggle').addEventListener('click', setTheme);
+  $('lang-select').addEventListener('change', (event) => { lang = event.target.value; save('ui-lang', lang); applyLanguage(); });
   [['setting-light', 'light'], ['setting-compact', 'compact'], ['setting-motion', 'motion'], ['setting-disabled', 'disabled']].forEach(([id, field]) => $(id).addEventListener('change', (event) => { settings[field] = event.target.checked; applySettings(); if (field === 'disabled') { if (!settings.disabled && state.providerFilter === 'disabled') { state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); } renderProviders(); } }));
-  $('reset-settings').addEventListener('click', () => { Object.assign(settings, defaults); applySettings(); state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); toast('Preferencias restablecidas'); });
+  $('reset-settings').addEventListener('click', () => { Object.assign(settings, defaults); applySettings(); state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); toast(t('settingsReset')); });
   all('[data-title-filter]').forEach((node) => node.addEventListener('click', () => { state.titleFilter = node.dataset.titleFilter; activeTab('[data-title-filter]', state.titleFilter, 'titleFilter'); renderTitles(); }));
   all('[data-provider-filter]').forEach((node) => node.addEventListener('click', () => { state.providerFilter = node.dataset.providerFilter; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); }));
   document.querySelector('[data-favorites-nav]').addEventListener('click', (event) => { event.preventDefault(); state.titleFilter = 'favorites'; activeTab('[data-title-filter]', state.titleFilter, 'titleFilter'); renderTitles(); scrollToSection('explorar'); setNav('explorar'); closeMenu(); });
@@ -649,11 +681,11 @@
   $('resolver-form').addEventListener('submit', resolve);
   $('resolver-id').addEventListener('input', syncInput);
   $('resolver-type').addEventListener('change', episodeFields);
-  $('resolver-provider').addEventListener('change', () => { const raw = $('resolver-id').value.trim(); const known = providerFrom(raw); if (known && known !== $('resolver-provider').value && $('resolver-provider').value !== 'auto' && /^(?:https?:\/\/|(?:www\.)?[a-z].*\.)/i.test(raw)) { $('resolver-provider').value = known; toast('La URL determina la fuente. Usa un ID para elegir otra.'); } });
+  $('resolver-provider').addEventListener('change', () => { const raw = $('resolver-id').value.trim(); const known = providerFrom(raw); if (known && known !== $('resolver-provider').value && $('resolver-provider').value !== 'auto' && /^(?:https?:\/\/|(?:www\.)?[a-z].*\.)/i.test(raw)) { $('resolver-provider').value = known; toast(t('urlSourceToast')); } });
   all('[data-example]').forEach((node) => node.addEventListener('click', () => loadExample(node.dataset.example)));
   $('cancel-resolve').addEventListener('click', () => { if (state.controller) state.controller.abort('user'); });
   $('clear-resolver').addEventListener('click', () => { if (state.controller) { const controller = state.controller; state.controller = null; controller.abort('user'); } setBusy(false); $('resolver-form').reset(); episodeFields(); resetResult(); state.lastResult = null; });
-  $('clear-history').addEventListener('click', () => { history = []; save('history', history); renderHistory(); toast('Historial borrado'); });
+  $('clear-history').addEventListener('click', () => { history = []; save('history', history); renderHistory(); toast(t('historyCleared')); });
   $('global-search').addEventListener('input', renderSearch);
   $('global-search').addEventListener('focus', renderSearch);
   $('global-search').addEventListener('keydown', (event) => {
@@ -666,14 +698,33 @@
   $('menu-toggle').addEventListener('click', () => { const open = !$('sidebar').classList.contains('open'); $('sidebar').classList.toggle('open', open); $('sidebar-backdrop').classList.toggle('open', open); $('menu-toggle').setAttribute('aria-expanded', String(open)); });
   $('sidebar-backdrop').addEventListener('click', closeMenu);
   all('[data-nav], .brand').forEach((node) => node.addEventListener('click', () => { if (node.dataset.nav) setNav(node.dataset.nav); closeMenu(); }));
-  $('health-pill').addEventListener('click', () => { health(); toast('Actualizando estado del servidor'); });
+  $('health-pill').addEventListener('click', () => { health(); toast(t('healthRefreshing')); });
   document.addEventListener('keydown', (event) => {
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if ((event.key === '/' && !typing) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')) { event.preventDefault(); $('global-search').focus(); }
     if (event.key === 'Escape') { closeMenu(); hideSearch(); }
   });
 
-  applySettings(); renderTitles(); renderProviders(); renderHistory(); health(); manifest();
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    document.title = `Raptor · ${DOC_TITLES[lang] || DOC_TITLES.es}`;
+    all('[data-i18n]').forEach((node) => { node.textContent = t(node.dataset.i18n); });
+    all('[data-i18n-attr]').forEach((node) => {
+      for (const pair of String(node.dataset.i18nAttr || '').split(';')) {
+        const [attr, key] = pair.split(':').map((part) => part.trim());
+        if (attr && key) node.setAttribute(attr, t(key));
+      }
+    });
+    $('lang-select').value = lang;
+    applySettings();
+    renderTitles(); renderProviders(); renderHistory();
+    if (state.lastResult && state.lastTarget) renderResult(state.lastResult, state.lastTarget); else resetResult();
+    const activeNav = document.querySelector('[data-nav].active');
+    setNav(activeNav ? activeNav.dataset.nav : 'inicio');
+    health();
+  }
+
+  applyLanguage(); manifest();
   setInterval(() => { health(); }, 30000);
   if (location.hash) setNav(location.hash.slice(1));
   if ('IntersectionObserver' in window) {

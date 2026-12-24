@@ -12,6 +12,11 @@ import { resolveMapple } from './mapple.js';
 import { resolveCineSrc } from './cinesrc.js';
 import { resolveZoryva } from './zoryva.js';
 import { resolveUnlimplay } from './unlimplay.js';
+import { resolveMoanaTV } from './moanatv.js';
+import { resolveChillflix } from './chillflix.js';
+import { resolveKissbae } from './kissbae.js';
+import { resolveBingeBox } from './bingebox.js';
+import { resolveZxcStream } from './zxcstream.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -43,7 +48,19 @@ import { applyLanguageConfig } from './languages.js';
 // entregan nada. Cualquier externalUrl que otro proveedor genere como
 // respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
 // Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
-// entienden.
+// entienden. MoanaTV extrae de su API stream.lfmx.app (tokens por servidor
+// + Levi vía Rivestream con doblajes etiquetados; sin pase anti-bot solo
+// responde Levi) y Chillflix de /api/stream-cache y /api/cinepro/sources
+// de chillflix.pw, descartando la respuesta señuelo «advertise».
+// KissBae resuelve vía VidBolt por TMDB (token de página → /api/resolve)
+// y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
+// BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
+// /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
+// para la IP del servidor (BINGEBOX_CF_CLEARANCE), sin ella no aporta.
+// ZXCStream descubre su backend por los portales (base cacheada 10 min),
+// pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
+// entre despliegues, así que puede dejar de aportar sin aviso.
+// VidLy y VidLux, con sus cifrados). Solo temporada 1.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -65,6 +82,11 @@ export const EXTRA_PROVIDERS = {
   cinesrc: resolveCineSrc,
   zoryva: resolveZoryva,
   unlimplay: resolveUnlimplay,
+  moanatv: resolveMoanaTV,
+  chillflix: resolveChillflix,
+  kissbae: resolveKissbae,
+  bingebox: resolveBingeBox,
+  zxcstream: resolveZxcStream,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="es" data-theme="dark">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0a08">
+  <meta name="theme-color" content="#f8fafc">
   <meta name="description" content="Raptor: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Raptor · Tu centro de streams">
-  <meta property="og:description" content="Add-on de Stremio que resuelve HLS, MP4 y archivos compatibles desde 13 fuentes. Sin catálogo, sin publicidad.">
+  <meta property="og:description" content="Add-on de Stremio que resuelve HLS, MP4 y archivos compatibles desde múltiples fuentes. Sin catálogo, sin publicidad.">
   <meta property="og:image" content="/assets/logo.png">
   <meta name="twitter:card" content="summary_large_image">
   <title>Raptor · Tu centro de streams</title>
@@ -17,10 +17,11 @@
   <link rel="preload" href="/assets/hero.jpg" as="image">
   <link rel="stylesheet" href="/styles.css">
   <script src="/vendor/hls.min.js" defer></script>
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+  <a class="skip-link" href="#contenido" data-i18n="skipLink">Saltar al contenido</a>
 
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/></symbol>
@@ -58,56 +59,58 @@
     <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
       <a class="brand" href="#inicio" aria-label="Raptor inicio">
         <span class="brand-mark"><img src="/assets/logo.png" alt="" width="42" height="42"></span>
-        <span class="brand-copy"><strong>Raptor</strong><small>STREMIO ADD-ON</small></span>
+        <span class="brand-copy"><strong>Raptor</strong><small data-i18n="brandTag">STREMIO ADD-ON</small></span>
       </a>
 
-      <div class="nav-label">WORKSPACE</div>
+      <div class="nav-label" data-i18n="navWorkspace">WORKSPACE</div>
       <nav class="nav-list">
-        <a class="nav-link active" href="#inicio" data-nav="inicio"><svg class="icon"><use href="#i-home"/></svg><span>Inicio</span><span class="nav-dot"></span></a>
-        <a class="nav-link" href="#explorar" data-nav="explorar"><svg class="icon"><use href="#i-grid"/></svg><span>Explorar</span></a>
-        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span>Proveedores</span><span class="nav-count">13</span></a>
-        <a class="nav-link" href="#resolver" data-nav="resolver"><svg class="icon"><use href="#i-terminal"/></svg><span>Resolver</span></a>
-        <a class="nav-link" href="#explorar" data-favorites-nav><svg class="icon"><use href="#i-heart"/></svg><span>Favoritos</span><span class="nav-count" id="favorite-count">0</span></a>
-        <a class="nav-link" href="#actividad" data-nav="actividad"><svg class="icon"><use href="#i-activity"/></svg><span>Actividad</span></a>
+        <a class="nav-link active" href="#inicio" data-nav="inicio"><svg class="icon"><use href="#i-home"/></svg><span data-i18n="navHome">Inicio</span><span class="nav-dot"></span></a>
+        <a class="nav-link" href="#explorar" data-nav="explorar"><svg class="icon"><use href="#i-grid"/></svg><span data-i18n="navExplore">Explorar</span></a>
+        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span data-i18n="navProviders">Proveedores</span><span class="nav-count" id="nav-providers-count">29</span></a>
+        <a class="nav-link" href="#resolver" data-nav="resolver"><svg class="icon"><use href="#i-terminal"/></svg><span data-i18n="navResolver">Resolver</span></a>
+        <a class="nav-link" href="#explorar" data-favorites-nav><svg class="icon"><use href="#i-heart"/></svg><span data-i18n="navFavorites">Favoritos</span><span class="nav-count" id="favorite-count">0</span></a>
+        <a class="nav-link" href="#actividad" data-nav="actividad"><svg class="icon"><use href="#i-activity"/></svg><span data-i18n="navActivity">Actividad</span></a>
       </nav>
 
-      <div class="nav-label">LEGAL</div>
+      <div class="nav-label" data-i18n="navLegal">LEGAL</div>
       <nav class="nav-list" aria-label="Políticas del sitio">
-        <a class="nav-link" href="/privacidad"><svg class="icon"><use href="#i-shield"/></svg><span>Privacidad</span></a>
-        <a class="nav-link" href="/terminos"><svg class="icon"><use href="#i-info"/></svg><span>Términos de uso</span></a>
-        <a class="nav-link" href="/cookies"><svg class="icon"><use href="#i-settings"/></svg><span>Cookies</span></a>
-        <a class="nav-link" href="/dmca"><svg class="icon"><use href="#i-film"/></svg><span>Derechos de autor</span></a>
+        <a class="nav-link" href="/privacidad"><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="legalPrivacy">Privacidad</span></a>
+        <a class="nav-link" href="/terminos"><svg class="icon"><use href="#i-info"/></svg><span data-i18n="legalTerms">Términos de uso</span></a>
+        <a class="nav-link" href="/cookies"><svg class="icon"><use href="#i-settings"/></svg><span data-i18n="legalCookies">Cookies</span></a>
+        <a class="nav-link" href="/dmca"><svg class="icon"><use href="#i-film"/></svg><span data-i18n="legalDmca">Derechos de autor</span></a>
       </nav>
-
-      <div class="sidebar-card">
-        <div class="sidebar-card-icon"><svg class="icon"><use href="#i-bolt"/></svg></div>
-        <strong>Listo para Beamup</strong>
-        <p>Tu add-on, siempre a un clic de Stremio.</p>
-        <button class="button button-primary button-small" data-open-install>Instalar ahora <svg class="icon"><use href="#i-arrow"/></svg></button>
-      </div>
 
       <div class="sidebar-footer">
-        <button class="nav-link settings-link" data-open-settings><svg class="icon"><use href="#i-settings"/></svg><span>Preferencias</span></button>
-        <div class="version-line"><span class="status-dot"></span><span>v<span data-version>1.0.0</span></span><span>Solo streams</span></div>
+        <button class="nav-link settings-link" data-open-settings><svg class="icon"><use href="#i-settings"/></svg><span data-i18n="preferences">Preferencias</span></button>
+        <div class="version-line"><span class="status-dot"></span><span>v<span data-version>1.0.0</span></span><span data-i18n="onlyStreams">Solo streams</span></div>
       </div>
     </aside>
-    <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Cerrar menú"></button>
+    <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Cerrar menú" data-i18n-attr="aria-label:closeMenuAria"></button>
 
     <main class="main" id="contenido">
       <header class="topbar">
-        <button class="icon-button mobile-menu" id="menu-toggle" aria-label="Abrir menú"><svg class="icon"><use href="#i-menu"/></svg></button>
-        <div class="breadcrumb"><span>Panel</span><svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Inicio</strong></div>
+        <button class="icon-button mobile-menu" id="menu-toggle" aria-label="Abrir menú" data-i18n-attr="aria-label:openMenuAria"><svg class="icon"><use href="#i-menu"/></svg></button>
+        <div class="breadcrumb"><span data-i18n="panel">Panel</span><svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Inicio</strong></div>
         <div class="global-search">
           <svg class="icon"><use href="#i-search"/></svg>
-          <input id="global-search" type="search" placeholder="Buscar títulos o IDs…" autocomplete="off" aria-label="Buscar títulos o IDs" aria-controls="search-results">
+          <input id="global-search" type="search" placeholder="Buscar títulos o IDs…" autocomplete="off" aria-label="Buscar títulos o IDs" aria-controls="search-results" data-i18n-attr="placeholder:searchPh;aria-label:searchAria">
           <kbd>/</kbd>
           <div class="search-results" id="search-results" hidden></div>
         </div>
         <div class="topbar-actions">
-          <button class="health-pill" id="health-pill" title="Actualizar estado del servidor"><span class="status-dot" id="health-dot"></span><span id="health-label">Comprobando</span></button>
+          <button class="health-pill" id="health-pill" title="Actualizar estado del servidor" data-i18n-attr="title:healthRefreshing"><span class="status-dot" id="health-dot"></span><span id="health-label">Comprobando</span></button>
+          <select class="lang-select" id="lang-select" aria-label="Idioma de la interfaz" data-i18n-attr="aria-label:uiLanguageAria">
+            <option value="es">Español</option>
+            <option value="en">English</option>
+            <option value="pt">Português</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="it">Italiano</option>
+            <option value="hi">हिन्दी</option>
+          </select>
           <button class="icon-button" id="theme-toggle" aria-label="Cambiar tema" title="Cambiar tema"><svg class="icon"><use href="#i-sun"/></svg></button>
-          <button class="icon-button" data-open-shortcuts aria-label="Atajos de teclado" title="Atajos"><svg class="icon"><use href="#i-info"/></svg></button>
-          <div class="avatar" title="Raptor"><img src="/assets/logo.png" alt="Raptor"></div>
+          <button class="icon-button" data-open-shortcuts aria-label="Atajos de teclado" title="Atajos" data-i18n-attr="aria-label:shortcutsAria"><svg class="icon"><use href="#i-info"/></svg></button>
+          <button class="button button-primary button-small topbar-install" data-open-install><svg class="icon"><use href="#i-bolt"/></svg><span data-i18n="installNow">Instalar ahora</span></button>
         </div>
       </header>
 
@@ -116,103 +119,102 @@
           <div class="hero-image"></div>
           <div class="hero-shade"></div>
           <div class="hero-content">
-            <div class="eyebrow"><span class="eyebrow-dot"></span> Raptor <span class="eyebrow-separator">/</span> TU CENTRO DE STREAMS STREMIO</div>
-            <h1 id="hero-title">Todo tu cine.<br><span>Un solo add-on.</span></h1>
-            <p>Explora fuentes, resuelve enlaces y lleva tus películas y series a Stremio. Rápido, limpio y sin abrir reproductores.</p>
+            <div class="eyebrow"><span class="eyebrow-dot"></span><span data-i18n="heroEyebrow">Raptor / TU CENTRO DE STREAMS STREMIO</span></div>
+            <h1 id="hero-title"><span data-i18n="heroTitleA">Todo tu cine.</span><br><span data-i18n="heroTitleB">Un solo add-on.</span></h1>
+            <p data-i18n="heroText">Explora fuentes, resuelve enlaces y lleva tus películas y series a Stremio. Rápido, limpio y sin abrir reproductores.</p>
             <div class="hero-actions">
-              <button class="button button-primary" data-open-install><svg class="icon"><use href="#i-play"/></svg> Instalar en Stremio</button>
-              <a class="button button-secondary" href="#resolver"><svg class="icon"><use href="#i-terminal"/></svg> Probar resolver</a>
+              <button class="button button-primary" data-open-install><svg class="icon"><use href="#i-play"/></svg><span data-i18n="installStremio">Instalar en Stremio</span></button>
+              <a class="button button-secondary" href="#resolver"><svg class="icon"><use href="#i-terminal"/></svg><span data-i18n="tryResolver">Probar resolver</span></a>
             </div>
-            <div class="hero-meta"><span><svg class="icon"><use href="#i-shield"/></svg> Sin catálogo ni publicidad</span><span><svg class="icon"><use href="#i-bolt"/></svg> Beamup ready</span></div>
+            <div class="hero-meta"><span><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="heroMetaNoCatalog">Sin catálogo ni publicidad</span></span><span><svg class="icon"><use href="#i-bolt"/></svg><span data-i18n="heroMetaBeamup">Beamup ready</span></span></div>
           </div>
-          <div class="hero-badge"><span class="hero-badge-icon"><svg class="icon"><use href="#i-sparkles"/></svg></span><div><strong>Experiencia premium</strong><small>HLS · MP4 · MKV</small></div></div>
         </section>
 
-        <section class="stats-grid" aria-label="Resumen del add-on">
-          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small>Fuentes integradas</small><strong>13 <span>activas</span></strong></div><span class="stat-trend">+6 recientes</span></article>
-          <article class="stat-card"><span class="stat-icon cyan"><svg class="icon"><use href="#i-film"/></svg></span><div><small>Formatos</small><strong>HLS <span>/ MP4 / MKV</span></strong></div></article>
-          <article class="stat-card"><span class="stat-icon orange"><svg class="icon"><use href="#i-bolt"/></svg></span><div><small>Respuesta del servidor</small><strong id="latency-value">— <span>ms</span></strong></div></article>
-          <article class="stat-card"><span class="stat-icon pink"><svg class="icon"><use href="#i-shield"/></svg></span><div><small>Modo del add-on</small><strong>Solo <span>streams</span></strong></div></article>
+        <section class="stats-grid" aria-label="Resumen del add-on" data-i18n-attr="aria-label:statsAria">
+          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small data-i18n="statSources">Fuentes integradas</small><strong><span id="stat-providers-count">29</span> <span data-i18n="statActive">activas</span></strong></div></article>
+          <article class="stat-card"><span class="stat-icon cyan"><svg class="icon"><use href="#i-film"/></svg></span><div><small data-i18n="statFormats">Formatos</small><strong>HLS <span>/ MP4 / MKV</span></strong></div></article>
+          <article class="stat-card"><span class="stat-icon orange"><svg class="icon"><use href="#i-bolt"/></svg></span><div><small data-i18n="statResponse">Respuesta del servidor</small><strong id="latency-value">— <span>ms</span></strong></div></article>
+          <article class="stat-card"><span class="stat-icon pink"><svg class="icon"><use href="#i-shield"/></svg></span><div><small data-i18n="statMode">Modo del add-on</small><strong data-i18n="onlyStreams">Solo streams</strong></div></article>
         </section>
 
         <section class="section" id="explorar" aria-labelledby="explore-title">
-          <div class="section-heading"><div><div class="section-kicker">DESCUBRE</div><h2 id="explore-title">Tu próxima noche de cine<span>.</span></h2><p>Ejemplos listos para probar. No son un catálogo de Stremio.</p></div><button class="text-button" id="show-all">Ver todos <svg class="icon"><use href="#i-arrow"/></svg></button></div>
-          <div class="section-toolbar"><div class="tabs" role="tablist" aria-label="Filtrar títulos"><button class="tab active" data-title-filter="all" role="tab" aria-selected="true">Todo</button><button class="tab" data-title-filter="movie" role="tab" aria-selected="false">Películas</button><button class="tab" data-title-filter="series" role="tab" aria-selected="false">Series</button><button class="tab" data-title-filter="favorites" role="tab" aria-selected="false">Favoritos</button></div><div class="toolbar-right"><select id="genre-filter" aria-label="Filtrar por género"><option value="all">Todos los géneros</option><option value="acción">Acción</option><option value="ciencia ficción">Ciencia ficción</option><option value="drama">Drama</option><option value="fantasía">Fantasía</option></select></div></div>
+          <div class="section-heading"><div><div class="section-kicker" data-i18n="exploreKicker">DESCUBRE</div><h2 id="explore-title"><span data-i18n="exploreTitle">Tu próxima noche de cine</span><span>.</span></h2><p data-i18n="exploreText">Ejemplos listos para probar. No son un catálogo de Stremio.</p></div><button class="text-button" id="show-all">Ver todos <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+          <div class="section-toolbar"><div class="tabs" role="tablist" aria-label="Filtrar títulos"><button class="tab active" data-title-filter="all" role="tab" aria-selected="true" data-i18n="tabAll">Todo</button><button class="tab" data-title-filter="movie" role="tab" aria-selected="false" data-i18n="tabMovies">Películas</button><button class="tab" data-title-filter="series" role="tab" aria-selected="false" data-i18n="tabSeries">Series</button><button class="tab" data-title-filter="favorites" role="tab" aria-selected="false" data-i18n="tabFavorites">Favoritos</button></div><div class="toolbar-right"><select id="genre-filter" aria-label="Filtrar por género"><option value="all" data-i18n="genreAll">Todos los géneros</option><option value="acción" data-i18n="genreAction">Acción</option><option value="ciencia ficción" data-i18n="genreSciFi">Ciencia ficción</option><option value="drama" data-i18n="genreDrama">Drama</option><option value="fantasía" data-i18n="genreFantasy">Fantasía</option></select></div></div>
           <div class="title-grid" id="title-grid" aria-live="polite"></div>
-          <div class="empty-state compact" id="titles-empty" hidden><svg class="icon"><use href="#i-search"/></svg><strong>No encontramos títulos</strong><p>Prueba otro término o cambia los filtros.</p></div>
+          <div class="empty-state compact" id="titles-empty" hidden><svg class="icon"><use href="#i-search"/></svg><strong data-i18n="titlesEmptyTitle">No encontramos títulos</strong><p data-i18n="titlesEmptyText">Prueba otro término o cambia los filtros.</p></div>
         </section>
 
         <section class="section" id="proveedores" aria-labelledby="providers-title">
-          <div class="section-heading"><div><div class="section-kicker">FUENTES</div><h2 id="providers-title">Conectado a lo que importa<span>.</span></h2><p>Solo fuentes compatibles. Los estados indican integración, no disponibilidad en tiempo real.</p></div><button class="text-button" id="provider-toggle">Ver no activos <svg class="icon"><use href="#i-arrow"/></svg></button></div>
-          <div class="provider-toolbar"><div class="tabs" role="tablist" aria-label="Filtrar proveedores"><button class="tab active" data-provider-filter="all" role="tab" aria-selected="true">Todos</button><button class="tab" data-provider-filter="active" role="tab" aria-selected="false">Activos</button><button class="tab" data-provider-filter="conditional" role="tab" aria-selected="false">Condicionales</button><button class="tab" data-provider-filter="disabled" role="tab" aria-selected="false">No activos</button></div><span class="muted" id="provider-summary">5 activos · 1 condicional</span></div>
+          <div class="section-heading"><div><div class="section-kicker" data-i18n="providersKicker">FUENTES</div><h2 id="providers-title"><span data-i18n="providersTitle">Conectado a lo que importa</span><span>.</span></h2><p data-i18n="providersText">Solo fuentes compatibles. Los estados indican integración, no disponibilidad en tiempo real.</p></div><button class="text-button" id="provider-toggle">Ver no activos <svg class="icon"><use href="#i-arrow"/></svg></button></div>
+          <div class="provider-toolbar"><div class="tabs" role="tablist" aria-label="Filtrar proveedores"><button class="tab active" data-provider-filter="all" role="tab" aria-selected="true" data-i18n="ptabAll">Todos</button><button class="tab" data-provider-filter="active" role="tab" aria-selected="false" data-i18n="ptabActive">Activos</button><button class="tab" data-provider-filter="conditional" role="tab" aria-selected="false" data-i18n="ptabConditional">Condicionales</button><button class="tab" data-provider-filter="disabled" role="tab" aria-selected="false" data-i18n="ptabDisabled">No activos</button></div><span class="muted" id="provider-summary">29 activos · 1 condicional</span></div>
           <div class="provider-grid" id="provider-grid"></div>
         </section>
 
         <section class="section" id="resolver" aria-labelledby="resolver-title">
-          <div class="section-heading"><div><div class="section-kicker">PLAYGROUND</div><h2 id="resolver-title">De ID a stream<span>.</span></h2><p>Prueba IMDb, TMDb, aliases o enlaces admitidos sin salir de esta página.</p></div><button class="text-button" id="clear-resolver">Limpiar <svg class="icon"><use href="#i-refresh"/></svg></button></div>
+          <div class="section-heading"><div><div class="section-kicker" data-i18n="resolverKicker">PLAYGROUND</div><h2 id="resolver-title"><span data-i18n="resolverTitle">De ID a stream</span><span>.</span></h2><p data-i18n="resolverText">Prueba IMDb, TMDb, aliases o enlaces admitidos sin salir de esta página.</p></div><button class="text-button" id="clear-resolver"><span data-i18n="clear">Limpiar</span> <svg class="icon"><use href="#i-refresh"/></svg></button></div>
           <div class="resolver-layout">
             <form class="resolver-form panel" id="resolver-form">
-              <label for="resolver-id">ID o enlace</label>
-              <div class="input-wrap"><svg class="icon"><use href="#i-code"/></svg><input id="resolver-id" name="id" placeholder="tt0137523, 4movie:550 o https://…" autocomplete="off" required></div>
-              <div class="form-row"><div><label for="resolver-type">Tipo</label><select id="resolver-type" name="type"><option value="movie">Película</option><option value="series">Serie</option></select></div><div><label for="resolver-provider">Fuente</label><select id="resolver-provider" name="provider"><option value="auto">Automática</option><option value="4movie">4movie</option><option value="cinemaos">CinemaOS</option><option value="svstream">SvStream</option><option value="cyneva">Cyneva</option><option value="gnulahd">GnulaHD</option><option value="sevenmovies">7Movies</option><option value="dramahq">DramaHQ</option><option value="movy">Movy</option><option value="oneflow">1Flow</option><option value="mp4hydra">MP4Hydra</option><option value="tungtube">TungTube</option><option value="moviebox">MovieBox</option><option value="cuevana3k">Cuevana3K</option><option value="homecine">HomeCine</option><option value="cuevana">Cuevana3</option><option value="vidsrc">VidSrc</option><option value="2embed">2Embed</option><option value="cinejoy">Cinejoy</option><option value="kaizoku">Kaizoku</option><option value="framextv">FrameXTV</option><option value="mapple">Mapple</option><option value="cinesrc">CineSrc</option><option value="zoryva">Zoryva</option><option value="unlimplay">Unlimplay</option><option value="uniquestream">UniqueStream</option></select></div><div><label for="resolver-lang">Idioma preferido</label><select id="resolver-lang" name="lang"><option value="">Automático</option><option value="es">Latino (español)</option><option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option><option value="te">Telugu</option></select></div></div>
-              <div class="form-row episode-row" id="episode-row" hidden><div><label for="resolver-season">Temporada</label><input id="resolver-season" type="number" min="0" max="999999" value="1"></div><div><label for="resolver-episode">Episodio</label><input id="resolver-episode" type="number" min="1" max="999999" value="1"></div></div>
-              <p class="form-hint"><svg class="icon"><use href="#i-info"/></svg> IMDb usa 4movie. Para SvStream y Cyneva, usa un ID TMDb.</p>
-              <div class="form-actions"><button class="button button-primary" type="submit" id="resolve-button"><svg class="icon"><use href="#i-bolt"/></svg><span>Resolver streams</span></button><button class="button button-secondary" type="button" id="cancel-resolve" hidden>Cancelar</button></div>
-              <div class="quick-examples"><span>Prueba:</span><button type="button" data-example="4movie:550">4movie:550</button><button type="button" data-example="svstream:550">svstream:550</button><button type="button" data-example="cyneva:550">cyneva:550</button></div>
+              <label for="resolver-id" data-i18n="labelId">ID o enlace</label>
+              <div class="input-wrap"><svg class="icon"><use href="#i-code"/></svg><input id="resolver-id" name="id" placeholder="tt0137523, 4movie:550 o https://…" autocomplete="off" required data-i18n-attr="placeholder:idPh"></div>
+              <div class="form-row"><div><label for="resolver-type" data-i18n="labelType">Tipo</label><select id="resolver-type" name="type"><option value="movie" data-i18n="optMovie">Película</option><option value="series" data-i18n="optSeries">Serie</option></select></div><div><label for="resolver-provider" data-i18n="labelProvider">Fuente</label><select id="resolver-provider" name="provider"><option value="auto" data-i18n="optAuto">Automática</option><option value="4movie">4movie</option><option value="cinemaos">CinemaOS</option><option value="svstream">SvStream</option><option value="cyneva">Cyneva</option><option value="gnulahd">GnulaHD</option><option value="sevenmovies">7Movies</option><option value="dramahq">DramaHQ</option><option value="movy">Movy</option><option value="oneflow">1Flow</option><option value="mp4hydra">MP4Hydra</option><option value="tungtube">TungTube</option><option value="moviebox">MovieBox</option><option value="cuevana3k">Cuevana3K</option><option value="homecine">HomeCine</option><option value="cuevana">Cuevana3</option><option value="vidsrc">VidSrc</option><option value="2embed">2Embed</option><option value="cinejoy">Cinejoy</option><option value="kaizoku">Kaizoku</option><option value="framextv">FrameXTV</option><option value="mapple">Mapple</option><option value="cinesrc">CineSrc</option><option value="zoryva">Zoryva</option><option value="unlimplay">Unlimplay</option><option value="moanatv">MoanaTV</option><option value="chillflix">Chillflix</option><option value="kissbae">KissBae</option><option value="bingebox">BingeBox</option><option value="zxcstream">ZXCStream</option><option value="uniquestream">UniqueStream</option></select></div><div><label for="resolver-lang" data-i18n="labelLangPref">Idioma preferido</label><select id="resolver-lang" name="lang"><option value="" data-i18n="langAuto">Automático</option><option value="es" data-i18n="langLatino">Latino (español)</option><option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option><option value="te">Telugu</option><option value="ml">Malayalam</option></select></div></div>
+              <div class="form-row episode-row" id="episode-row" hidden><div><label for="resolver-season" data-i18n="labelSeason">Temporada</label><input id="resolver-season" type="number" min="0" max="999999" value="1"></div><div><label for="resolver-episode" data-i18n="labelEpisode">Episodio</label><input id="resolver-episode" type="number" min="1" max="999999" value="1"></div></div>
+              <p class="form-hint"><svg class="icon"><use href="#i-info"/></svg><span data-i18n="formHint">IMDb usa 4movie. Para SvStream y Cyneva, usa un ID TMDb.</span></p>
+              <div class="form-actions"><button class="button button-primary" type="submit" id="resolve-button"><svg class="icon"><use href="#i-bolt"/></svg><span data-i18n="resolveBtn">Resolver streams</span></button><button class="button button-secondary" type="button" id="cancel-resolve" hidden data-i18n="cancelBtn">Cancelar</button></div>
+              <div class="quick-examples"><span data-i18n="tryLabel">Prueba:</span><button type="button" data-example="4movie:550">4movie:550</button><button type="button" data-example="svstream:550">svstream:550</button><button type="button" data-example="cyneva:550">cyneva:550</button></div>
             </form>
-            <div class="resolver-results panel" id="resolver-results" aria-live="polite"><div class="result-empty"><span class="result-empty-icon"><svg class="icon"><use href="#i-terminal"/></svg></span><h3>El siguiente stream empieza aquí</h3><p>Introduce un ID o usa un ejemplo. Los enlaces compatibles aparecerán en este panel.</p><span class="result-empty-note">Sin iframes · Sin páginas de descarga</span></div></div>
+            <div class="resolver-results panel" id="resolver-results" aria-live="polite"><div class="result-empty"><span class="result-empty-icon"><svg class="icon"><use href="#i-terminal"/></svg></span><h3 data-i18n="resultEmptyTitle">El siguiente stream empieza aquí</h3><p data-i18n="resultEmptyDesc">Introduce un ID o usa un ejemplo. Los enlaces compatibles aparecerán en este panel.</p><span class="result-empty-note" data-i18n="noIframesNote">Sin iframes · Sin páginas de descarga</span></div></div>
           </div>
         </section>
 
         <section class="section" id="actividad" aria-labelledby="activity-title">
-          <div class="section-heading"><div><div class="section-kicker">HISTORIAL</div><h2 id="activity-title">Tu actividad reciente<span>.</span></h2><p>Se guarda solo en este navegador. No enviamos tu historial a ningún servidor.</p></div><button class="text-button danger" id="clear-history"><svg class="icon"><use href="#i-trash"/></svg> Borrar historial</button></div>
-          <div class="activity-list panel" id="activity-list"><div class="activity-empty"><svg class="icon"><use href="#i-clock"/></svg><div><strong>Aún no hay actividad</strong><p>Las pruebas del resolver aparecerán aquí.</p></div></div></div>
+          <div class="section-heading"><div><div class="section-kicker" data-i18n="activityKicker">HISTORIAL</div><h2 id="activity-title"><span data-i18n="activityTitle">Tu actividad reciente</span><span>.</span></h2><p data-i18n="activityText">Se guarda solo en este navegador. No enviamos tu historial a ningún servidor.</p></div><button class="text-button danger" id="clear-history"><svg class="icon"><use href="#i-trash"/></svg><span data-i18n="clearHistory">Borrar historial</span></button></div>
+          <div class="activity-list panel" id="activity-list"><div class="activity-empty"><svg class="icon"><use href="#i-clock"/></svg><div><strong data-i18n="activityEmptyTitle">Aún no hay actividad</strong><p data-i18n="activityEmptyText">Las pruebas del resolver aparecerán aquí.</p></div></div></div>
         </section>
 
         <footer class="footer">
           <div class="footer-brand-block">
             <span class="footer-brand">raptor</span>
-            <p>Resuelve streams compatibles con Stremio. Sin catálogo, sin publicidad y sin hospedar vídeo.</p>
-            <span class="footer-version">v<span data-version>1.0.0</span> · Solo streams</span>
+            <p data-i18n="footerText">Resuelve streams compatibles con Stremio. Sin catálogo, sin publicidad y sin hospedar vídeo.</p>
+            <span class="footer-version">v<span data-version>1.0.0</span> · <span data-i18n="onlyStreams">Solo streams</span></span>
           </div>
           <nav class="footer-col" aria-label="Explorar">
-            <strong>Explorar</strong>
-            <a href="#inicio">Inicio</a>
-            <a href="#explorar">Ejemplos</a>
-            <a href="#proveedores">Proveedores</a>
-            <a href="#resolver">Resolver</a>
-            <a href="#actividad">Actividad</a>
+            <strong data-i18n="footerExplore">Explorar</strong>
+            <a href="#inicio" data-i18n="navInicio">Inicio</a>
+            <a href="#explorar" data-i18n="navExplore">Ejemplos</a>
+            <a href="#proveedores" data-i18n="navProviders">Proveedores</a>
+            <a href="#resolver" data-i18n="navResolver">Resolver</a>
+            <a href="#actividad" data-i18n="navActivity">Actividad</a>
           </nav>
           <nav class="footer-col" aria-label="Políticas">
-            <strong>Políticas</strong>
-            <a href="/privacidad">Privacidad</a>
-            <a href="/terminos">Términos de uso</a>
-            <a href="/cookies">Cookies</a>
-            <a href="/dmca">Derechos de autor</a>
-            <a href="/politicas">Todas las políticas</a>
+            <strong data-i18n="footerPolicies">Políticas</strong>
+            <a href="/privacidad" data-i18n="legalPrivacy">Privacidad</a>
+            <a href="/terminos" data-i18n="legalTerms">Términos de uso</a>
+            <a href="/cookies" data-i18n="legalCookies">Cookies</a>
+            <a href="/dmca" data-i18n="legalDmca">Derechos de autor</a>
+            <a href="/politicas" data-i18n="footerAllPolicies">Todas las políticas</a>
           </nav>
           <div class="footer-col">
-            <strong>Proyecto</strong>
-            <a href="/manifest.json" target="_blank" rel="noopener">Manifiesto <svg class="icon"><use href="#i-external"/></svg></a>
-            <a href="https://github.com/noe359866-code/ADDON5" target="_blank" rel="noopener">Código en GitHub <svg class="icon"><use href="#i-external"/></svg></a>
-            <a href="/health" target="_blank" rel="noopener">Estado del servicio <svg class="icon"><use href="#i-external"/></svg></a>
+            <strong data-i18n="footerProject">Proyecto</strong>
+            <a href="/manifest.json" target="_blank" rel="noopener"><span data-i18n="footerManifest">Manifiesto</span> <svg class="icon"><use href="#i-external"/></svg></a>
+            <a href="https://github.com/noe359866-code/ADDON5" target="_blank" rel="noopener"><span data-i18n="footerGithub">Código en GitHub</span> <svg class="icon"><use href="#i-external"/></svg></a>
+            <a href="/health" target="_blank" rel="noopener"><span data-i18n="footerStatus">Estado del servicio</span> <svg class="icon"><use href="#i-external"/></svg></a>
           </div>
           <div class="footer-bottom">
-            <span>© <span data-year>2026</span> Raptor · Hecho para Stremio</span>
-            <span>Sin catálogo · Solo streams</span>
+            <span>© <span data-year>2026</span> Raptor · <span data-i18n="footerMadeFor">Hecho para Stremio</span></span>
+            <span data-i18n="footerOnlyStreams">Sin catálogo · Solo streams</span>
           </div>
         </footer>
       </div>
     </main>
   </div>
 
-  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon modal-logo"><img src="/assets/logo.png" alt=""></div><div class="section-kicker">LISTO EN SEGUNDOS</div><h2>Instala Raptor en Stremio</h2><p>Copia la URL del manifiesto y pégala en <strong>Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="cfg-fields"><label for="cfg-languages">Idiomas preferidos (van primero)</label><select id="cfg-languages"><option value="es,en" selected>Latino, luego inglés</option><option value="es">Latino</option><option value="en,es">Inglés, luego latino</option><option value="en">Inglés</option><option value="es,en,hi,ta">Latino, inglés, hindi, tamil</option><option value="hi,ta,te,ml,en">Cine indio (hindi, tamil, telugu, malayalam)</option><option value="auto">Automático (sin preferencia)</option></select><label for="cfg-only-languages">Mostrar solo</label><select id="cfg-only-languages"><option value="none" selected>Todos los idiomas</option><option value="es">Solo latino</option><option value="es,en">Latino e inglés</option><option value="en">Solo inglés</option><option value="hi,ta,te,ml">Solo cine indio</option></select><p class="cfg-note">Tu elección viaja dentro de tu enlace personal: cada usuario instala el add-on a su manera.</p></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg> Abrir en Stremio</a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Ver manifiesto</a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg> Descargar manifest.json</button></dialog>
+  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar" data-i18n-attr="aria-label:closeDialogAria"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon modal-logo"><img src="/assets/logo.png" alt=""></div><div class="section-kicker" data-i18n="installKicker">LISTO EN SEGUNDOS</div><h2 data-i18n="installTitle">Instala Raptor en Stremio</h2><p><span data-i18n="installTextA">Copia la URL del manifiesto y pégala en</span> <strong data-i18n="installTextB">Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url" data-i18n="manifestUrlLabel">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL" data-i18n-attr="aria-label:copyManifestAria"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="cfg-fields"><label for="cfg-languages" data-i18n="cfgLanguagesLabel">Idiomas preferidos (van primero)</label><select id="cfg-languages"><option value="es,en" selected data-i18n="cfgEsEn">Latino, luego inglés</option><option value="es" data-i18n="cfgEsOnly">Latino</option><option value="en,es" data-i18n="cfgEnEs">Inglés, luego latino</option><option value="en" data-i18n="cfgEnOnly">Inglés</option><option value="es,en,hi,ta" data-i18n="cfgLatEnHiTa">Latino, inglés, hindi, tamil</option><option value="hi,ta,te,ml,en" data-i18n="cfgIndian">Cine indio (hindi, tamil, telugu, malayalam)</option><option value="auto" data-i18n="cfgAuto">Automático (sin preferencia)</option></select><label for="cfg-only-languages" data-i18n="cfgOnlyLabel">Mostrar solo</label><select id="cfg-only-languages"><option value="none" selected data-i18n="onlyAll">Todos los idiomas</option><option value="es" data-i18n="onlyEs">Solo latino</option><option value="es,en" data-i18n="onlyEsEn">Latino e inglés</option><option value="en" data-i18n="onlyEn">Solo inglés</option><option value="hi,ta,te,ml" data-i18n="onlyIndian">Solo cine indio</option></select><p class="cfg-note" data-i18n="cfgNote">Tu elección viaja dentro de tu enlace personal: cada usuario instala el add-on a su manera.</p></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg><span data-i18n="openStremio">Abrir en Stremio</span></a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg><span data-i18n="viewManifest">Ver manifiesto</span></a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg><span data-i18n="downloadManifestBtn">Descargar manifest.json</span></button></dialog>
 
-  <dialog class="modal" id="settings-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-settings"/></svg></div><h2>Tu espacio, a tu manera</h2><p>Las preferencias se guardan en este navegador.</p><label class="setting-row"><span><strong>Modo claro</strong><small>Cambia la apariencia de la interfaz.</small></span><input type="checkbox" id="setting-light"></label><label class="setting-row"><span><strong>Modo compacto</strong><small>Reduce el espacio entre tarjetas.</small></span><input type="checkbox" id="setting-compact"></label><label class="setting-row"><span><strong>Animaciones</strong><small>Transiciones y efectos suaves.</small></span><input type="checkbox" id="setting-motion" checked></label><label class="setting-row"><span><strong>Mostrar fuentes no activas</strong><small>Incluye Ghostflix y Youplex como referencia.</small></span><input type="checkbox" id="setting-disabled"></label><button class="button button-secondary" id="reset-settings">Restablecer preferencias</button></dialog>
+  <dialog class="modal" id="settings-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar" data-i18n-attr="aria-label:closeDialogAria"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-settings"/></svg></div><h2 data-i18n="settingsTitle">Tu espacio, a tu manera</h2><p data-i18n="settingsText">Las preferencias se guardan en este navegador.</p><label class="setting-row"><span><strong data-i18n="setLight">Modo claro</strong><small data-i18n="setLightDesc">Cambia la apariencia de la interfaz.</small></span><input type="checkbox" id="setting-light"></label><label class="setting-row"><span><strong data-i18n="setCompact">Modo compacto</strong><small data-i18n="setCompactDesc">Reduce el espacio entre tarjetas.</small></span><input type="checkbox" id="setting-compact"></label><label class="setting-row"><span><strong data-i18n="setMotion">Animaciones</strong><small data-i18n="setMotionDesc">Transiciones y efectos suaves.</small></span><input type="checkbox" id="setting-motion" checked></label><label class="setting-row"><span><strong data-i18n="setDisabled">Mostrar fuentes no activas</strong><small data-i18n="setDisabledDesc">Incluye Ghostflix y Youplex como referencia.</small></span><input type="checkbox" id="setting-disabled"></label><button class="button button-secondary" id="reset-settings" data-i18n="resetSettingsBtn">Restablecer preferencias</button></dialog>
 
-  <dialog class="modal shortcuts-modal" id="shortcuts-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-bolt"/></svg></div><h2>Atajos que ahorran tiempo</h2><div class="shortcut-row"><span>Buscar</span><kbd>/</kbd></div><div class="shortcut-row"><span>Buscar desde cualquier lugar</span><kbd>Ctrl</kbd><kbd>K</kbd></div><div class="shortcut-row"><span>Cerrar panel o menú</span><kbd>Esc</kbd></div></dialog>
+  <dialog class="modal shortcuts-modal" id="shortcuts-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar" data-i18n-attr="aria-label:closeDialogAria"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-bolt"/></svg></div><h2 data-i18n="shortcutsTitle">Atajos que ahorran tiempo</h2><div class="shortcut-row"><span data-i18n="scSearch">Buscar</span><kbd>/</kbd></div><div class="shortcut-row"><span data-i18n="scSearchAnywhere">Buscar desde cualquier lugar</span><kbd>Ctrl</kbd><kbd>K</kbd></div><div class="shortcut-row"><span data-i18n="scClosePanel">Cerrar panel o menú</span><kbd>Esc</kbd></div></dialog>
 
-  <dialog class="modal player-modal" id="player-dialog" aria-labelledby="player-title"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar reproductor"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="section-kicker">REPRODUCTOR WEB</div><h2 id="player-title">Stream</h2><video id="player-video" controls playsinline preload="metadata"></video><p class="player-note" id="player-note" hidden></p><div class="modal-actions"><button class="button button-secondary" type="button" id="player-copy"><svg class="icon"><use href="#i-copy"/></svg> Copiar enlace</button><a class="button button-primary" id="player-open" href="#" target="_blank" rel="noopener noreferrer">Abrir enlace directo <svg class="icon"><use href="#i-external"/></svg></a></div></dialog>
+  <dialog class="modal player-modal" id="player-dialog" aria-labelledby="player-title"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar reproductor" data-i18n-attr="aria-label:closePlayerAria"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="section-kicker" data-i18n="playerKicker">REPRODUCTOR WEB</div><h2 id="player-title">Stream</h2><video id="player-video" controls playsinline preload="metadata"></video><p class="player-note" id="player-note" hidden></p><div class="modal-actions"><button class="button button-secondary" type="button" id="player-copy"><svg class="icon"><use href="#i-copy"/></svg><span data-i18n="playerCopy">Copiar enlace</span></button><a class="button button-primary" id="player-open" href="#" target="_blank" rel="noopener noreferrer"><span data-i18n="playerOpen">Abrir enlace directo</span> <svg class="icon"><use href="#i-external"/></svg></a></div></dialog>
 
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 </body>

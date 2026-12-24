@@ -131,6 +131,16 @@ fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 `stream`. La interfaz y sus imágenes se sirven desde el propio servidor; no
 requiere claves ni una compilación adicional.
 
+El diseño es corporativo (paleta azul marino/azul, tema claro por defecto con
+alternativa oscura) y la interfaz está disponible en **7 idiomas**: español,
+English, português, français, Deutsch, italiano e हिन्दी. El selector está en
+la barra superior; la elección se guarda en el navegador y, si no hay una
+guardada, se detecta del idioma del sistema. Los textos viven en
+`public/i18n.js` (diccionario `RAPTOR_I18N` con paridad de claves entre
+locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en) y se
+aplican con atributos `data-i18n` en el HTML y la función `t()` en `app.js`.
+Las páginas legales se sirven en español.
+
 ### Políticas y páginas legales
 
 La web enlaza sus políticas desde la barra lateral y el pie, y el servidor las
@@ -213,6 +223,16 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (latino; directos vía `/f.php?_hlsextract=1`) |
 | Episodio Unlimplay | `tt0944947:1:1` o `unlimplay:tt0944947:1:1` |
+| Película MoanaTV | `moanatv:278` o `https://moanatv.live/movie/278` (directos de su API; sin pase anti-bot solo Levi) |
+| Episodio MoanaTV | `moanatv:tv:1396:1:1` |
+| Película Chillflix | `chillflix:278` o `https://www.chillflix.pw/embed/movie/278` (directos vía stream-cache/cinepro) |
+| Episodio Chillflix | `chillflix:tv:1396:1:1` |
+| Película KissBae | `kissbae:278` o una URL `https://kissbae.com/movie/<slug>-<tmdb>` (directos vía VidBolt/watch; solo temporada 1) |
+| Episodio KissBae | `kissbae:tv:289517:1:2` o `https://kissbae.com/watch/<slug>?ep=2` |
+| Película BingeBox | `bingebox:278` o `https://bingebox.st/watch/movie/278` (necesita cf_clearance válida en el servidor) |
+| Episodio BingeBox | `bingebox:tv:1396:1:1` |
+| Película ZXCStream | `zxcstream:278` o `https://zxcstream.com/player/movie/278` (descubre su backend por los portales) |
+| Episodio ZXCStream | `zxcstream:tv:1396:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -394,6 +414,59 @@ devuelve HLS/MP4 directos. Sin token o sin fuentes no entrega nada (embeds
 prohibidos). El host bloquea el tráfico de datacenters (403 en CI): en ese
 caso simplemente no aporta streams.
 
+**MoanaTV**: extractor directo de su API de reproducción
+(`stream.lfmx.app/api/v`): lista los servidores del título con un token de
+un solo uso por servidor (Mikasa, Hange 4K, Armin…) y pide las fuentes de
+cada uno (HLS/MP4 directos, varias con Origin/Referer del sitio). El
+servidor «Armin» entrega una página con la playlist firmada, que se extrae.
+Además consulta Levi vía `scrapper.rivestream.app` (el mismo que usa el
+sitio), con sus doblajes Hindi/Tamil etiquetados para el filtro de idiomas.
+La API exige un pase anti-bot de unas 2 h (`MOANATV_PASS`): sin pase válido,
+los tokens propios resuelven al clip señuelo `watch-on-moanatv.mp4`, que se
+descarta siempre — sin fuentes reales no entrega nada.
+
+**Chillflix**: extractor directo del reproductor en `chillflix.pw`. Abre
+sesión con la página del embed (`/embed/movie/<tmdb>` o
+`/embed/tv/<tmdb>/<s>/<e>`, que fija la cookie) y pide las fuentes a
+`/api/stream-cache` y, si hace falta, a `/api/cinepro/sources` (NovaHD,
+Rivestream, CineVerse, …), que devuelven HLS/MP4 directos con cabeceras de
+reproducción. A clientes sin sesión válida la API responde un par de
+fuentes «advertise» (token con scope advertise): se descartan siempre.
+
+**KissBae**: dramas asiáticos. Su backend principal, VidBolt, indexa por
+TMDB: la página `/embed/movie|tv/<tmdb>…` publica un token de un solo uso
+(`__vbTok`) que se cambia en `/api/resolve` por fuentes firmadas (la
+respuesta trae la playlist master, de la que se resuelven los
+subtítulos). Con un enlace del sitio (`/watch/<slug>`, slug =
+`<nombre>-<tmdbId>`) se leen además los servidores de su propia lista:
+Vidozen (master en el estado `window.VZ`), VidZen, VidLy (payload
+`v1.*` cifrado) y VidLux (`/api/extract`, a veces AES-256-GCM). El sitio
+solo indexa la primera temporada: temporada > 1 no entrega nada, y el
+episodio pedido se verifica contra el de la página watch.
+
+**BingeBox** (espejo de PopcornMovies): la página `/watch/<movie|tv>/<tmdb>`
+publica un `playToken` firmado en su payload RSC (se verifica que el
+título y, en series, la temporada/episodio servidos sean los pedidos);
+con ese token, `/api/sources` (cabecera `x-play-token`, sin Referer)
+devuelve fuentes directas firmadas en `vidpop.st` que exigen Referer del
+sitio al reproducir. Todo el sitio está tras el desafío gestionado de
+Cloudflare: sin una cookie `cf_clearance` válida para la IP y el
+User-Agent del servidor (`BINGEBOX_CF_CLEARANCE` + `BINGEBOX_UA`, acuñada
+desde la propia máquina del servidor) responde 403 y no entrega nada.
+
+**ZXCStream**: su backend rota de origen entre despliegues, así que se
+descubre siguiendo la redirección de los portales (`zxcstream.com/.xyz`,
+`zxcprime.xyz`) y verificándolo con un token de prueba (respaldo: sonda a
+subdominios conocidos); la base válida se cachea 10 minutos o se fija con
+`ZXC_BASE`. El token es local: `sha512("<ts>:<salt>:<tmdbId>")` en campos
+ofuscados de `/backend/token`, y con él se enumeran los servidores
+(Icarus, Berkas, Orion, Athena, Atlas V2, Daedalus, Zeus) en
+`/backend_/servers/<server>`, que devuelven enlaces directos con
+Referer/Origin del reproductor. El título y el año se extraen de la
+página del reproductor (sin meta de TMDB). Los nombres ofuscados y el
+salt rotan con cada despliegue: si el sitio despliega una versión nueva,
+el proveedor deja de aportar hasta actualizarlos.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -456,6 +529,9 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. |
 | StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
 | Ghostflix (`ghostflix.st`) | El reproductor VidBolt devolvió `404` y la API pública `403`/errores en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
+| Catflix (`catflix.mov`) | La web actual es una app SvelteKit cuyo API interno no es público (rutas de datos 404, sin protocolo en extractores públicos); la versión antigua era otro sitio (`catflix.su`). Sin medio directo verificable no se registra: nunca se entregan embeds. |
+| Stellar (`stellar.rip`) | El reproductor exige pasar la verificación de navegador de Cloudflare y resolver un puzzle en el cliente («Verifying your browser»); la única implementación pública lo hace con una ventana Electron oculta. Sin navegador real no hay extractor HTTP: no se registra. |
+| BingeAPI (`bingeapi.com`) | API pública solo para embeber iframes (`bingeapi.st/embed/…`), con página antibot para hosting/datacenter; no hay endpoint público de fuentes. Sin extractor directo no se registra (embeds prohibidos). |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 
 Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se
@@ -531,6 +607,14 @@ proxy no conserva ningún host reconocible.
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |
+| `MOANATV_PASS` | *(vacío)* | Pase anti-bot (~2 h) de la API de MoanaTV; sin él solo responde Levi |
+| `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
+| `CHILLFLIX_BASE` | `https://www.chillflix.pw` | Base del reproductor de Chillflix (embed + API de fuentes) |
+| `KISSBAE_BASE` | `https://kissbae.com` | Base de KissBae (páginas watch) |
+| `BINGEBOX_BASE` | `https://popcornmovies.st` | Base de BingeBox/PopcornMovies (espejos) |
+| `BINGEBOX_CF_CLEARANCE` | *(vacío)* | Cookie `cf_clearance` de Cloudflare válida para la IP del servidor; sin ella BingeBox responde 403 |
+| `BINGEBOX_UA` | *(Chrome 155)* | User-Agent con el que se acuñó la `cf_clearance` |
+| `ZXC_BASE` | *(descubierta)* | Base actual de ZXCStream; vacío = descubrir por portales/subdominios |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
