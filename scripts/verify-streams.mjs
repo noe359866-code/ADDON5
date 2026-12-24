@@ -182,31 +182,19 @@ try {
   let directo = '';
   try {
     const site = 'https://media.tung.download';
-    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-    const home = await fetch(`${site}/`, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(15000), redirect: 'follow' });
-    const cookie = (typeof home.headers.getSetCookie === 'function' ? home.headers.getSetCookie() : [])
-      .map((part) => String(part).split(';')[0]).join('; ');
-    const direct = await fetch(`${site}/api/streams?type=movie&imdb=tt0099685`, {
-      headers: {
-        'User-Agent': ua,
-        Accept: 'application/json, text/plain, */*',
-        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-        Referer: `${site}/`,
-        Origin: site,
-        'sec-ch-ua': '"Chromium";v="126", "Not(A:Brand";v="24"',
-        'sec-ch-ua-mobile': '?0',
-        'sec-ch-ua-platform': '"Windows"',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-site',
-        ...(cookie ? { Cookie: cookie } : {}),
-      },
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
+    // Endpoint real (contrato de las implementaciones públicas):
+    // GET /api/streams/{movie|tv}/{tmdb}?hevc=1[&season&episode] con las
+    // cabeceras GET del sitio (sin Origin). Se comprueba si Cloudflare deja
+    // pasar a los servidores de datoscenter o solo a navegadores.
+    const direct = await fetch(`${site}/api/streams/movie/278?hevc=1`, {
+      headers: { 'User-Agent': ua, Accept: 'application/json', Referer: `${site}/` },
       signal: AbortSignal.timeout(15000),
     });
     const body = await direct.text();
-    directo = ` · directo HTTP ${direct.status} ${body.slice(0, 170)}`;
+    directo = ` · real HTTP ${direct.status} ${body.slice(0, 170)}`;
   } catch (err) {
-    directo = ` · directo error ${String(err && err.message ? err.message : err)}`;
+    directo = ` · real error ${String(err && err.message ? err.message : err)}`;
   }
   resultados.push({
     caso: 'tungtube · aportación',
