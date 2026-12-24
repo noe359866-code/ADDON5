@@ -221,6 +221,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio KissBae | `kissbae:tv:289517:1:2` o `https://kissbae.com/watch/<slug>?ep=2` |
 | Película BingeBox | `bingebox:278` o `https://bingebox.st/watch/movie/278` (necesita cf_clearance válida en el servidor) |
 | Episodio BingeBox | `bingebox:tv:1396:1:1` |
+| Película ZXCStream | `zxcstream:278` o `https://zxcstream.com/player/movie/278` (descubre su backend por los portales) |
+| Episodio ZXCStream | `zxcstream:tv:1396:1:1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -442,6 +444,19 @@ Cloudflare: sin una cookie `cf_clearance` válida para la IP y el
 User-Agent del servidor (`BINGEBOX_CF_CLEARANCE` + `BINGEBOX_UA`, acuñada
 desde la propia máquina del servidor) responde 403 y no entrega nada.
 
+**ZXCStream**: su backend rota de origen entre despliegues, así que se
+descubre siguiendo la redirección de los portales (`zxcstream.com/.xyz`,
+`zxcprime.xyz`) y verificándolo con un token de prueba (respaldo: sonda a
+subdominios conocidos); la base válida se cachea 10 minutos o se fija con
+`ZXC_BASE`. El token es local: `sha512("<ts>:<salt>:<tmdbId>")` en campos
+ofuscados de `/backend/token`, y con él se enumeran los servidores
+(Icarus, Berkas, Orion, Athena, Atlas V2, Daedalus, Zeus) en
+`/backend_/servers/<server>`, que devuelven enlaces directos con
+Referer/Origin del reproductor. El título y el año se extraen de la
+página del reproductor (sin meta de TMDB). Los nombres ofuscados y el
+salt rotan con cada despliegue: si el sitio despliega una versión nueva,
+el proveedor deja de aportar hasta actualizarlos.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -589,6 +604,7 @@ proxy no conserva ningún host reconocible.
 | `BINGEBOX_BASE` | `https://popcornmovies.st` | Base de BingeBox/PopcornMovies (espejos) |
 | `BINGEBOX_CF_CLEARANCE` | *(vacío)* | Cookie `cf_clearance` de Cloudflare válida para la IP del servidor; sin ella BingeBox responde 403 |
 | `BINGEBOX_UA` | *(Chrome 155)* | User-Agent con el que se acuñó la `cf_clearance` |
+| `ZXC_BASE` | *(descubierta)* | Base actual de ZXCStream; vacío = descubrir por portales/subdominios |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |

@@ -13,6 +13,7 @@ import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
 import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
+import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -606,5 +607,100 @@ test('BingeBox responde por la vía del resolver (registrado)', async () => {
   const { fetchImpl } = bingeboxFetch();
   const out = await resolveStreams('movie', 'bingebox:278', { providers: ['bingebox'], fetchImpl });
   assert.ok(out.length, 'BingeBox registrado en el resolver');
+  assert.ok(out.every((s) => s.url && !s.externalUrl));
+});
+
+
+// ——— ZXCStream: base descubierta → token SHA-512 → servidores ———
+
+function zxcFetch(host = 'r1.zxcstream.xyz') {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.hostname === host && url.pathname === '/backend/token') {
+      const body = JSON.parse(init.body);
+      const expected = createHash('sha512')
+        .update(`${body[ZXC_FIELDS.ts]}:3435443433:${body[ZXC_FIELDS.id]}`)
+        .digest('hex').slice(0, 64);
+      if (body[ZXC_FIELDS.fToken] !== expected) return json({ ok: false }, 403);
+      return json({ [ZXC_FIELDS.token]: 'srvtok-1', [ZXC_FIELDS.ts]: 1717171717 });
+    }
+    if (url.pathname.startsWith('/player/')) {
+      return textResponse('<html><head><meta property="og:title" content="Watch The Shawshank Redemption (1994) | ZXC Stream"></head></html>');
+    }
+    if (url.pathname.startsWith('/backend_/servers/')) {
+      const server = url.pathname.split('/').pop();
+      if (server === 'icarus') {
+        return json({
+          success: true,
+          links: [
+            { link: 'https://cdn.zxc.example/m.mp4', type: 'mp4', resolution: 3 },
+            { link: 'https://cdn.zxc.example/m.m3u8', type: 'hls', resolution: 1080 },
+          ],
+        });
+      }
+      if (server === 'athena') {
+        return json({ success: true, links: [{ link: 'https://cdn.zxc.example/a.m3u8', type: 'hls', resolution: '720' }] });
+      }
+      return json({ success: false });
+    }
+    if (/\.m3u8$/i.test(url.pathname) || /\.mp4$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    return json({ ok: false });
+  };
+  return { calls, fetchImpl };
+}
+
+test('ZXCStream directo: firma SHA-512 verificada, meta del reproductor y MP4 primero', async () => {
+  const { calls, fetchImpl } = zxcFetch();
+  const out = await resolveZxcStream('movie', 'zxcstream:278', { fetchImpl, zxcBase: 'https://r1.zxcstream.xyz' });
+  assert.equal(out.length, 3);
+  assert.equal(out[0].name, 'ZXCStream · Icarus · MP4 · 1080p');
+  assert.ok(out.some((s) => s.name === 'ZXCStream · Icarus · HLS · 1080p'));
+  assert.ok(out.some((s) => s.name === 'ZXCStream · Athena · HLS · 720p'));
+  const icarus = calls.find((c) => c.url.pathname === '/backend_/servers/icarus');
+  assert.equal(icarus.url.searchParams.get(ZXC_FIELDS.title), 'The Shawshank Redemption');
+  assert.equal(icarus.url.searchParams.get(ZXC_FIELDS.year), '1994');
+  assert.equal(icarus.url.searchParams.get(ZXC_FIELDS.ts), '1717171717');
+  assert.equal(icarus.url.searchParams.get(ZXC_FIELDS.token), 'srvtok-1');
+  assert.equal(out[0].behaviorHints.proxyHeaders.request.Referer, 'https://r1.zxcstream.xyz/player/movie/278');
+  assert.ok(out.every((s) => !s.externalUrl));
+});
+
+test('ZXCStream descubre la base por sonda de subdominios si los portales no redirigen', async () => {
+  _resetZxcCache();
+  const inner = zxcFetch('r2.zxcstream.xyz');
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    if (['zxcstream.com', 'zxcstream.xyz', 'zxcprime.xyz'].includes(url.hostname) && url.pathname === '/') {
+      return textResponse('<html>portal</html>');
+    }
+    if (url.hostname === 'r2.zxcstream.xyz') return inner.fetchImpl(input, init);
+    return json({ ok: false }, 404);
+  };
+  const out = await resolveZxcStream('movie', 'tmdb:278', { fetchImpl });
+  assert.ok(out.length, 'descubrió r2 y trajo fuentes');
+  assert.ok(inner.calls.some((c) => c.url.pathname.startsWith('/backend_/servers/')));
+});
+
+test('ZXCStream: token rechazado devuelve [] (esquema rotado o base muerta)', async () => {
+  const fetchImpl = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/player/')) return textResponse('<html></html>');
+    return json({ ok: false }, 403);
+  };
+  assert.deepEqual(await resolveZxcStream('movie', 'tmdb:278', { fetchImpl, zxcBase: 'https://r1.zxcstream.xyz' }), []);
+  assert.deepEqual(extractPlayerMeta('<title>Watch Dune: Part Two (2024) | ZXC</title>'),
+    { title: 'Dune: Part Two', year: '2024', date: '2024-01-01' });
+  assert.deepEqual(parseZxcUrl('https://zxcstream.com/player/tv/1396/2/3'),
+    { tmdbId: '1396', kind: 'series', season: undefined, episode: undefined });
+});
+
+test('ZXCStream responde por la vía del resolver (registrado)', async () => {
+  const { fetchImpl } = zxcFetch();
+  const out = await resolveStreams('movie', 'zxcstream:278', {
+    providers: ['zxcstream'], fetchImpl, zxcBase: 'https://r1.zxcstream.xyz',
+  });
+  assert.ok(out.length, 'ZXCStream registrado en el resolver');
   assert.ok(out.every((s) => s.url && !s.externalUrl));
 });

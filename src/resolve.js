@@ -16,6 +16,7 @@ import { resolveMoanaTV } from './moanatv.js';
 import { resolveChillflix } from './chillflix.js';
 import { resolveKissbae } from './kissbae.js';
 import { resolveBingeBox } from './bingebox.js';
+import { resolveZxcStream } from './zxcstream.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -56,6 +57,9 @@ import { applyLanguageConfig } from './languages.js';
 // BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
 // /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
 // para la IP del servidor (BINGEBOX_CF_CLEARANCE), sin ella no aporta.
+// ZXCStream descubre su backend por los portales (base cacheada 10 min),
+// pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
+// entre despliegues, así que puede dejar de aportar sin aviso.
 // VidLy y VidLux, con sus cifrados). Solo temporada 1.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
@@ -82,6 +86,7 @@ export const EXTRA_PROVIDERS = {
   chillflix: resolveChillflix,
   kissbae: resolveKissbae,
   bingebox: resolveBingeBox,
+  zxcstream: resolveZxcStream,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

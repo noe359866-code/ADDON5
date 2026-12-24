@@ -96,7 +96,13 @@
     "https://popcornmovies.st/",
     "https://www.popcornmovies.st/",
     "https://api.vidpop.st/",
-    "https://cdn.vidpop.st/"
+    "https://cdn.vidpop.st/",
+    "zxcstream:",
+    "https://zxcstream.com/",
+    "https://www.zxcstream.com/",
+    "https://zxcstream.xyz/",
+    "https://www.zxcstream.xyz/",
+    "https://zxcprime.xyz/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",
