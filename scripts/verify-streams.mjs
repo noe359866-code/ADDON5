@@ -1,7 +1,7 @@
 // Comprobación en vivo del add-on: arranca contra las webs reales y verifica
 // que /stream/:type/:id devuelve enlaces reproducibles.
-// Se usa desde GitHub Actions, que sí tiene salida a internet. Incluye una
-// prueba de VideoApp por ID TMDb ya conocido (sin llamadas a metadatos externos).
+// Se usa desde GitHub Actions, que sí tiene salida a internet. Incluye IDs
+// explícitos de 4movie, CinemaOS, SvStream y Cyneva, además del ID IMDb habitual de Stremio.
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:7000';
 const CHECK_STREAMS = process.env.CHECK_STREAMS === '1';
 
@@ -17,9 +17,44 @@ const casos = [
     id: 'https%3A%2F%2Fww3.gnulahd.nu%2Fel-senor-de-los-anillos-los-anillos-de-poder-1x01%2F',
   },
   {
-    nombre: 'videoapp · película (TMDb 550)',
+    nombre: '4movie · película (TMDb 278)',
     type: 'movie',
-    id: 'videoapp:550',
+    id: '4movie:278',
+  },
+  {
+    nombre: '4movie · episodio (IMDb)',
+    type: 'series',
+    id: 'tt0944947:1:1',
+  },
+  {
+    nombre: 'cinemaos · película (TMDb 278)',
+    type: 'movie',
+    id: 'cinemaos:278',
+  },
+  {
+    nombre: 'cinemaos · episodio (TMDb 1399)',
+    type: 'series',
+    id: 'cinemaos:tv:1399:1:2',
+  },
+  {
+    nombre: 'svstream · película (TMDb 550)',
+    type: 'movie',
+    id: 'svstream:550',
+  },
+  {
+    nombre: 'svstream · episodio (TMDb 1399)',
+    type: 'series',
+    id: 'svstream:tv:1399:1:1',
+  },
+  {
+    nombre: 'cyneva · película (TMDb 550)',
+    type: 'movie',
+    id: 'cyneva:550',
+  },
+  {
+    nombre: 'cyneva · episodio (TMDb 1399)',
+    type: 'series',
+    id: 'cyneva:tv:1399:1:1',
   },
 ];
 
@@ -45,10 +80,19 @@ async function checkStreamUrl(stream) {
   try {
     const res = await fetch(stream.url, {
       method: 'GET',
-      headers,
+      headers: { ...headers, Range: 'bytes=0-1023' },
       signal: AbortSignal.timeout(20000),
     });
-    const text = res.status === 200 ? (await res.text()).slice(0, 80) : '';
+    let text = '';
+    if ((res.status === 200 || res.status === 206) && res.body) {
+      const reader = res.body.getReader();
+      try {
+        const chunk = await reader.read();
+        if (chunk.value) text = new TextDecoder().decode(chunk.value).slice(0, 80);
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    }
     return { status: res.status, contentType: res.headers.get('content-type') || '', muestra: text };
   } catch (err) {
     return { status: 0, error: String(err && err.message ? err.message : err) };
@@ -62,6 +106,16 @@ if (!(await waitForHealth())) {
   process.exit(1);
 }
 console.log(`Add-on activo en ${BASE}\n`);
+
+const disabled = ['videoapp:550', 'flystream:278', 'streamlyfun:278', 'ghostflix:550', 'youplex:550'];
+for (const id of disabled) {
+  const res = await fetch(`${BASE}/debug/movie/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(5000) });
+  const data = await res.json();
+  if (!res.ok || data.streams?.length || data.fetches?.length) {
+    console.error(`Proveedor retirado consultado: ${id}`);
+    process.exitCode = 1;
+  } else console.log(`OK   retirado sin red: ${id}`);
+}
 
 for (const caso of casos) {
   const url = `${BASE}/stream/${caso.type}/${caso.id}`;
@@ -82,7 +136,7 @@ for (const caso of casos) {
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
-    } else if (caso.nombre.startsWith('videoapp')) {
+    } else if (caso.nombre.startsWith('4movie') || caso.nombre.startsWith('cinemaos') || caso.nombre.startsWith('svstream') || caso.nombre.startsWith('cyneva')) {
       try {
         const debugRes = await fetch(`${BASE}/debug/${caso.type}/${caso.id}`, { signal: AbortSignal.timeout(180000) });
         const debug = await debugRes.json();

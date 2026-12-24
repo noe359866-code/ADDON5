@@ -1,0 +1,71 @@
+name: Desplegar en Beamup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beamup-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Publicar add-on
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Instalar y probar
+        run: |
+          npm ci
+          npm test
+
+      - name: Validar nombre de Beamup
+        env:
+          PROJECT_NAME: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
+        run: |
+          node -e 'const name=process.env.PROJECT_NAME; if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("PROJECT_NAME debe usar minúsculas, números y guiones");'
+
+      - name: Desplegar
+        id: beamup
+        uses: Stremio/beamup-deploy-action@76fe4d33120685ad4decc61ae8480fa7dbeb0a60 # v1.0.1
+        with:
+          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
+          beamup_host: ${{ vars.BEAMUP_HOST || secrets.BEAMUP_HOST || 'a.baby-beamup.club' }}
+          username_github: ${{ vars.USERNAME_GITHUB || secrets.USERNAME_GITHUB || github.repository_owner }}
+          project_name: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
+
+      - name: URL del manifiesto
+        id: url
+        env:
+          BEAMUP_HOST: ${{ vars.BEAMUP_HOST || secrets.BEAMUP_HOST || 'a.baby-beamup.club' }}
+          PROJECT_NAME: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
+          USERNAME_HASH: ${{ steps.beamup.outputs.username_hashed }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const parts = process.env.BEAMUP_HOST.split('.');
+          const domain = parts.slice(-(parts.length === 4 ? 3 : 2)).join('.');
+          const url = `https://${process.env.USERNAME_HASH}-${process.env.PROJECT_NAME.toLowerCase()}.${domain}`;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Manifest: ${url}/manifest.json\n`);
+          NODE
+
+      - name: Comprobar manifiesto publicado
+        env:
+          BEAMUP_URL: ${{ steps.url.outputs.url }}
+        run: |
+          curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
+          node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); console.log(m.id, m.version);'

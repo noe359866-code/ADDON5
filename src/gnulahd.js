@@ -5,12 +5,13 @@
 //   2. Credenciales inline `_gnrdPid` / `_gnrdTok` (o `a.gnrd-epc[data-id][data-t]`).
 //   3. GET /wp-json/gnrd/v1/player?id=<pid>&t=<tok> → {"p": "<base64>"}.
 //   4. Descifrado Base64 (url-safe) + XOR con la clave "gN7d".
-//   5. JSON con langs[].servers[].{title,src} y dl[]; cada src se resuelve con
-//      su hoster (Vidara, Savefiles, Voe, Vidsonic, Vixeo, Filemoon…).
-import { fetchText, postForm, resolveUrl, originOf, USER_AGENT } from './http.js';
-import { resolveGnulaServer } from './gnula-hosts.js';
+//   5. JSON con langs[].servers[].{title,src} y dl[]; solo Vidara o un archivo
+//      directo. No se consultan portales de descarga.
+import { fetchText, resolveUrl, USER_AGENT } from './http.js';
+import { directGnulaMedia, resolveGnulaServer } from './gnula-hosts.js';
 
 const DEFAULT_BASE = 'https://ww3.gnulahd.nu';
+const DEFAULT_TIMEOUT = 8000;
 const XOR_KEY = Buffer.from('gN7d', 'utf8');
 
 // --- Descifrado del reproductor ---------------------------------------------
@@ -195,11 +196,14 @@ export async function resolveGnulahd(target, opts = {}) {
   const trace = opts.trace || null;
   const log = (msg) => { if (trace) trace.push(String(msg)); };
 
+  const budget = Math.min(Math.max(Number(opts.gnulahdTimeoutMs || opts.timeoutMs) || DEFAULT_TIMEOUT, 100), 30000);
+  const deadline = Date.now() + budget;
+  const remaining = (cap = budget) => Math.max(1, Math.min(cap, deadline - Date.now()));
   const pageUrl = buildPageUrl(target, base);
   log('pageUrl=' + pageUrl);
   if (!pageUrl) return streams;
 
-  const page = await fetchText(pageUrl, { ...opts, referer: base + '/' });
+  const page = await fetchText(pageUrl, { ...opts, timeoutMs: remaining(3000), referer: base + '/' });
   if (!page) {
     log('ficha: sin respuesta');
     return streams;
@@ -210,7 +214,7 @@ export async function resolveGnulahd(target, opts = {}) {
   log('creds=' + (creds ? creds.pid + '/' + creds.tok.slice(0, 10) + '…' : 'null'));
   if (!creds) return streams;
 
-  const payload = await fetchPlayerPayload(creds, pageUrl, opts);
+  const payload = await fetchPlayerPayload(creds, pageUrl, { ...opts, timeoutMs: remaining(3000) });
   if (!payload) {
     log('player: sin payload');
     return streams;
@@ -221,17 +225,23 @@ export async function resolveGnulahd(target, opts = {}) {
   for (const lang of payload.langs) {
     for (const srv of lang.servers) jobs.push({ ...srv, lang: lang.label });
   }
-  if (!jobs.length) {
-    for (const dl of payload.downloads) jobs.push({ title: dl.name, src: dl.url, lang: dl.lang });
+  for (const dl of payload.downloads) {
+    if (directGnulaMedia(dl.url)) jobs.push({ title: dl.name, src: dl.url, lang: dl.lang });
   }
   log('servers=' + jobs.length);
+  if (Date.now() >= deadline) return streams;
 
-  for (const job of jobs) {
-    const extracted = await resolveGnulaServer(job.src, job.title, pageUrl, opts);
-    if (!extracted || !extracted.url) {
-      log(`server ${job.title}: sin stream`);
-      continue;
-    }
+  const results = await Promise.allSettled(jobs.map(async (job) => {
+    const extracted = await resolveGnulaServer(job.src, job.title, pageUrl, { ...opts, timeoutMs: remaining() });
+    if (!extracted?.url) log(`server ${job.title}: sin stream o retirado`);
+    return { job, extracted };
+  }));
+  const seen = new Set();
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    const { job, extracted } = result.value;
+    if (!extracted?.url || seen.has(extracted.url)) continue;
+    seen.add(extracted.url);
     streams.push({
       name: `GnulaHD · ${job.lang} · ${job.title}`,
       title: `GnulaHD • ${job.lang}\nServidor: ${job.title}`,

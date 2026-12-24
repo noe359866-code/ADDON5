@@ -2,7 +2,7 @@ name: Verificar streams reales
 
 # GitHub Actions sí tiene salida a internet, a diferencia del sandbox de
 # desarrollo: aquí se comprueba que el add-on resuelve de verdad contra
-# gnulahd.nu y videoapp.zip, y que los enlaces devueltos responden.
+# 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu, y que los enlaces responden.
 on:
   workflow_dispatch:
   push:
@@ -50,7 +50,7 @@ jobs:
           done
           echo "no arrancó; log:"; cat addon.log; exit 1
 
-      - name: Probar GnulaHD y VideoApp en vivo
+      - name: Probar 4movie, CinemaOS, SvStream, Cyneva y GnulaHD en vivo
         env:
           CHECK_STREAMS: '1'
         run: node scripts/verify-streams.mjs

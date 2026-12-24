@@ -90,26 +90,82 @@ test('pipeline gnulahd: episodio por tarjeta gnrd-epc', async () => {
   assert.match(streams[0].name, /Subtitulado/);
 });
 
-test('pipeline VideoApp: enlace de película → iframe Vimeos → HLS', async () => {
+test('pipeline GnulaHD: omite hosters retirados y portales de descarga sin consultarlos', async () => {
+  const direct = 'https://cdn.example/movie.mp4?token=live';
+  const payload = {
+    langs: [{ label: 'Latino', servers: [
+      { title: 'Byse', src: 'https://bysevepoin.com/e/abc' },
+      { title: 'VOE', src: 'https://voe.sx/e/abc' },
+      { title: 'Savefiles', src: 'https://savefiles.com/e/abc' },
+      { title: 'Vidsonic', src: 'https://vidsonic.com/e/abc' },
+      { title: 'Vixeo', src: 'https://vixeo.com/e/abc' },
+      { title: 'Filemoon', src: 'https://filemoon.sx/e/abc' },
+      { title: 'VOE con extensión', src: 'https://voe.sx/e/movie.mp4' },
+      { title: 'Desconocido', src: 'https://unknown.example/embed/abc' },
+      { title: 'Vidara', src: 'https://vidara.evil.test/e/abc' },
+      { title: 'Directo', src: direct },
+    ] }],
+    dl: [
+      { name: 'Multiup', lang: 'Latino', url: 'https://multiup.io/download/abc/movie.mp4' },
+      { name: '1fichier', lang: 'Latino', url: 'https://1fichier.com/?abc' },
+    ],
+  };
   const calls = [];
-  const streams = await resolveStreams('movie', 'https://videoapp.zip/e/movie/550', {
-    fetchImpl: async (url) => {
-      const value = String(url);
-      calls.push(value);
-      if (value === 'https://videoapp.zip/e/movie/550') {
-        return { ok: true, status: 200, url: value,
-          text: async () => '<html><head><title>Fight Club</title></head><iframe id="frame" src="https://vimeos.net/e/abc"></iframe></html>' };
-      }
-      if (value === 'https://vimeos.net/e/abc') {
-        return { ok: true, status: 200, url: value,
-          text: async () => '<script>file: "https://cdn.example/master.m3u8?token=live"</script>' };
-      }
-      throw new Error('Unexpected fetch ' + value);
-    },
-  });
-  assert.equal(streams.length, 1);
-  assert.equal(streams[0].url, 'https://cdn.example/master.m3u8?token=live');
-  assert.equal(streams[0].title, 'Fight Club');
-  assert.equal(streams[0].behaviorHints.notWebReady, true);
-  assert.deepEqual(calls, ['https://videoapp.zip/e/movie/550', 'https://vimeos.net/e/abc']);
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    calls.push(value);
+    if (value === 'https://ww3.gnulahd.nu/ver/pacifico/') return { ok: true, status: 200, url: value, text: async () => '<script>var _gnrdPid = 525774, _gnrdTok = "tokXYZ";</script>' };
+    if (value.includes('/wp-json/gnrd/v1/player')) return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
+    throw new Error('No se debe consultar ' + value);
+  };
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl });
+  assert.deepEqual(streams.map((stream) => stream.url), [direct]);
+  assert.equal(calls.length, 2);
+});
+
+test('pipeline GnulaHD: Vidara se consulta en paralelo y no espera hosters retirados', async () => {
+  const payload = { langs: [{ label: 'Latino', servers: [
+    { title: 'Servidor 1', src: 'https://vidara.to/e/first' },
+    { title: 'Servidor 2', src: 'https://vidara.so/e/second' },
+    { title: 'Servidor 3', src: 'https://bysevepoin.com/e/abc' },
+  ] }] };
+  const calls = [];
+  let secondStarted = false;
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    calls.push(value);
+    if (value === 'https://ww3.gnulahd.nu/ver/pacifico/') return { ok: true, status: 200, url: value, text: async () => '<script>var _gnrdPid = 525774, _gnrdTok = "tokXYZ";</script>' };
+    if (value.includes('/wp-json/gnrd/v1/player')) return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
+    if (value === 'https://vidara.to/api/stream') {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(secondStarted, true);
+      return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ streaming_url: 'https://cdn.example/first.m3u8' }) };
+    }
+    if (value === 'https://vidara.so/api/stream') {
+      secondStarted = true;
+      return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ streaming_url: 'https://cdn.example/second.m3u8' }) };
+    }
+    throw new Error('No se debe consultar ' + value);
+  };
+  const streams = await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl });
+  assert.deepEqual(streams.map((stream) => stream.url), ['https://cdn.example/first.m3u8', 'https://cdn.example/second.m3u8']);
+  assert.equal(calls.length, 4);
+});
+
+test('pipeline GnulaHD: el presupuesto compartido cancela Vidara lento', async () => {
+  const payload = { langs: [{ label: 'Latino', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/slow' }] }] };
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const value = String(url);
+    calls.push({ value, signal: init.signal });
+    if (value === 'https://ww3.gnulahd.nu/ver/pacifico/') return { ok: true, status: 200, url: value, text: async () => '<script>var _gnrdPid = 525774, _gnrdTok = "tokXYZ";</script>' };
+    if (value.includes('/wp-json/gnrd/v1/player')) return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
+    if (value === 'https://vidara.to/api/stream') return new Promise((resolve) => init.signal.addEventListener('abort', () => resolve({ ok: false, status: 499 }), { once: true }));
+    throw new Error('No se debe consultar ' + value);
+  };
+  const started = Date.now();
+  assert.deepEqual(await resolveStreams('movie', 'gnulahd:pacifico', { fetchImpl, gnulahdTimeoutMs: 120 }), []);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].signal.aborted, true);
+  assert.ok(Date.now() - started < 1000);
 });

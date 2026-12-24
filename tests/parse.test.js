@@ -1,12 +1,12 @@
 // Parsing y validación de IDs de las fuentes permitidas (sin red).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   decodeGnrdPayload, extractPlayerCiphertext, parsePlayerPayload,
   extractInlineCredentials, extractEpisodeCards,
 } from '../src/gnulahd.js';
-import { parseTarget } from '../src/resolve.js';
-import { buildVideoAppUrl, extractVideoAppFrame, extractVideoAppHls } from '../src/videoapp.js';
+import { parseTarget, resolveStreams } from '../src/resolve.js';
 import { unpackPacker } from '../src/packer.js';
 
 function xorEncode(json) {
@@ -32,7 +32,7 @@ test('parsePlayerPayload lee idiomas y servidores', () => {
   const decoded = JSON.stringify({
     langs: [
       { label: 'LAT', flag: '🇲🇽', servers: [{ title: 'Vidara', src: 'https://vidara.to/e/abc' }] },
-      { label: 'SUB', servers: [{ title: 'Voe', src: 'https://voe.sx/e/zzz' }] },
+      { label: 'SUB', servers: [{ title: 'Directo', src: 'https://cdn.example/movie.mp4' }] },
     ],
     dl: [{ name: '1fichier', lang: 'CAST', url: 'https://1fichier.com/?x' }],
   });
@@ -41,6 +41,7 @@ test('parsePlayerPayload lee idiomas y servidores', () => {
   assert.equal(payload.langs[0].label, 'Latino');
   assert.equal(payload.langs[0].servers[0].src, 'https://vidara.to/e/abc');
   assert.equal(payload.langs[1].label, 'Subtitulado');
+  assert.equal(payload.langs[1].servers[0].src, 'https://cdn.example/movie.mp4');
   assert.equal(payload.downloads.length, 1);
   assert.equal(payload.downloads[0].lang, 'Español');
 });
@@ -72,26 +73,20 @@ test('parseTarget entiende URLs y alias de GnulaHD', () => {
   });
 });
 
-test('parseTarget entiende enlace e IDs conocidos de VideoApp', () => {
-  assert.deepEqual(parseTarget('movie', 'https://videoapp.zip/e/movie/550'), {
-    site: 'videoapp', url: 'https://videoapp.zip/e/movie/550', kind: 'movie', routeKind: 'movie', tmdbId: '550',
-  });
-  assert.deepEqual(parseTarget('series', 'videoapp:tv:1399:1:2'), {
-    site: 'videoapp', kind: 'series', routeKind: 'tv', tmdbId: '1399', season: 1, episode: 2,
-  });
-  assert.deepEqual(parseTarget('movie', 'videoapp:550'), { site: 'videoapp', kind: 'movie', tmdbId: '550' });
-  assert.equal(buildVideoAppUrl({ tmdbId: '550', kind: 'movie' }), 'https://videoapp.zip/e/movie/550');
-  assert.equal(buildVideoAppUrl({ tmdbId: '1399', kind: 'series', routeKind: 'anime', season: 1, episode: 2 }),
-    'https://videoapp.zip/e/anime/1399/1/2');
-});
-
-test('VideoApp sigue el iframe Vimeos, no confunde imágenes con iframes y encuentra HLS', () => {
-  assert.equal(extractVideoAppFrame('<iframe id="frame" src="https://vimeos.net/e/abc?x=1&amp;y=2"></iframe>',
-    'https://videoapp.zip/e/movie/550'), 'https://vimeos.net/e/abc?x=1&y=2');
-  assert.equal(extractVideoAppFrame('<iframe src="https://evil.example/embed"></iframe>', 'https://videoapp.zip/e/movie/550'), null);
-  assert.equal(extractVideoAppFrame('<img src="https://s1.vimeos.net/i/poster.jpg">', 'https://videoapp.zip/e/movie/550'), null);
-  assert.equal(extractVideoAppHls('<script>file: "https://cdn.example/media/master.m3u8?sig=ok"</script>'),
-    'https://cdn.example/media/master.m3u8?sig=ok');
+test('VideoApp y Vimeos están retirados y no consultan red', async () => {
+  const ids = ['videoapp:550', 'videoapp:tv:1399:1:2', 'videoapp.zip/e/movie/550', 'www.videoapp.zip/e/movie/550',
+    'https://videoapp.zip/e/movie/550', 'https://www.videoapp.zip/e/tv/1399/1/2', 'https://vimeos.net/e/abc', 'vimeos:abc'];
+  const calls = [];
+  const fetchImpl = async (url) => { calls.push(String(url)); throw new Error('Proveedor retirado'); };
+  for (const id of ids) {
+    assert.deepEqual(parseTarget('movie', id), { site: 'unsupported', kind: 'movie' }, id);
+    assert.deepEqual(await resolveStreams('movie', id, { fetchImpl }), [], id);
+  }
+  assert.deepEqual(calls, []);
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.idPrefixes.some((prefix) => prefix.includes('videoapp') || prefix.includes('vimeos')), false);
+  assert.deepEqual(manifest.resources, ['stream']);
+  assert.deepEqual(manifest.catalogs, []);
 });
 
 test('unpackPacker desempaqueta código sin eval', () => {
@@ -100,9 +95,28 @@ test('unpackPacker desempaqueta código sin eval', () => {
   assert.equal(unpackPacker('sin packer'), null);
 });
 
-test('FlixLatam, embed69 e IMDb ya no son fuentes aceptadas', () => {
+test('FlixLatam y embed69 siguen sin ser fuentes; IMDb se despacha solo a 4movie', () => {
   assert.equal(parseTarget('movie', 'https://flixlatam.com/pelicula/kill-aCckV8').site, 'unsupported');
   assert.equal(parseTarget('movie', 'https://embed69.org/f/tt1234567').site, 'unsupported');
-  assert.equal(parseTarget('movie', 'tt1234567').site, 'unsupported');
+  assert.deepEqual(parseTarget('movie', 'tt1234567'), { site: '4movie', kind: 'movie', imdbId: 'tt1234567' });
   assert.equal(parseTarget('movie', 'flixlatam:kill-aCckV8').site, 'unsupported');
+});
+
+test('FlyStream y StreamlyFun no se anuncian ni se resuelven como GnulaHD', async () => {
+  const ids = [
+    'flystream:278', 'streamlyfun:278', 'streamly:1399:1:1', 'flystream.net/movie/278',
+    'streamlyfun.nl/?watch=278&type=movie', 'https://flystream.net/movie/278?play=1',
+    'https://streamlyfun.nl/?watch=278&type=movie',
+  ];
+  const fetchImpl = async () => { throw new Error('No se deben consultar fuentes no verificadas'); };
+  for (const id of ids) {
+    assert.deepEqual(parseTarget('movie', id), { site: 'unsupported', kind: 'movie' });
+    assert.deepEqual(await resolveStreams('movie', id, { fetchImpl }), []);
+  }
+  assert.deepEqual(await resolveStreams('series', 'streamlyfun:tv:1399:1:1', { fetchImpl }), []);
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  for (const source of ['flystream', 'streamlyfun', 'streamly']) {
+    assert.equal(manifest.idPrefixes.some((prefix) => prefix.includes(source)), false);
+  }
+  assert.equal(parseTarget('movie', 'https://cinemaos.live.evil.test/player/278').site, 'unsupported');
 });

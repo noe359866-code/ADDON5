@@ -1,11 +1,11 @@
 {
-  "name": "stremio-gnulahd-videoapp",
+  "name": "stremio-gnulahd-4movie-cinemaos",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Add-on de Stremio que solo resuelve streams de gnulahd.nu y videoapp.zip",
+  "description": "Add-on de Stremio que resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu",
   "engines": {
-    "node": ">=18"
+    "node": "22.x"
   },
   "scripts": {
     "start": "node src/index.js",
