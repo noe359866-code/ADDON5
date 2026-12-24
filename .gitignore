@@ -7,3 +7,4 @@ dist/
 coverage/
 reporte.md
 addon.log
+/beamup.json

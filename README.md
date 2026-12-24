@@ -1,53 +1,180 @@
-# GnulaHD + VideoApp · Add-on de Stremio (solo streams)
+# GnulaHD + 4movie + CinemaOS + SvStream + Cyneva · Add-on de Stremio (solo streams)
 
-Add-on de **Stremio** que resuelve únicamente streams desde:
+Add-on de **Stremio** que resuelve streams desde:
 
-- **gnulahd.nu** (incluido `ww3.gnulahd.nu`)
-- **videoapp.zip** (URLs de reproductor `/e/...`)
+- **4movie.in** (HLS y archivos de video directos)
+- **cinemaos.live** (MP4 de películas y episodios)
+- **svstream.cc** (HLS de películas y episodios)
+- **cyneva.space** (HLS y archivos de video de películas y episodios)
+- **gnulahd.nu** (incluido `ww3.gnulahd.nu`; Vidara y archivos directos)
 
-No incluye catálogo ni consulta servicios externos de metadatos. Las páginas o
-IDs se deben proporcionar desde otro catálogo o directamente como identificador
-al recurso `stream`.
+No incluye catálogo. 4movie acepta los IDs IMDb habituales de Stremio y también
+sus enlaces y aliases; CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos.
+GnulaHD usa los identificadores indicados abajo.
 
 ## Instalación
 
-1. Despliega el servicio (Render, Railway, Fly, un VPS…) o ejecútalo en local:
-   ```bash
-   npm install
-   npm start          # http://localhost:7000
-   ```
-2. En Stremio, instala `https://<tu-dominio>/manifest.json`.
+### Beamup
 
-`render.yaml` está preparado para desplegar en Render con health check en
-`/health`.
+El proyecto usa el buildpack de Node de Beamup: `Procfile` ejecuta `npm start`,
+Node está fijado a `22.x` y el servidor escucha `PORT` y `0.0.0.0`. No necesita
+Docker ni un servicio adicional.
+
+Para desplegar desde tu equipo:
+
+```bash
+npm install -g beamup-cli
+beamup config a.baby-beamup.club <tu-usuario-github>
+beamup
+# En el primer despliegue, usa addon5 como nombre del proyecto.
+# Para actualizaciones posteriores: beamup deploy
+```
+
+Beamup requiere que la clave pública SSH de ese equipo esté añadida a tu cuenta
+de GitHub. El CLI imprime la URL del proyecto; con el host oficial, el
+manifiesto tiene esta forma:
+`https://<hash>-addon5.baby-beamup.club/manifest.json`. Instala esa URL en
+Stremio. `beamup.json` se genera localmente y está ignorado por Git.
+
+También está incluido el workflow manual **Desplegar en Beamup** en GitHub
+Actions. Configura `SSH_PRIVATE_KEY` como secreto del repositorio (la clave
+privada cuyo par público esté en GitHub) y ejecuta el workflow manualmente.
+Las variables opcionales son `BEAMUP_HOST` (por defecto
+`a.baby-beamup.club`), `USERNAME_GITHUB` (por defecto el propietario del repo)
+y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
+despliega y comprueba `/manifest.json`; no se dispara automáticamente.
+
+### Local o Render
+
+```bash
+npm install
+npm start          # http://localhost:7000
+```
+
+En Stremio, instala `https://<tu-dominio>/manifest.json`. `render.yaml` sigue
+preparado para Render con health check en `/health`. Los enlaces de reproducción
+se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
+
+### Interfaz web
+
+Abre la raíz del servidor (`/`) o `/configure` en el navegador. Incluye búsqueda,
+filtros de películas y series, favoritos, ejemplos, proveedores, resolver de
+IDs y enlaces, historial local, tema claro/oscuro y un diálogo de instalación de
+Stremio. Los favoritos y el historial se guardan únicamente en el navegador. Las
+fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
+`stream`. La interfaz y sus imágenes se sirven desde el propio servidor; no
+requiere claves ni una compilación adicional.
 
 ## Identificadores admitidos
 
 | Fuente | Ejemplo |
 |---|---|
+| Película 4movie | `https://4movie.in/movie/278` |
+| Embed 4movie | `https://4movie.in/embed/movie/278` |
+| Serie 4movie | `https://4movie.in/tv/1399?s=1&e=2` |
+| Episodio embed 4movie | `https://4movie.in/embed/tv/1399/1/2` |
+| Alias de película 4movie | `4movie:278` o `4movie:movie:278` |
+| Alias de episodio 4movie | `4movie:tv:1399:1:2` |
+| IMDb de película (Stremio) | `tt0111161` |
+| IMDb de episodio (Stremio) | `tt0944947:1:2` |
+| TMDb explícito (4movie) | `tmdb:278` o `tmdb:1399:1:2` |
+| Reproductor CinemaOS | `https://cinemaos.live/player/278` |
+| Episodio CinemaOS | `https://cinemaos.live/player/1399/1/2` |
+| Alias de película CinemaOS | `cinemaos:278` o `cinemaos:movie:278` |
+| Alias de episodio CinemaOS | `cinemaos:tv:1399:1:2` |
+| Película SvStream | `https://svstream.cc/movie/550` |
+| Episodio SvStream | `https://svstream.cc/watch/tv/1399/1/2` |
+| Alias SvStream | `svstream:550` o `svstream:tv:1399:1:2` |
+| Película Cyneva | `https://cyneva.space/watch/movie/550` |
+| Episodio Cyneva | `https://cyneva.space/watch/tv/1399/1/2` |
+| Alias Cyneva | `cyneva:550` o `cyneva:tv:1399:1:2` |
 | Ficha de película GnulaHD | `https://ww3.gnulahd.nu/ver/pacifico/` |
 | Episodio GnulaHD | `https://ww3.gnulahd.nu/the-crown-6x10/` |
 | Alias de película GnulaHD | `gnulahd:pacifico` |
 | Alias de episodio GnulaHD | `gnulahd:the-crown-6x10` |
-| Reproductor VideoApp | `https://videoapp.zip/e/movie/550` |
-| VideoApp con ID TMDb conocido | `videoapp:550` |
-| Episodio VideoApp | `videoapp:tv:1399:1:2` |
 
-Los IDs de VideoApp se pasan explícitamente; el addon no busca títulos ni
-convierte IDs IMDb a TMDb. Los IDs IMDb no se resuelven.
+Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
+CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
+en la ruta `/stream`: por ejemplo, `http://localhost:7000/stream/movie/cinemaos%3A278.json`.
+Los episodios de 4movie, CinemaOS, SvStream y Cyneva usan temporada y episodio;
+para un alias de serie sin episodio se usa `1:1`. La temporada `0` se admite
+para especiales. `svstream:` y `cyneva:` son explícitos: no se agregan a los
+IDs IMDb de Stremio ni se consultan si se solicita otro proveedor.
 
 ## Resolución
 
-**GnulaHD**: lee las credenciales del reproductor desde la ficha, consulta su
-endpoint de player, descifra el payload XOR y extrae enlaces de servidores. Los
-hosters compatibles se resuelven en `src/gnula-hosts.js`.
+**4movie**: consulta en paralelo solo Castle (`castle` / EARTH), STAR (`cb`) y
+Mars (`mars`, solo películas). Castle y Mars devolvieron HLS; STAR devolvió
+MP4 y MKV identificados por la fuente. Acepta HLS (`.m3u8`), MP4/M4V, MKV,
+WebM, MOV y otros archivos compatibles, además de URLs sin extensión cuando la
+fuente identifica el video. Conserva variantes de audio, calidad, subtítulos y
+cabeceras cuando están disponibles; evita iframes y páginas de descarga. La
+calidad y disponibilidad dependen de lo que publique 4movie para cada título.
 
-**VideoApp**: abre el enlace de reproductor proporcionado, sigue un iframe
-permitido de Vimeos y extrae el HLS publicado por el reproductor. No consulta
-catálogos ni usa otros sitios como fuentes.
+**CinemaOS**: consulta el reproductor público `/player/<TMDb>` y, si la página
+no expone el medio en el HTML inicial, usa el renderizado público de Jina Reader.
+Extrae los MP4 publicados por el reproductor (Prism/MovieBoxMP4), conserva la
+firma vigente y rechaza `blob:`, iframes y tráileres. Reintenta una vez sin caché
+si el primer render no contiene video; los enlaces no se guardan en el repo.
+El lector puede limitar peticiones sin clave; si eso ocurre devuelve una lista
+vacía en lugar de un enlace de reproducción no verificable. El endpoint de relay
+de CinemaOS no se usa directamente: sin sesión del navegador devolvió `403`.
+
+**SvStream**: consulta una única API (`streamstart.cfd/Zelos`) para películas y
+episodios. Acepta HLS sin extensión cuando la API lo identifica y conserva las
+cabeceras de `svstream.cc`. Descarta iframes, páginas y anuncios; no anuncia 4K
+por el nombre del proveedor o un booleano. La variante 2160 se omite salvo que
+la propia respuesta incluya un master con resolución 4K.
+
+**Cyneva**: consulta su API JSON de streams, sin esperar un SSE ni abrir la
+página del reproductor. Resuelve las rutas de proxy HLS con su token vigente y
+acepta también archivos directos. Conserva subtítulos y la calidad publicada
+por la fuente; el nombre «CineJoy Ultra 4K» no se convierte en una etiqueta 4K.
+
+**GnulaHD**: lee las credenciales del reproductor desde la ficha, consulta su
+endpoint y descifra el payload XOR. Solo consulta Vidara (API `streaming_url`)
+y acepta archivos directos de video publicados en el payload; no abre portales
+de descarga, hosters desconocidos ni páginas de reproducción. Los hosters se
+resuelven en paralelo dentro de un presupuesto compartido.
 
 Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de reproducción
-requeridas para el Referer.
+requeridas. Los archivos directos como MP4 o MKV se entregan sin un proxy del
+add-on cuando la fuente los publica directamente.
+
+### Proveedores retirados o no verificados
+
+| Fuente | Motivo |
+|---|---|
+| VideoApp / Vimeos | Los reproductores públicos probados mostraron «La sesión del reproductor expiró» y «Contenido no disponible»; no se obtuvo HLS y la cadena podía sumar tres peticiones. |
+| 4movie: Jupiter | Las comprobaciones públicas devolvieron `No direct streams resolved from JUPITER`; no aportó medios. |
+| 4movie: HubCloud / MOON / VENUS | En las comprobaciones devolvió los mismos enlaces de Castle con otra etiqueta; también ejecuta búsquedas y scrapers adicionales antes de ese fallback. Se conserva Castle, no el duplicado. |
+| 4movie: Mars en series | No devolvió medios en los episodios comprobados; se mantiene únicamente para películas, donde sí devolvió HLS. |
+| GnulaHD: Byse y VOE | Byse requiere ECDSA/AES/PoW no implementado; VOE requería redirecciones y una prueba SHA-256. No se consultan. |
+| GnulaHD: Savefiles, Vidsonic, Vixeo y Filemoon | Savefiles mostró CAPTCHA en la comprobación pública; los otros no aportaron medios verificados. Se retiraron también sus fallbacks genéricos. |
+| FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. |
+| StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
+| Ghostflix (`ghostflix.st`) | El reproductor VidBolt devolvió `404` y la API pública `403`/errores en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
+| Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
+
+Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se
+consultan al resolver. Sus URLs y aliases devuelven una lista vacía, sin
+redirecciones a otras fuentes. Catálogo, publicidad de 4K, iframes y páginas de
+descarga no se consideran evidencia de un stream reproducible en Stremio.
+
+### Anime UniqueStream (condicional, no anunciado)
+
+El alias explícito `uniquestream:watch:T5HGWmie` y los enlaces
+`https://anime.uniquestream.net/watch/<id>/details` pueden consultar la API de
+anime mediante el endpoint HTTP del add-on. Solo devuelven un stream si el master firmado responde como HLS real; si
+el CDN no está accesible, la lista queda vacía. La API y los subtítulos se
+confirmaron, pero el master no pudo validarse desde este entorno. Por eso no se
+incluye en el manifiesto ni entre las fuentes activas anunciadas.
+
+El soporte condicional reescribe playlists y claves AES-128 a través del propio
+add-on para mantener la misma IP de resolución y reproducción; no devuelve
+páginas, iframes, DRM ni publicidad. Las claves se desenvuelven en memoria y
+nunca se almacenan. Para usarlo desde un despliegue, el add-on debe ser accesible
+por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 
 ## Configuración
 
@@ -56,6 +183,16 @@ requeridas para el Referer.
 | `PORT` | `7000` | Puerto HTTP |
 | `HOST` | `0.0.0.0` | Interfaz de escucha |
 | `GNULAHD_BASE` | `https://ww3.gnulahd.nu` | Base de GnulaHD |
+| `GNULAHD_TIMEOUT_MS` | `8000` | Presupuesto total de GnulaHD; los hosters comparten el tiempo restante |
+| `FOURMOVIE_BASE` | `https://4movie.in` | Base pública de 4movie |
+| `FOURMOVIE_TIMEOUT_MS` | `8000` | Presupuesto total de 4movie, incluida la conversión IMDb; APIs en paralelo |
+| `CINEMAOS_TIMEOUT_MS` | `15000` | Presupuesto total para CinemaOS, incluido el reintento del lector |
+| `CINEMAOS_READER_BASE` | `https://r.jina.ai/` | Base opcional de un lector compatible con Jina Reader |
+| `JINA_API_KEY` | *(vacío)* | Clave opcional de Jina; se envía solo al lector |
+| `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
+| `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
+| `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
+| `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 
 ## Pruebas
@@ -64,6 +201,9 @@ requeridas para el Referer.
 npm test
 ```
 
-Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD y
-pipelines simulados de GnulaHD y VideoApp. GitHub Actions ejecuta las pruebas y
-verificaciones de red de las fuentes activas.
+Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
+pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
+espera y que los proveedores retirados no se consultan. También cubren la
+validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream.
+GitHub Actions incluye verificaciones de red de las fuentes activas; los
+enlaces firmados no se fijan en las pruebas.

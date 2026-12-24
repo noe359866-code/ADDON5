@@ -1,0 +1,58 @@
+import { USER_AGENT } from './http.js';
+import { budgetOf, dedupeStreams, fetchJson, headersOf, hlsInfo, mediaFormat, mediaIsTrailer, normalizeSubtitles, plain, qualityOf, streamOf } from './provider-common.js';
+
+export const SVSTREAM_BASE = 'https://svstream.cc';
+export const SVSTREAM_API = 'https://streamstart.cfd';
+const DEFAULT_TIMEOUT = 7000;
+
+function apiUrl(target, base) {
+  const origin = new URL(base || SVSTREAM_API);
+  const path = target.kind === 'series' ? `/Zelos/tv/${target.tmdbId}/${target.season}/${target.episode}` : `/Zelos/movie/${target.tmdbId}`;
+  const url = new URL(path, origin);
+  url.searchParams.set('verify', 'false');
+  url.searchParams.set('b', 'svstream');
+  return url.href;
+}
+
+export function extractSvStream(data, target) {
+  if (!data || data.error || !Array.isArray(data.providers)) return [];
+  const streams = [];
+  const headers = headersOf({}, { 'User-Agent': USER_AGENT, Referer: `${SVSTREAM_BASE}/`, Origin: SVSTREAM_BASE });
+  const subtitles = normalizeSubtitles(data.subtitles, 'svstream', SVSTREAM_API);
+  for (const provider of data.providers) {
+    if (!provider || typeof provider !== 'object') continue;
+    const providerName = plain(provider.provider || provider.name || 'Zelos');
+    const sources = Array.isArray(provider.sources) ? provider.sources : [];
+    const variants = Array.isArray(provider.qualities) ? provider.qualities : [];
+    const seen = new Set();
+    for (const source of [...sources, ...variants]) {
+      if (!source || typeof source !== 'object') continue;
+      const raw = source.url || source.src || source.playlist;
+      const label = plain(source.label || source.name || '');
+      if (mediaIsTrailer(raw, label)) continue;
+      const media = mediaFormat(raw, source.type || source.kind || source.format, SVSTREAM_API);
+      if (!media || seen.has(media.url)) continue;
+      seen.add(media.url);
+      const inline = typeof source.master === 'string' ? hlsInfo(source.master) : null;
+      const explicit = Number(source.height || source.resolution || 0);
+      const advertised4k = explicit >= 2000 || /(?:2160p?|\b4k\b|\buhd\b)/i.test(String(source.quality || source.resolution || label || ''));
+      // No se anuncia 4K por el nombre del proveedor ni por un booleano del sitio.
+      // Solo se usa 4K si la propia variante HLS declara una resolución 4K.
+      if (advertised4k && !(inline && (inline.height >= 2000 || inline.width >= 3840))) continue;
+      const quality = advertised4k ? '4K' : qualityOf(source.height || source.resolution || source.quality || label);
+      const language = plain(source.language || provider.language || '');
+      const safeProvider = quality === '4K' ? providerName : providerName.replace(/\b(?:4k|uhd|2160p?)\b/gi, '').replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').trim();
+      const details = [safeProvider !== 'p0' ? safeProvider : 'Zelos', language].filter(Boolean).join(' · ');
+      streams.push(streamOf({ site: 'svstream', url: media.url, format: media.format, quality, title: plain(data.title), provider: details, kind: target.kind, season: target.season, episode: target.episode, headers, subtitles }));
+    }
+  }
+  return dedupeStreams(streams);
+}
+
+export async function resolveSvStream(target, opts = {}) {
+  if (target?.site !== 'svstream' || !target.tmdbId) return [];
+  const timeout = budgetOf(opts.svstreamTimeoutMs, DEFAULT_TIMEOUT);
+  const headers = { Referer: `${SVSTREAM_BASE}/`, Origin: SVSTREAM_BASE };
+  const data = await fetchJson(apiUrl(target, opts.svstreamApiBase), { headers, timeoutMs: timeout, fetchImpl: opts.fetchImpl, trace: opts.trace });
+  return extractSvStream(data, target);
+}
