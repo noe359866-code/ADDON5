@@ -42,6 +42,8 @@
     { id: 'svstream', name: 'SvStream', initials: 'S', color: 'pink', status: 'active', label: 'Activo', description: 'Streams por ID TMDb y enlaces admitidos.', formats: ['HLS', 'MP4'], example: 'svstream:550' },
     { id: 'cyneva', name: 'Cyneva', initials: 'C', color: 'orange', status: 'active', label: 'Activo', description: 'Calidad según el manifiesto HLS cuando esté disponible.', formats: ['HLS', 'MP4'], example: 'cyneva:550' },
     { id: 'gnulahd', name: 'GnulaHD', initials: 'G', color: 'violet', status: 'active', label: 'Activo', description: 'Enlaces y slugs de GnulaHD; solo medios compatibles.', formats: ['HLS', 'MP4', 'MKV'], example: 'gnulahd:el-club-de-la-pelea' },
+    { id: 'sevenmovies', name: '7movies', initials: '7', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs IMDb/TMDb; VidLink con calidades MP4, HLS y subtítulos.', formats: ['HLS', 'MP4'], example: 'tmdb:693134' },
+    { id: 'dramahq', name: 'DramaHQ', initials: 'D', color: 'pink', status: 'active', label: 'Activo', description: 'Películas, doramas y animes; m3u8/MP4 de la página de watch.', formats: ['HLS', 'MP4'], example: 'https://dramahq.tv/drama/tantara' },
     { id: 'uniquestream', name: 'UniqueStream', initials: 'U', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Anime; requiere enlaces o IDs propios y puede necesitar relay.', formats: ['HLS'], example: 'uniquestream:series:C5goYEDN' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -282,7 +284,7 @@
     } else {
       const header = el('div', 'result-header'); header.append(el('strong', '', `${streams.length} ${streams.length === 1 ? 'stream encontrado' : 'streams encontrados'}`));
       const tools = el('div', 'result-tools'); const copy = button('', 'icon-button', 'copy'); copy.title = 'Copiar resultado JSON'; copy.setAttribute('aria-label', 'Copiar resultado JSON'); copy.addEventListener('click', () => copyText(JSON.stringify(data, null, 2), 'Resultado copiado'));
-      const download = button('', 'icon-button', 'download'); download.title = 'Descargar resultado JSON'; download.setAttribute('aria-label', 'Descargar resultado JSON'); download.addEventListener('click', () => downloadJson(data, 'flixlatam-streams.json')); tools.append(copy, download); header.append(tools); box.append(header);
+      const download = button('', 'icon-button', 'download'); download.title = 'Descargar resultado JSON'; download.setAttribute('aria-label', 'Descargar resultado JSON'); download.addEventListener('click', () => downloadJson(data, 'raptor-streams.json')); tools.append(copy, download); header.append(tools); box.append(header);
       const list = el('div', 'stream-list');
       streams.forEach((stream) => {
         const card = el('article', 'stream-card'); const top = el('div', 'stream-card-top'); top.append(el('strong', '', stream.name || 'Stream'));

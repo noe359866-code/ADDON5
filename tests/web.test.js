@@ -36,7 +36,7 @@ test('la raíz sirve la web y conserva JSON explícito, configuración y el mani
     const root = await fetch(base);
     assert.equal(root.status, 200);
     assert.match(root.headers.get('content-type'), /text\/html/);
-    assert.match(await root.text(), /FlixLatam · Tu centro de streams/);
+    assert.match(await root.text(), /Raptor · Tu centro de streams/);
     const api = await fetch(base, { headers: { Accept: 'application/json' } });
     assert.deepEqual((await api.json()).resources, ['stream']);
     const config = await fetch(`${base}/configure`, { headers: { Accept: 'text/html' } });

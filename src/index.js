@@ -41,7 +41,7 @@ const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url))
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,vidora,bingeapi')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -277,8 +277,8 @@ export function createApp(options = {}) {
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
           + '</head><body><h1>' + manifest.name + '</h1>'
-          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn y DramaHQ, '
-          + 'más reproductores web de Vidora y BingeAPI. No incluye catálogo.</p>'
+          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn y DramaHQ. '
+          + 'Solo entrega HLS, MP4 y archivos compatibles con Stremio. No incluye catálogo.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`
           + '</body></html>',
         data: { configured: true },

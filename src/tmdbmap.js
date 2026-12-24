@@ -1,7 +1,7 @@
 // Mapeo IMDb → TMDb y título vía Cinemeta (sin clave de API).
 //
-// Los proveedores nuevos se indexan por TMDb (7Movies, Vidora) o buscan por
-// título (DramaHQ); Stremio, en cambio, envía IDs IMDb. Cinemeta declara
+// Los proveedores nuevos se indexan por TMDb (7Movies) o buscan por título
+// (DramaHQ); Stremio, en cambio, envía IDs IMDb. Cinemeta declara
 // `moviedb_id` y `name` en su meta. Con `fetchImpl` de prueba se salta la
 // caché para que cada test vea solo sus propias respuestas.
 import { fetchJson } from './provider-common.js';

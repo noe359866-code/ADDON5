@@ -1,6 +1,6 @@
-// Pruebas de los cuatro proveedores nuevos (7movies, DramaHQ, Vidora,
-// BingeAPI) y del fan-out de resolveStreams. Todas las respuestas son
-// fixtures: certifican el parseo y el cableado, no la disponibilidad real.
+// Pruebas de los proveedores nuevos (7movies y DramaHQ) y del fan-out de
+// resolveStreams. Todas las respuestas son fixtures: certifican el parseo y el
+// cableado, no la disponibilidad real.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -100,7 +100,7 @@ test('7movies acepta su URL y ningún proveedor nuevo toca la red con IDs ajenos
   // ID que ningún proveedor entiende: cero peticiones de los extras.
   const second = mock({});
   const none = await resolveStreams('movie', 'ghostflix:550', {
-    providers: ['sevenmovies', 'dramahq', 'vidora', 'bingeapi'], fetchImpl: second.fetchImpl,
+    providers: ['sevenmovies', 'dramahq'], fetchImpl: second.fetchImpl,
   });
   assert.deepEqual(none, []);
   assert.equal(second.calls.length, 0);
@@ -161,57 +161,30 @@ test('dramahq acepta la URL del episodio o de la película sin Cinemeta', async 
   assert.ok(movieStreams.some((s) => s.url === 'https://cdn.dhq.example/rama.mp4'));
 });
 
-test('vidora devuelve enlace externo con TMDb directo o IMDb vía Cinemeta', async () => {
-  const direct = mock({});
-  const movieStreams = await resolveStreams('movie', 'tmdb:786892', { providers: ['vidora'], fetchImpl: direct.fetchImpl });
-  const movie = movieStreams.find((s) => s.name === 'Vidora');
-  assert.equal(movie.externalUrl, 'https://vidora.ac/movie/786892');
-  assert.equal(movie.url, undefined);
-  assert.ok(!direct.calls.some(({ url }) => url.host === 'v3-cinemeta.strem.io'), 'el TMDb directo no necesita Cinemeta');
-
-  const viaImdb = mock({
-    'v3-cinemeta.strem.io/meta/series/tt8888001.json': { meta: { name: 'Serie', moviedb_id: '94997' } },
-  });
-  const seriesStreams = await resolveStreams('series', 'tt8888001:1:1', { providers: ['vidora'], fetchImpl: viaImdb.fetchImpl });
-  const serie = seriesStreams.find((s) => s.name === 'Vidora');
-  assert.equal(serie.externalUrl, 'https://vidora.ac/tv/94997/1/1');
-});
-
-test('bingeapi abre su embed con IMDb o TMDb y omite la temporada 0', async () => {
-  const { fetchImpl, calls } = mock({});
-  const movie = await resolveStreams('movie', 'tt1375666', { providers: ['bingeapi'], fetchImpl });
-  const embed = movie.find((s) => s.name === 'BingeAPI');
-  assert.equal(embed.externalUrl, 'https://bingeapi.st/embed/movie/tt1375666');
-  assert.ok(!calls.some(({ url }) => url.host === 'v3-cinemeta.strem.io'), 'BingeAPI acepta tt sin Cinemeta');
-
-  const serie = await resolveStreams('series', 'tmdb:1399:1:2', { providers: ['bingeapi'], fetchImpl });
-  assert.ok(serie.some((s) => s.externalUrl === 'https://bingeapi.st/embed/tv/1399/1/2'));
-
-  const specials = await resolveStreams('series', 'tt0944947:0:3', { providers: ['bingeapi'], fetchImpl });
-  assert.ok(!specials.some((s) => s.name === 'BingeAPI'), 'la temporada 0 no tiene stream en bingeapi.st');
-});
-
-test('el fan-out añade los extras tras el primario y deduplica por externalUrl', async () => {
+test('el fan-out añade los extras tras el primario y deduplica', async () => {
+  const vidlink = {
+    'enc-dec.app/api/enc-vidlink': { result: 'H' },
+    'vidlink.pro/api/b/movie/H': { stream: { qualities: { '1080': { url: 'https://cdn7.example/only.mp4' } } } },
+  };
   const { fetchImpl } = mock({
     '4movie.in/api/castle': { ok: true, streams: [{ url: 'https://cdn4.example/primary.mp4', type: 'video', quality: '1080p' }] },
     '4movie.in/api/cb': { ok: true, streams: [] },
     '4movie.in/api/mars': { ok: true, streams: [] },
-    'enc-dec.app/api/enc-vidlink': { result: 'H' },
-    'vidlink.pro/api/b/movie/H': { stream: { qualities: { '1080': { url: 'https://cdn7.example/only.mp4' } } } },
+    ...vidlink,
   });
   const streams = await resolveStreams('movie', 'tmdb:278', {
-    providers: ['sevenmovies', 'vidora', 'bingeapi'], fetchImpl,
+    providers: ['sevenmovies', 'dramahq'], fetchImpl,
   });
   assert.equal(streams[0].url, 'https://cdn4.example/primary.mp4', 'el primario va primero');
   assert.equal(streams[1].url, 'https://cdn7.example/only.mp4');
-  assert.equal(streams[2].externalUrl, 'https://vidora.ac/movie/278');
-  assert.equal(streams[3].externalUrl, 'https://bingeapi.st/embed/movie/278');
+  // DramaHQ necesita un título (Cinemeta): un ID TMDb puro no le aporta nada.
+  assert.equal(streams.length, 2);
 
-  // Dos veces el mismo proveedor → un solo enlace externo.
+  // Dos veces el mismo proveedor → un solo stream (deduplicación por URL).
   const duplicated = await resolveStreams('movie', 'tmdb:786892', {
-    providers: ['vidora', 'vidora'], fetchImpl: mock({}).fetchImpl,
+    providers: ['sevenmovies', 'sevenmovies'], fetchImpl: mock({ ...vidlink }).fetchImpl,
   });
-  assert.equal(duplicated.filter((s) => s.name === 'Vidora').length, 1);
+  assert.equal(duplicated.filter((s) => s.name.startsWith('7Movies')).length, 1);
 });
 
 test('un proveedor lento se corta en su presupuesto sin bloquear la respuesta', async () => {
@@ -227,9 +200,10 @@ test('un proveedor lento se corta en su presupuesto sin bloquear la respuesta', 
   assert.ok(!streams.some((s) => s.url === 'https://slow.example/late.mp4'));
 });
 
-test('el manifiesto anuncia los dominios nuevos y sube a1.6.0', async () => {
+test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(manifest.version, '1.6.0');
+  assert.equal(manifest.name, 'Raptor');
+  assert.equal(manifest.version, '1.0.0');
   for (const prefix of [
     'https://7movies.mn/',
     'https://www.7movies.mn/',

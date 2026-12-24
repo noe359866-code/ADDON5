@@ -1,4 +1,4 @@
-# GnulaHD + 4movie + CinemaOS + SvStream + Cyneva + 7movies + DramaHQ · Add-on de Stremio (solo streams)
+# Raptor · Add-on de Stremio (solo streams)
 
 Add-on de **Stremio** que resuelve streams desde:
 
@@ -10,13 +10,13 @@ Add-on de **Stremio** que resuelve streams desde:
 - **7movies.mn** (calidades MP4, HLS y subtítulos vía VidLink; respaldo de descargas directas)
 - **dramahq.tv** (m3u8/MP4 de la página de reproducción, películas, doramas y animes)
 
-Además abre los reproductores web de **vidora.ac** y **bingeapi.st** como
-`externalUrl` (el contenido llega dentro de su iframe; no hay URL directa que
-extraer sin un navegador). No incluye catálogo. 4movie acepta los IDs IMDb
-habituales de Stremio y también sus enlaces y aliases; CinemaOS, SvStream y
-Cyneva usan IDs TMDb explícitos; los proveedores nuevos también entienden los
-IDs IMDb (Cinemeta los convierte a TMDb o a título). GnulaHD usa los
-identificadores indicados abajo.
+Solo se integran fuentes cuyos medios se pueden extraer (HLS, MP4 u otros
+archivos compatibles con Stremio); los proveedores que únicamente entregan un
+iframe o embed sin URL directa quedan fuera. No incluye catálogo. 4movie
+acepta los IDs IMDb habituales de Stremio y también sus enlaces y aliases;
+CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos; los proveedores nuevos
+también entienden los IDs IMDb (Cinemeta los convierte a TMDb o a título).
+GnulaHD usa los identificadores indicados abajo.
 
 ## Instalación
 
@@ -109,8 +109,6 @@ requiere claves ni una compilación adicional.
 | Episodio 7movies | `4movie:tv:1399:1:2` (cualquier alias TMDb) |
 | Película DramaHQ | `https://dramahq.tv/movie/ramayana-rise-of-a-legend` |
 | Episodio DramaHQ | `https://dramahq.tv/drama/tantara` con `tt…:1:2`, o la URL de episodio completa |
-| Reproductor Vidora | `tmdb:786892` o `https://vidora.ac/movie/786892` (enlace externo) |
-| Reproductor BingeAPI | `tt1375666` o `tmdb:603` (enlace externo) |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -169,13 +167,7 @@ los sirve con `Referer` del propio sitio. Los IDs IMDb se mapean a slug con el
 buscador del sitio y, si este no responde, con un slug derivado del título
 verificado en la ficha. Sin título (IDs TMDb puros) la lista queda vacía.
 
-**Vidora y BingeAPI**: se anuncian como `externalUrl`. Vidora no expone URLs
-directas (player JavaScript) y BingeAPI entrega el contenido por XOR-streaming
-sin endpoint de resolución estable: en ambos casos Stremio abre el iframe del
-sitio, que acepta IDs IMDb o TMDb directamente (BingeAPI) o TMDb vía Cinemeta
-(Vidora). La temporada `0` no existe en BingeAPI.
-
-Cada stream nativo incluye `behaviorHints.notWebReady` y las cabeceras de
+Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
 reproducción requeridas. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
@@ -232,11 +224,9 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,vidora,bingeapi` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
-| `VIDORA_BASE` | `https://vidora.ac` | Base de Vidora (enlaces externos) |
-| `BINGEAPI_BASE` | `https://bingeapi.st` | Base de BingeAPI (enlaces externos) |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `30` | Presupuesto de `/stream` por IP y minuto (token bucket) |
@@ -289,8 +279,7 @@ pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
 espera y que los proveedores retirados no se consultan. También cubren la
 validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream, y la
 suite `newproviders` ejercita7movies (VidLink y descargas), DramaHQ (búsqueda,
-slug y extracción), los enlaces externos de Vidora y BingeAPI, el orden y la
-deduplicación del fan-out y su presupuesto por proveedor — todo con fixtures
-simuladas, sin salir a la red.
+slug y extracción), el orden y la deduplicación del fan-out y su presupuesto
+por proveedor — todo con fixtures simuladas, sin salir a la red.
 GitHub Actions incluye verificaciones de red de las fuentes activas; los
 enlaces firmados no se fijan en las pruebas.
