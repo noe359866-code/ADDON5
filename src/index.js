@@ -41,7 +41,7 @@ const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url))
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -128,7 +128,18 @@ async function runSdk() {
 
 function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
-  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  // Candidatos a host público, en orden: proxies delante suelen mandar el
+  // dominio real en X-Forwarded-Host y dejar Host como nombre interno de la
+  // app (sin puntos), que produce URLs rotas. Se prefiere siempre el que
+  // parezca un dominio (contiene punto).
+  const candidates = [
+    req.get('x-forwarded-host'),
+    req.get('x-original-host'),
+    req.get('host'),
+  ].flatMap((value) => String(value || '').split(','))
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
   const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
   if (!host || !/^https?$/.test(proto)) return '';
   try { const url = new URL(`${proto}://${host}`); return url.username || url.password ? '' : url.origin; } catch { return ''; }

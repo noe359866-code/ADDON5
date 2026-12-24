@@ -66,6 +66,47 @@ test('las respuestas llevan cabeceras de seguridad y el manifiesto se cachea poc
   });
 });
 
+test('el manifiesto usa el dominio público aunque el proxy mande Host interno', async () => {
+  await withServer({ providers: [] }, async (base) => {
+    const target = new URL(base);
+    const requestManifest = (headers) => new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: target.hostname,
+        port: target.port,
+        path: '/manifest.json',
+        headers,
+      }, (res) => {
+        let body = '';
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+        });
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+    // Router de Beamup: Host interno (sin dominio) + dominio público en
+    // X-Forwarded-Host. Antes el manifiesto publicaba logo/fondo rotos.
+    const proxied = await requestManifest({
+      Host: '7e2a912be9c9-addon5',
+      'X-Forwarded-Host': '7e2a912be9c9-addon5.baby-beamup.club',
+      'X-Forwarded-Proto': 'https',
+    });
+    assert.equal(proxied.logo, 'https://7e2a912be9c9-addon5.baby-beamup.club/assets/logo.png');
+    assert.equal(proxied.background, 'https://7e2a912be9c9-addon5.baby-beamup.club/assets/hero.jpg');
+
+    // Si el Host ya trae un dominio, se prefiere aunque X-Forwarded-Host
+    // venga con un nombre interno.
+    const direct = await requestManifest({
+      Host: 'addon5.example.test:7000',
+      'X-Forwarded-Host': 'app-interna',
+      'X-Forwarded-Proto': 'https',
+    });
+    assert.equal(direct.logo, 'https://addon5.example.test:7000/assets/logo.png');
+  });
+});
+
 test('el presupuesto por defecto de /stream es holgado para Stremio', () => {
   const limiter = createRateLimiter();
   assert.equal(limiter.limits.stream, 120, 'Stremio necesita margen: abrir títulos y saltar episodio no debe tropezar');

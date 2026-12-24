@@ -56,6 +56,11 @@ const casos = [
     type: 'series',
     id: 'cyneva:tv:1399:1:1',
   },
+  {
+    nombre: 'tungtube · película (IMDb)',
+    type: 'movie',
+    id: 'tt0099685',
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
