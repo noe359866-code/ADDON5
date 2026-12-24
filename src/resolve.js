@@ -55,8 +55,16 @@ function parseGnulahdPath(url) {
 }
 
 export function parseTarget(type, rawId) {
-  const id = decodeId(rawId);
+  let id = decodeId(rawId);
   if (DISABLED_SOURCE.test(id)) return { site: 'unsupported', kind: type };
+  // Prefijo en minúsculas («TMDB:278», «4Movie:550», «TT0133093:1:2»): varios
+  // parsers del primario comparan con startsWith sensible a mayúsculas y
+  // descartaban el id. Solo se toca el tramo anterior al primer «:» (el
+  // resto, p. ej. el media-id de UniqueStream, conserva su caso).
+  const prefixMatch = id.match(/^([A-Za-z][A-Za-z0-9+.-]*):([\s\S]*)$/);
+  if (prefixMatch && !/^https?$/i.test(prefixMatch[1])) {
+    id = `${prefixMatch[1].toLowerCase()}:${prefixMatch[2]}`;
+  }
   if (/^(?:uniquestream|uniquestreamanime|animeuniquestream):/i.test(id)) return parseUniqueStreamId(id, type) || { site: 'unsupported', kind: type };
   if (/^(?:svstream|cyneva):/i.test(id)) {
     const site = id.split(':')[0].toLowerCase();
@@ -151,42 +159,139 @@ function deadlineMsOf(opts) {
   return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_DEADLINE_MS;
 }
 
+// Tope para esperar SOLO al primario cuando al vencer el deadline aún no hay
+// ningún stream: devolver [] a los 9 s descarta proveedores legítimos cuyo
+// presupuesto propio es mayor (CinemaOS admite 15 s con reintento lector).
+// Si ya llegó algún stream se responde al deadline, como siempre.
+const DEFAULT_PRIMARY_CAP_MS = 25000;
+
+function primaryCapMsOf(opts, deadlineMs) {
+  const n = Number(opts.primaryCapMs ?? opts.streamPrimaryCapMs);
+  const wanted = Number.isFinite(n) && n > 0
+    ? Math.floor(n)
+    : Math.max(deadlineMs, Math.min(DEFAULT_PRIMARY_CAP_MS, deadlineMs * 3));
+  return Math.min(Math.max(wanted, deadlineMs), 30000);
+}
+
 /**
  * Resuelve streams: primario + (opcional) proveedores de `opts.providers`
  * en paralelo, añadidos después del primario. Deduplica por url/externalUrl.
- * Ningún proveedor puede retener la respuesta más allá del deadline global,
- * y un primario que falla o se cuelga no descarta lo que den los demás.
+ * Al vencer el deadline global se devuelve lo que ya haya llegado (un
+ * primario lento no retiene los streams rápidos), con una excepción: si aún
+ * no hay ningún stream y el primario sigue en curso, se le espera hasta el
+ * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
+ * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
  */
+// Circuit breaker por proveedor extra: si agota su presupuesto varias veces
+// seguidas (proveedor caído o colgado), se deja de llamarle durante un
+// enfriamiento y la resolución ni siquiera paga su timeout. Al vencer el
+// enfriamiento la siguiente petición hace de sonda: si responde, se cierra;
+// si vuelve a agotar, se reabre. Un proveedor que responde rápido (aunque
+// sea con []) no es un fallo y reinicia el contador. El primario no lleva
+// breaker: define el ID pedido y tiene sus propios presupuestos.
+const breakers = new Map();
+
+export function resetProviderBreakers() {
+  breakers.clear();
+}
+
+function breakerOf(name) {
+  let state = breakers.get(name);
+  if (!state) {
+    state = { failures: 0, openUntil: 0 };
+    breakers.set(name, state);
+  }
+  return state;
+}
+
+function positiveInt(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
+  const breakerThreshold = positiveInt(opts.breakerThreshold, 5);
+  const breakerCooldownMs = positiveInt(opts.breakerCooldownMs, 20000);
   const slots = new Array(names.length + 1).fill(null);
   const jobs = [];
-  const track = (index, promise) => {
-    jobs.push(Promise.resolve(promise).then(
-      (value) => { slots[index] = Array.isArray(value) ? value : []; },
-      () => { slots[index] = []; },
-    ));
+  let primaryDone = false;
+  const track = (index, promise, hooks = {}) => {
+    const job = Promise.resolve(promise).then(
+      (value) => {
+        slots[index] = Array.isArray(value) ? value : [];
+        if (hooks.onSuccess) hooks.onSuccess();
+      },
+      (error) => {
+        slots[index] = [];
+        if (hooks.onFailure) hooks.onFailure(error);
+      },
+    ).then(() => { if (index === 0) primaryDone = true; });
+    jobs.push(job);
+    return job;
   };
-  track(0, Promise.resolve().then(() => resolvePrimary(type, rawId, opts)));
+  const primaryJob = track(0, Promise.resolve().then(() => resolvePrimary(type, rawId, opts)));
   names.forEach((name, index) => {
     const fn = EXTRA_PROVIDERS[name];
     if (typeof fn !== 'function') return;
+    const state = breakerOf(name);
+    if (state.openUntil > Date.now()) {
+      slots[index + 1] = [];
+      if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} en enfriamiento`);
+      return;
+    }
     const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs);
-    track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget));
+    track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget), {
+      onSuccess: () => {
+        state.failures = 0;
+        state.openUntil = 0;
+      },
+      onFailure: () => {
+        state.failures += 1;
+        if (state.failures >= breakerThreshold) {
+          state.failures = 0;
+          state.openUntil = Date.now() + breakerCooldownMs;
+          if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} abierto ${breakerCooldownMs} ms`);
+        }
+      },
+    });
   });
   let timer;
   const expired = new Promise((resolveExpired) => {
     timer = setTimeout(resolveExpired, deadlineMs);
     if (typeof timer.unref === 'function') timer.unref();
   });
-  const timedOut = await Promise.race([
+  let timedOut = await Promise.race([
     Promise.all(jobs).then(() => false),
     expired.then(() => true),
   ]);
   clearTimeout(timer);
+  if (timedOut && !primaryDone && !slots.some((slot) => slot?.length)) {
+    const capMs = primaryCapMsOf(opts, deadlineMs);
+    const remaining = capMs - deadlineMs;
+    if (remaining > 0) {
+      let capTimer;
+      const capped = new Promise((resolveCapped) => { capTimer = setTimeout(resolveCapped, remaining); });
+      await Promise.race([primaryJob, capped]);
+      clearTimeout(capTimer);
+      if (Array.isArray(opts.trace)) {
+        opts.trace.push(primaryDone
+          ? `deadline: sin streams a los ${deadlineMs} ms; se esperó al primario (${capMs} ms)`
+          : `deadline: respuesta vacía a los ${capMs} ms (primario sin responder)`);
+      }
+      timedOut = false;
+    }
+  }
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  return dedupe(slots.flatMap((slot) => slot || []));
+  const out = dedupe(slots.flatMap((slot) => slot || []));
+  if (timedOut) {
+    // Marca no enumerable: la caché de /stream acorta el TTL de los
+    // parciales (no son el resultado completo) y JSON.stringify no la ve,
+    // así que nunca llega al cliente.
+    Object.defineProperty(out, 'truncated', { value: true, enumerable: false });
+  }
+  return out;
 }

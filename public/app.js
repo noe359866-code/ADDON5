@@ -81,6 +81,7 @@
 
   function button(text, className, iconName) {
     const node = el('button', className, text);
+    node.type = 'button';
     if (iconName) node.prepend(icon(iconName));
     return node;
   }
@@ -104,12 +105,11 @@
       && (state.genre === 'all' || title.genre === state.genre)
       && (!query || normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb} ${title.genre}`).includes(query)));
     const grid = $('title-grid'); grid.replaceChildren();
-    grid.classList.toggle('show-all', state.showAll);
     $('titles-empty').hidden = visible.length !== 0;
     $('favorite-count').textContent = String(favorites.size);
     $('show-all').replaceChildren(document.createTextNode(state.showAll ? 'Ver menos ' : 'Ver todos '), icon('arrow'));
-    $('show-all').hidden = titles.length <= 4 && !state.showAll;
-    for (const title of visible) {
+    $('show-all').hidden = visible.length <= 4 && !state.showAll;
+    for (const title of state.showAll ? visible : visible.slice(0, 4)) {
       const card = el('article', 'title-card');
       const image = el('img'); image.src = `/assets/${title.image}.jpg`; image.alt = title.title; image.loading = 'lazy'; image.style.objectPosition = title.position;
       card.append(image);
@@ -129,7 +129,7 @@
       const test = button('Probar streams', 'button button-primary', 'play');
       test.addEventListener('click', () => loadTitle(title));
       const details = button('Ver ID', 'button button-secondary', 'info');
-      details.addEventListener('click', () => { loadTitle(title, false); toast(`IMDb: ${title.imdb} · TMDb: ${title.tmdb}`); });
+      details.addEventListener('click', () => toast(`IMDb: ${title.imdb} · TMDb: ${title.tmdb}`));
       actions.append(test, details); body.append(actions); card.append(top, body); grid.append(card);
     }
   }
@@ -150,7 +150,7 @@
       const actions = el('div', 'provider-actions');
       if (provider.example) {
         const test = button('', 'icon-button', 'terminal'); test.title = `Probar ${provider.name}`; test.setAttribute('aria-label', `Probar ${provider.name}`);
-        test.addEventListener('click', () => { loadExample(provider.example, provider.id === 'uniquestream' ? 'series' : 'movie'); }); actions.append(test);
+        test.addEventListener('click', () => { loadExample(provider.example, (provider.id === 'uniquestream' || provider.id === 'dramahq') ? 'series' : 'movie', provider.id); }); actions.append(test);
       }
       const info = button('', 'icon-button', 'info'); info.title = `Información de ${provider.name}`; info.setAttribute('aria-label', `Información de ${provider.name}`);
       info.addEventListener('click', () => toast(provider.description)); actions.append(info);
@@ -160,13 +160,10 @@
 
   function providerFrom(raw) {
     const value = String(raw || '').trim().toLowerCase();
-    const alias = value.match(/^([a-z][a-z0-9-]*):/);
-    if (alias) {
-      if (alias[1] === 'tmdb') return '4movie';
-      if (['uniquestreamanime', 'animeuniquestream'].includes(alias[1])) return 'uniquestream';
-      return providers.some((provider) => provider.id === alias[1]) ? alias[1] : '';
-    }
-    if (/^(?:https?:\/\/|(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)/i.test(value)) {
+    // URL primero: «https:» también casa el patrón de alias y antes cualquier
+    // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
+    // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
+    if (/^https?:\/\//i.test(value) || /^(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -174,7 +171,16 @@
         if (host === 'movy.sc' || host === 'movy.sx') return 'movy'; if (host === 'cinesrc.st') return 'cinesrc';
         if (host === '1flow.st') return 'oneflow'; if (host === 'mp4hydra.org' || host === 'mp4hydra.top') return 'mp4hydra';
         if (host === 'movieboxonline.net') return 'moviebox';
+        if (host === '7movies.mn' || host === '7movies.la' || host === '7movies.fyi') return 'sevenmovies';
+        if (host === 'dramahq.tv') return 'dramahq';
       } catch { /* invalid URL */ }
+      return '';
+    }
+    const alias = value.match(/^([a-z0-9][a-z0-9-]*):/);
+    if (alias) {
+      const aliases = { tmdb: '4movie', '1flow': 'oneflow', '7movies': 'sevenmovies', uniquestreamanime: 'uniquestream', animeuniquestream: 'uniquestream' };
+      if (aliases[alias[1]]) return aliases[alias[1]];
+      return providers.some((provider) => provider.id === alias[1]) ? alias[1] : '';
     }
     return '';
   }
@@ -184,26 +190,52 @@
   function syncInput() {
     const raw = $('resolver-id').value.trim();
     const provider = providerFrom(raw);
+    // Solo un alias o URL explícito fija la fuente. Un tt… ya no sobrescribe
+    // lo elegido al teclear: formatTarget avisa si la fuente elegida no
+    // acepta IMDb, en vez de cambiarla en silencio a 4movie.
     if (provider) $('resolver-provider').value = ['ghostflix', 'youplex'].includes(provider) ? 'auto' : provider;
-    else if (/^tt\d{6,12}/i.test(raw)) $('resolver-provider').value = '4movie';
-    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:movie:|tv:|series:|show:|tmdb:)?\d+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)$/i);
+    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|mp4hydra):(?:movie:|tv:|series:|show:|tmdb:)?\d+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)(?:\/)?$/i);
     if (!episode && /^https?:/i.test(raw)) {
-      try { const url = new URL(raw); episode = url.pathname.match(/\/(\d+)\/(\d+)\/?$/); if (!episode) { const season = url.searchParams.get('season') || url.searchParams.get('s'); const ep = url.searchParams.get('episode') || url.searchParams.get('e'); if (season !== null && ep !== null) episode = [null, season, ep]; } } catch { /* invalid URL */ }
+      try {
+        const url = new URL(raw);
+        episode = url.pathname.match(/\/(?:season-)?(\d+)\/(?:episode-)?(\d+)\/?$/i) || url.pathname.match(/season-(\d+).*?episode-(\d+)/i);
+        if (!episode) { const season = url.searchParams.get('season') || url.searchParams.get('s'); const ep = url.searchParams.get('episode') || url.searchParams.get('e'); if (season !== null && ep !== null) episode = [null, season, ep]; }
+      } catch { /* invalid URL */ }
     }
     if (episode) { $('resolver-type').value = 'series'; $('resolver-season').value = episode[1]; $('resolver-episode').value = episode[2]; }
-    else if (/^uniquestream:series:/i.test(raw) || /\/(?:tv|series)\//i.test(raw) || /^\w+:(?:tv|series|show):/i.test(raw)) $('resolver-type').value = 'series';
+    else if (/^uniquestream:series:/i.test(raw) || /\/(?:tv|series|drama|anime)\//i.test(raw) || /^\w+:(?:tv|series|show):/i.test(raw)) $('resolver-type').value = 'series';
     episodeFields();
   }
 
-  function loadExample(raw, type = 'movie') {
+  function loadExample(raw, type = 'movie', providerId = '') {
     $('resolver-id').value = raw; $('resolver-type').value = type; $('resolver-provider').value = 'auto'; syncInput();
+    if (providerId) $('resolver-provider').value = providerId;
     scrollToSection('resolver'); $('resolver-id').focus({ preventScroll: true });
   }
 
   function loadTitle(title, focus = true) {
-    loadExample(title.type === 'series' ? `4movie:${title.tmdb}:1:1` : `4movie:${title.tmdb}`, title.type);
+    loadExample(title.type === 'series' ? `4movie:${title.tmdb}:1:1` : `4movie:${title.tmdb}`, title.type, '4movie');
     if (!focus) return;
     $('resolver-form').requestSubmit();
+  }
+
+  // Prefijo con el que el servidor entiende un TMDb numérico según la fuente
+  // elegida. Ojo: «oneflow:550» no lo parsea nadie (1Flow va con «1flow:») y
+  // «sevenmovies:550» tampoco es alias propio (va por «tmdb:»); MP4Hydra,
+  // MovieBox y DramaHQ buscan por título y necesitan un tt… o slug/URL propios.
+  const NUMERIC_PREFIX = {
+    auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
+    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', tungtube: 'tmdb:',
+  };
+  const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
+
+  function numericTarget(provider, digits) {
+    if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio (uniquestream:…), no un ID TMDb.');
+    if (provider === 'gnulahd') throw new Error('GnulaHD usa slugs (gnulahd:el-club-de-la-pelea) o su URL, no un ID TMDb.');
+    if (provider === 'dramahq') throw new Error('DramaHQ busca por título: usa un ID IMDb (tt…) o la URL de dramahq.tv.');
+    if (provider === 'mp4hydra') throw new Error('MP4Hydra busca por título: usa un ID IMDb (tt…) o un slug mp4hydra:…');
+    if (provider === 'moviebox') throw new Error('MovieBox usa un ID IMDb (tt…) o la URL de movieboxonline.net, no un TMDb numérico.');
+    return `${NUMERIC_PREFIX[provider] || '4movie:'}${digits}`;
   }
 
   function formatTarget() {
@@ -211,36 +243,60 @@
     const type = $('resolver-type').value;
     const provider = $('resolver-provider').value;
     if (!raw) throw new Error('Introduce un ID o un enlace.');
+    if (provider === 'mp4hydra' && type === 'series') throw new Error('MP4Hydra solo publica películas. Cambia la fuente o el tipo.');
     const known = providerFrom(raw);
-    if (known && /^(?:(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)(?:\/|$)/i.test(raw)) raw = `https://${raw}`;
+    // Dominio sin esquema («4movie.in/movie/278») → URL completa.
+    if (known && !/^https?:\/\//i.test(raw) && /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(raw)) raw = `https://${raw}`;
     if (/^https?:\/\//i.test(raw)) {
-      try { const url = new URL(raw); if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(); if (type === 'series' && known && !/\/\d+\/\d+\/?$/.test(url.pathname) && !url.searchParams.has('season') && !url.searchParams.has('s')) { url.searchParams.set('season', $('resolver-season').value); url.searchParams.set('episode', $('resolver-episode').value); } raw = url.href; } catch { throw new Error('El enlace no es válido.'); }
-      return { raw, type };
+      let url;
+      try { url = new URL(raw); } catch { throw new Error('El enlace no es válido.'); }
+      // Episodio por query solo donde el parser lo lee; GnulaHD, DramaHQ y
+      // UniqueStream ya llevan temporada/episodio en la ruta.
+      const queryEpisode = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'sevenmovies', 'movy', 'cinesrc', 'oneflow'].includes(known);
+      if (type === 'series' && queryEpisode && !/\/\d+\/\d+\/?$/.test(url.pathname) && !url.searchParams.has('season') && !url.searchParams.has('s')) {
+        url.searchParams.set('season', $('resolver-season').value);
+        url.searchParams.set('episode', $('resolver-episode').value);
+      }
+      return { raw: url.href, type };
     }
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
+    // Alias en mayúsculas («TMDB:278»): se normaliza el prefijo para comparar
+    // con la fuente elegida (el servidor también lo hace al resolver).
+    const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
+    if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
+    // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
+    // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
+    if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
+      if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) throw new Error('Esta fuente necesita un ID TMDb numérico, no un IMDb tt….');
+      if (provider === 'gnulahd') throw new Error('GnulaHD usa slugs o su URL, no un ID IMDb. Pega la URL de la ficha.');
+      if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio (uniquestream:…), no un IMDb.');
+    }
+    // Alias explícito de otra fuente numérica → se conserva el número TMDb
+    // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const existing = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:movie:|tv:|series:|show:|tmdb:)?(\d+)(?::\d+:\d+)?$/i);
-      if (existing && ['4movie', 'cinemaos', 'svstream', 'cyneva', 'movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) raw = existing[1];
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
+      else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error('El ID y la fuente no coinciden. Cambia la fuente a Automática o usa un ID compatible.');
     }
     if (/^\d{1,12}$/.test(raw)) {
-      if (provider === 'auto' || provider === '4movie') raw = `4movie:${raw}`;
-      else if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) raw = `${provider}:${raw}`;
-      else if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio, no un ID TMDb.');
-      else if (provider === 'gnulahd') raw = `gnulahd:${raw}`;
-      else if (['movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) raw = `${provider}:${raw}`;
-    } else if (provider !== 'auto' && !known && !raw.includes(':')) {
+      raw = numericTarget(provider, raw);
+    } else if (!raw.includes(':') && !/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
+      // Slug suelto: GnulaHD por defecto en el servidor; MP4Hydra y
+      // UniqueStream tienen alias propio para el slug.
       if (provider === 'gnulahd') raw = `gnulahd:${raw}`;
+      else if (provider === 'mp4hydra') raw = `mp4hydra:${raw}`;
       else if (provider === 'uniquestream') raw = `uniquestream:${type === 'series' ? 'series:' : 'movie:'}${raw}`;
-      else if (/^tt\d{6,12}$/i.test(raw) && !['4movie', 'movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) throw new Error('Esta fuente necesita un ID TMDb numérico.');
+      else if (provider !== 'auto') throw new Error('Con un slug suelto solo funcionan GnulaHD, MP4Hydra y UniqueStream. Pega un ID tt…, un alias o una URL.');
     }
     if (type === 'series') {
       const season = Number($('resolver-season').value); const episode = Number($('resolver-episode').value);
       if (!Number.isInteger(season) || season < 0 || season > 999999 || !Number.isInteger(episode) || episode < 1 || episode > 999999) throw new Error('Introduce una temporada y un episodio válidos.');
+      if (known === 'mp4hydra') throw new Error('MP4Hydra solo publica películas. Cambia la fuente o el tipo.');
       if (/^uniquestream:(?:watch|episode|movie):/i.test(raw)) throw new Error('Para un episodio de UniqueStream usa el alias uniquestream:series:ID o un enlace de episodio.');
       if (/^uniquestream:series:[^:]+$/i.test(raw)) raw += `:${season}:${episode}`;
-      else if (/^(?:tt\d{6,12}|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:(?:tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw)) raw += `:${season}:${episode}`;
+      else if (/^(?:tt\d{6,12}|[a-z0-9][a-z0-9-]*:(?:(?:movie|tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw) && !/:\d+:\d+$/.test(raw)) raw += `:${season}:${episode}`;
       else if (/^gnulahd:(.+)$/i.test(raw) && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
       else if (!raw.includes(':') && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
     }
@@ -285,10 +341,102 @@
     return ({ '4k': '4K', uhd: '4K', fhd: '1080p', hd: '720p', sd: '480p' })[match[2].toLowerCase()] || '';
   }
 
+  function streamHref(stream) {
+    const href = stream && (stream.url || stream.externalUrl);
+    return typeof href === 'string' && /^https?:\/\//i.test(href) ? href : '';
+  }
+
+  function streamFormat(stream) {
+    const href = streamHref(stream);
+    const ext = href.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i);
+    if (ext) {
+      const formats = { m3u8: 'HLS', m3u: 'HLS', mpd: 'DASH', mp4: 'MP4', m4v: 'MP4', mkv: 'MKV', webm: 'WebM', mov: 'MOV', avi: 'AVI' };
+      if (formats[ext[1].toLowerCase()]) return formats[ext[1].toLowerCase()];
+    }
+    const match = String((stream && stream.name) || '').match(/\b(HLS|DASH|MP4|MKV|WebM)\b/i);
+    return match ? match[1].replace(/webm/i, 'WebM').toUpperCase().replace('WEBM', 'WebM') : '';
+  }
+
+  function needsNativeHeaders(stream) {
+    const headers = stream?.behaviorHints?.proxyHeaders?.request;
+    if (!headers || typeof headers !== 'object') return false;
+    return Object.keys(headers).some((name) => !/^(?:user-agent|accept)$/i.test(name));
+  }
+
+  function playableInWeb(stream) {
+    if (!stream || !stream.url) return false;
+    return !['MKV', 'AVI', 'DASH'].includes(streamFormat(stream));
+  }
+
+  let activeHls = null;
+
+  function closePlayer() {
+    if (activeHls) { activeHls.destroy(); activeHls = null; }
+    const video = $('player-video');
+    video.querySelectorAll('track').forEach((track) => track.remove());
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+
+  function openPlayer(stream) {
+    if (!stream.url) return;
+    closePlayer();
+    $('player-title').textContent = stream.name || 'Stream';
+    $('player-open').href = stream.url;
+    $('player-copy').onclick = () => copyText(stream.url, 'Enlace copiado');
+    const note = $('player-note');
+    note.textContent = ''; note.hidden = true;
+    const video = $('player-video');
+    const isHls = streamFormat(stream) === 'HLS';
+    if (isHls && window.Hls && window.Hls.isSupported()) {
+      activeHls = new window.Hls({ enableWorker: false });
+      activeHls.loadSource(stream.url);
+      activeHls.attachMedia(video);
+      activeHls.on(window.Hls.Events.ERROR, (_event, data) => {
+        if (data && data.fatal) {
+          note.textContent = 'No se pudo reproducir en el navegador: el proveedor puede exigir cabeceras propias o bloquear CORS. Copia el enlace y úsalo en Stremio.';
+          note.hidden = false;
+        }
+      });
+    } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = stream.url;
+    } else if (!isHls) {
+      video.src = stream.url;
+    } else {
+      note.textContent = 'Este navegador no puede reproducir HLS (sin soporte de MediaSource ni HLS nativo). Copia el enlace y úsalo en Stremio o VLC.';
+      note.hidden = false;
+    }
+    // Subtítulos externos del proveedor como <track> (los incrustados en el
+    // HLS los gestiona hls.js). Se limpian los del stream anterior.
+    video.querySelectorAll('track').forEach((track) => track.remove());
+    (Array.isArray(stream.subtitles) ? stream.subtitles : []).slice(0, 16).forEach((sub, index) => {
+      if (!sub || typeof sub.url !== 'string' || !/^https?:\/\//i.test(sub.url)) return;
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.src = sub.url;
+      track.srclang = String(sub.lang || 'und').slice(0, 12);
+      track.label = String(sub.label || sub.lang || 'Subtítulo').slice(0, 60);
+      if (index === 0) track.default = true;
+      video.append(track);
+    });
+    if (note.hidden && needsNativeHeaders(stream)) {
+      note.textContent = 'Este stream pide cabeceras especiales (Referer/Origin): el navegador no puede enviarlas y el proveedor puede responder 403. En Stremio sí se reproduce con ellas.';
+      note.hidden = false;
+    }
+    openDialog('player-dialog');
+    const played = video.play();
+    if (played && typeof played.catch === 'function') played.catch(() => { /* sin autoplay: queda el play manual del <video> */ });
+  }
+  $('player-dialog').addEventListener('close', closePlayer);
+
   function renderResult(data, target) {
     state.lastResult = data;
     const box = $('resolver-results'); box.replaceChildren();
-    const streams = Array.isArray(data.streams) ? data.streams.filter((stream) => stream && typeof stream.url === 'string' && /^https?:\/\//i.test(stream.url)) : [];
+    // CineSrc solo trae externalUrl (sin url): el filtro anterior por
+    // stream.url lo descartaba y la web decía «sin streams» aunque el
+    // servidor sí había resuelto uno. Se aceptan ambos enlaces.
+    const streams = (Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream));
     if (!streams.length) {
       box.append(emptyResult('No se encontraron streams', 'El proveedor puede estar temporalmente inaccesible o no tener este título. Prueba otro ID o fuente.', 'search'));
     } else {
@@ -297,12 +445,22 @@
       const download = button('', 'icon-button', 'download'); download.title = 'Descargar resultado JSON'; download.setAttribute('aria-label', 'Descargar resultado JSON'); download.addEventListener('click', () => downloadJson(data, 'raptor-streams.json')); tools.append(copy, download); header.append(tools); box.append(header);
       const list = el('div', 'stream-list');
       streams.forEach((stream) => {
+        const href = streamHref(stream);
+        const external = !stream.url;
         const card = el('article', 'stream-card'); const top = el('div', 'stream-card-top'); top.append(el('strong', '', stream.name || 'Stream'));
-        const q = quality(stream); if (q) top.append(el('span', 'stream-quality', q)); card.append(top);
+        const format = streamFormat(stream); if (format) top.append(el('span', 'stream-format', format));
+        const q = quality(stream); if (q) top.append(el('span', 'stream-quality', q));
+        if (external) top.append(el('span', 'stream-external', 'Enlace externo'));
+        if (!external && Array.isArray(stream.subtitles) && stream.subtitles.length) top.append(el('span', 'stream-external', `CC · ${stream.subtitles.length}`));
+        card.append(top);
         if (stream.title) card.append(el('p', '', stream.title));
-        const bottom = el('div', 'stream-card-bottom'); const url = el('span', 'stream-url', stream.url); url.title = stream.url;
-        const copyStream = button('', 'icon-button', 'copy'); copyStream.title = 'Copiar enlace'; copyStream.setAttribute('aria-label', 'Copiar enlace del stream'); copyStream.addEventListener('click', () => copyText(stream.url, 'Enlace copiado'));
-        const open = el('a', 'icon-button'); open.href = stream.url; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.title = 'Abrir enlace'; open.setAttribute('aria-label', 'Abrir enlace del stream'); open.append(icon('external'));
+        if (!external && needsNativeHeaders(stream)) card.append(el('p', 'stream-note', 'Requiere cabeceras del proveedor (Referer/Origin) al reproducir: en Stremio funciona; en el navegador el proveedor puede responder 403.'));
+        const bottom = el('div', 'stream-card-bottom'); const url = el('span', 'stream-url', href); url.title = href;
+        if (playableInWeb(stream)) {
+          const play = button('', 'icon-button', 'play'); play.title = 'Reproducir en la web'; play.setAttribute('aria-label', 'Reproducir stream en la web'); play.addEventListener('click', () => openPlayer(stream)); bottom.append(play);
+        }
+        const copyStream = button('', 'icon-button', 'copy'); copyStream.title = external ? 'Copiar enlace externo' : 'Copiar enlace'; copyStream.setAttribute('aria-label', 'Copiar enlace del stream'); copyStream.addEventListener('click', () => copyText(href, external ? 'Enlace externo copiado' : 'Enlace copiado'));
+        const open = el('a', 'icon-button'); open.href = href; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.title = external ? 'Abrir reproductor externo' : 'Abrir enlace directo'; open.setAttribute('aria-label', external ? 'Abrir reproductor externo' : 'Abrir enlace del stream'); open.append(icon('external'));
         bottom.append(url, copyStream, open); card.append(bottom); list.append(card);
       });
       box.append(list);
@@ -313,6 +471,7 @@
     if (hasDebug) {
       const details = el('details', 'debug-box'); const summary = el('summary', '', `Detalles técnicos · ${Number.isFinite(data.elapsedMs) ? `${data.elapsedMs} ms` : ''} · ${Array.isArray(data.fetches) ? data.fetches.length : 0} consultas`); const content = el('pre', '', JSON.stringify({ id: target.raw, type: target.type, elapsedMs: data.elapsedMs, fetches: data.fetches || [], trace: data.trace || [] }, null, 2)); details.append(summary, content); box.append(details);
     }
+    return streams.length;
   }
 
   async function resolve(event) {
@@ -322,21 +481,32 @@
     try { target = formatTarget(); } catch (error) { toast(error.message, true); return; }
     const controller = new AbortController(); state.controller = controller; setBusy(true);
     const box = $('resolver-results'); box.replaceChildren(emptyResult('Buscando streams compatibles…', 'Consultando el proveedor. Esta operación puede tardar unos segundos.', 'refresh'));
-    const timer = setTimeout(() => controller.abort('timeout'), 30000);
+    // El timeout se marca aparte: AbortSignal.reason no existe en Safari
+    // antiguo y un timeout se anunciaba como «prueba cancelada».
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 45000);
     try {
       // La web usa /stream (lo mismo que Stremio): /debug exige DEBUG_TOKEN
       // y expone el pipeline interno, no es para visitantes.
       const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json`, { signal: controller.signal, headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error(`El servidor respondió ${response.status}.`);
+      if (!response.ok) {
+        let detail = '';
+        try { const body = await response.json(); if (body && body.error) detail = ` (${body.error})`; } catch { /* respuesta sin cuerpo */ }
+        if (response.status === 429) {
+          const retry = response.headers.get('retry-after');
+          throw new Error(`El servidor está limitando las peticiones${retry ? `; reintenta en ${retry} s` : ''}.${detail}`);
+        }
+        throw new Error(`El servidor respondió ${response.status}${detail}.`);
+      }
       const data = await response.json();
       if (!data || !Array.isArray(data.streams)) throw new Error('El servidor devolvió una respuesta no válida.');
       if (state.controller !== controller) return;
-      renderResult(data, target); remember({ id: target.raw, type: target.type }, data.streams.length);
-      if (data.streams.length) toast(`${data.streams.length} ${data.streams.length === 1 ? 'stream encontrado' : 'streams encontrados'}`);
+      const count = renderResult(data, target);
+      remember({ id: target.raw, type: target.type }, count);
+      if (count) toast(`${count} ${count === 1 ? 'stream encontrado' : 'streams encontrados'}`);
     } catch (error) {
       if (state.controller !== controller) return;
       if (controller.signal.aborted) {
-        const timedOut = controller.signal.reason === 'timeout';
         box.replaceChildren(emptyResult(timedOut ? 'Tiempo de espera agotado' : 'Prueba cancelada', timedOut ? 'El servidor tardó demasiado. Inténtalo de nuevo o prueba otro proveedor.' : 'Puedes iniciar otra búsqueda cuando quieras.', 'clock'));
         if (timedOut) toast('El servidor tardó demasiado en responder.', true);
       } else { box.replaceChildren(emptyResult('No se pudo consultar el servidor', 'Comprueba tu conexión e inténtalo de nuevo.', 'info')); toast(error.message || 'No se pudo consultar el servidor.', true); }
@@ -412,8 +582,6 @@
   document.querySelector('[data-favorites-nav]').addEventListener('click', (event) => { event.preventDefault(); state.titleFilter = 'favorites'; activeTab('[data-title-filter]', state.titleFilter, 'titleFilter'); renderTitles(); scrollToSection('explorar'); setNav('explorar'); closeMenu(); });
   $('genre-filter').addEventListener('change', (event) => { state.genre = event.target.value; renderTitles(); });
   $('show-all').addEventListener('click', () => { state.showAll = !state.showAll; renderTitles(); });
-  $('titles-prev').addEventListener('click', () => { $('title-grid').scrollBy({ left: -$('title-grid').clientWidth * .75, behavior: settings.motion ? 'smooth' : 'auto' }); });
-  $('titles-next').addEventListener('click', () => { $('title-grid').scrollBy({ left: $('title-grid').clientWidth * .75, behavior: settings.motion ? 'smooth' : 'auto' }); });
   $('provider-toggle').addEventListener('click', () => { settings.disabled = !settings.disabled; if (!settings.disabled && state.providerFilter === 'disabled') { state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); } applySettings(); renderProviders(); });
   $('resolver-form').addEventListener('submit', resolve);
   $('resolver-id').addEventListener('input', syncInput);
@@ -443,6 +611,7 @@
   });
 
   applySettings(); renderTitles(); renderProviders(); renderHistory(); health(); manifest();
+  setInterval(() => { health(); }, 30000);
   if (location.hash) setNav(location.hash.slice(1));
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => { const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio); if (visible.length) setNav(visible[0].target.id); }, { rootMargin: '-15% 0px -55% 0px', threshold: [0, .15, .4] });

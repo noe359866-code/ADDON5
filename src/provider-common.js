@@ -1,4 +1,4 @@
-import { decodeEntities, USER_AGENT } from './http.js';
+import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
 
 export const PROVIDER_SITES = {
   ghostflix: { host: 'ghostflix.st', base: 'https://ghostflix.st', label: 'Ghostflix' },

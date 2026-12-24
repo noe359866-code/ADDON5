@@ -17,11 +17,17 @@ export function parseCineSrcUrl(rawId) {
   if (!match) return null;
   const query = String(rawId).includes('?') ? String(rawId).slice(String(rawId).indexOf('?')) : '';
   const params = new URLSearchParams(query);
+  // `?s=abc` produciría NaN y una URL externa rota («?s=NaN»): solo enteros.
+  const posInt = (value) => {
+    if (value === null || value === '') return undefined;
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 0 ? n : undefined;
+  };
   return {
     tmdbId: match[2],
     kind: match[1].toLowerCase() === 'tv' ? 'series' : 'movie',
-    season: params.get('s') ? Number(params.get('s')) : undefined,
-    episode: params.get('e') ? Number(params.get('e')) : undefined,
+    season: posInt(params.get('s')),
+    episode: posInt(params.get('e')),
   };
 }
 

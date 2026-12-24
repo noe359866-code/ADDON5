@@ -153,7 +153,6 @@ img { display: block; max-width: 100%; }
   stroke-linejoin: round;
   flex-shrink: 0;
 }
-.rotate { transform: rotate(180deg); }
 .muted { color: var(--muted); }
 
 kbd {
@@ -579,7 +578,6 @@ kbd {
 .tab:hover { color: var(--text); }
 .tab.active { background: var(--accent); color: var(--accent-ink); }
 .toolbar-right { display: flex; align-items: center; gap: 9px; }
-.carousel-arrow .rotate { transform: rotate(180deg); }
 
 select, input[type='text'], input[type='search'], input[type='number'], .input-wrap input, .copy-field input {
   background: var(--panel-2);
@@ -830,6 +828,26 @@ body.compact .title-card-body { padding-bottom: 10px; }
   white-space: nowrap;
 }
 .stream-card-bottom .icon-button { width: 31px; height: 31px; background: var(--panel); border-color: var(--line); }
+.stream-format, .stream-external {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  border-radius: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.stream-note { border-left: 3px solid var(--accent); padding-left: 9px; }
+.player-modal { width: min(920px, calc(100vw - 32px)); }
+.player-modal video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 14px;
+  margin: 10px 0;
+}
+.player-note { margin: 0 0 14px; }
 .spinner {
   width: 16px;
   height: 16px;
@@ -1139,6 +1157,13 @@ body.compact .stat-card { padding: 12px 14px; }
   .main { margin-left: 0; }
   .mobile-menu { display: grid; }
   .breadcrumb { display: none; }
+}
+
+@media (min-width: 981px) {
+  /* El backdrop solo tiene sentido sobre el lienzo móvil: si la ventana se
+     ensancha (rotar una tablet, redimensionar) con el menú abierto, no debe
+     quedar una cortina bloqueando el contenido ya visible. */
+  .sidebar-backdrop, .sidebar-backdrop.open { display: none; }
 }
 
 @media(max-width:680px) {

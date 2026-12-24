@@ -117,7 +117,12 @@ se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
 Abre la raíz del servidor (`/`) o `/configure` en el navegador. Incluye búsqueda,
 filtros de películas y series, favoritos, ejemplos, proveedores, resolver de
 IDs y enlaces, historial local, tema claro/oscuro y un diálogo de instalación de
-Stremio. Los favoritos y el historial se guardan únicamente en el navegador. Las
+Stremio. Cada stream directo (HLS/MP4/WebM) se puede reproducir en la propia
+página con el botón de play (hls.js servido en `/vendor/hls.min.js`); los que
+solo traen `externalUrl` (CineSrc) se muestran como enlace externo, y los que
+piden cabeceras de proveedor (Referer/Origin) avisan de que pueden dar 403 en
+el navegador aunque en Stremio funcionan. Los favoritos y el historial se
+guardan únicamente en el navegador. Las
 fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 `stream`. La interfaz y sus imágenes se sirven desde el propio servidor; no
 requiere claves ni una compilación adicional.
@@ -325,6 +330,12 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
 | `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento |
+| `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s) |
+| `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
+| `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
+| `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |
+| `PROVIDER_BREAKER_THRESHOLD` | `5` | Agotamientos de presupuesto seguidos de un proveedor extra antes de abrir su circuit breaker |
+| `PROVIDER_BREAKER_COOLDOWN_MS` | `20000` | Enfriamiento del breaker; al vencer, la siguiente petición hace de sonda |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
@@ -352,15 +363,33 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 El servidor está preparado para servir a muchos clientes a la vez:
 
 - **Caché de resolución con coalescción** (`src/cache.js`): los streams
-  resueltos se guardan15 min en memoria (los vacíos,1 min, para no martillear
-  un proveedor caído) y las peticiones simultáneas del mismo título comparten
-  una sola resolución. LRU con tope de500 entradas.
+  resueltos se guardan15 min en memoria (los vacíos y los parciales por
+  deadline,1 min: un parcial es solo «lo que llegó a tiempo», así que no debe
+  ocultar los streams del proveedor lento durante15 min) y las peticiones
+  simultáneas del mismo título comparten una sola resolución. LRU con tope
+  de500 entradas. Los cuerpos de proveedor se leen con tope (8 MB; 2 MB en
+  playlists y16 KB en claves del proxy de UniqueStream) para que un origen
+  desbocado no agote la memoria. **Stale-while-revalidate**: un resultado
+  completo recién caducado se sirve al instante mientras se refresca en
+  segundo plano (`CACHE_STALE_MS`), en vez de hacer esperar a cada cliente;
+  si el refresco falla o vuelve vacío se conserva el stale. **Anti-
+  saturación**: con `CACHE_MAX_CONCURRENT` resoluciones de títulos
+  distintos en vuelo, las nuevas reciben el stale si existe y en último
+  caso un `{"streams":[]}` sin cachear al instante — mejor que encolar
+  hasta desplomarse (contador `streamShed` en `/api/metrics`).
 - **Deadline global de `/stream`** (`src/resolve.js`): primario y extras
   corren en paralelo, pero la respuesta sale a más tardar a los9 s
   (`STREAM_DEADLINE_MS`) con lo que haya llegado. Antes se esperaba al
   proveedor más lento y Stremio descartaba la respuesta por tardía,
   dejando la lista vacía aunque otro proveedor ya tuviera streams. Un
-  primario que falla tampoco descarta el resto.
+  primario que falla tampoco descarta el resto. Excepción: si a los9 s no
+  ha llegado ningún stream y el primario sigue trabajando, se le espera
+  hasta `STREAM_PRIMARY_CAP_MS` (25 s por defecto) en vez de responder
+  vacío — es el caso de CinemaOS, cuyo presupuesto propio es de15 s.
+  Cada proveedor extra lleva **circuit breaker**: tras
+  `PROVIDER_BREAKER_THRESHOLD` agotamientos seguidos se le deja de llamar
+  durante `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de
+  sonda), para no pagar su timeout en cada título nuevo durante una caída.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
   presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
   resto300/min — con `Retry-After` en el429 (sin cabeceras `X-RateLimit-*`:
@@ -376,9 +405,15 @@ El servidor está preparado para servir a muchos clientes a la vez:
   arranque (impreso en el log; es la vía de Beamup, que no tiene panel de
   variables). La web pública resuelve con `/stream`, como Stremio.
 - **`GET /api/metrics`** (opcional): contadores de peticiones por estado,
-  resoluciones, caché, límites y RSS. Desactivado (404) salvo que exista
+  resoluciones, caché, límites, RSS y latencia del event loop (el primer
+  síntoma de saturación). Desactivado (404) salvo que exista
   `METRICS_TOKEN`; acceso con `Authorization: Bearer` o `?token=` y comparación
-  a tiempo constante.
+  a tiempo constante. En clúster, cada worker reporta lo suyo.
+- **Clúster multi-proceso** (`WEB_CONCURRENCY`): el primario reparte el
+  socket entre workers y los repone si mueren (tope de5 reinicios/min;
+  apagado ordenado propagado). Sin la variable, un solo proceso. Cada
+  petición lleva `X-Request-Id`, repetido en la línea de log `http` para
+  correlacionar quejas con trazas.
 - **Cabeceras de seguridad**: CSP sin scripts inline, `nosniff`,
   `Referrer-Policy`, `X-Frame-Options` y HSTS (sin `includeSubDomains`: el
   dominio de Beamup es compartido).

@@ -173,6 +173,29 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
+      - name: Garantizar PUBLIC_BASE_URL tras el push
+        env:
+          BEAMUP_URL: ${{ steps.key.outputs.url }}
+        run: |
+          # Primer despliegue: la app no existía cuando se intentó fijar
+          # PUBLIC_BASE_URL antes del push (el config:set previo falló con
+          # aviso), así que el manifiesto salió con el Host interno —sin
+          # dominio— y la comprobación del logo/fondo falló. Ahora la app ya
+          # existe: si el valor no está fijado, se fija y dokku reinicia la
+          # app con él; los reintentos del curl siguiente absorben el reinicio.
+          app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9.-]+)\..*#\1#')
+          current=$(ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+              "dokku@$PUBLIC_HOST" config:get "$app" PUBLIC_BASE_URL 2>/dev/null | tr -d '\r' || true)
+          if [ "$current" = "$BEAMUP_URL" ]; then
+            echo "PUBLIC_BASE_URL ya estaba fijado ($BEAMUP_URL); sin reinicio extra."
+          else
+            echo "Fijando PUBLIC_BASE_URL=$BEAMUP_URL en $app (dokku reinicia la app)…"
+            ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+              "dokku@$PUBLIC_HOST" config:set "$app" "PUBLIC_BASE_URL=$BEAMUP_URL"
+          fi
+
       - name: Comprobar manifiesto publicado
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}

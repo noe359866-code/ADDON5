@@ -17,7 +17,22 @@ export function createMetrics() {
     streamRequests: 0,
     streamEmpty: 0,
     resolveErrors: 0,
+    streamShed: 0,
   };
+
+  // Latencia del event loop (deriva de un temporizador de 1 s): si el proceso
+  // se satura, este número crece antes de que las peticiones empiecen a
+  // fallar. Sin ref: nunca retiene la salida del proceso.
+  let lagMs = 0;
+  let maxLagMs = 0;
+  let expectedAt = Date.now() + 1000;
+  const lagTimer = setInterval(() => {
+    const now = Date.now();
+    lagMs = Math.max(0, now - expectedAt);
+    if (lagMs > maxLagMs) maxLagMs = lagMs;
+    expectedAt = now + 1000;
+  }, 1000);
+  lagTimer.unref?.();
 
   function countResponse(status) {
     counters.requests += 1;
@@ -37,6 +52,7 @@ export function createMetrics() {
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       counters: { ...counters },
+      eventLoop: { lagMs, maxLagMs },
       ...(extra.cache ? { cache: extra.cache } : {}),
       ...(extra.limiter ? { limiter: extra.limiter } : {}),
     };
@@ -50,6 +66,7 @@ export function createMetrics() {
       if (empty) counters.streamEmpty += 1;
     },
     countResolveError: () => { counters.resolveErrors += 1; },
+    countShed: () => { counters.streamShed += 1; },
     snapshot,
   };
 }
