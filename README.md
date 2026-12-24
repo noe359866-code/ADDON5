@@ -198,14 +198,21 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio 2Embed | `tt0944947:1:1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (embed externo siempre, sin scraping) |
 | Episodio Unlimplay | `tt0944947:1:1` |
+| Película Cinejoy | `tmdb:278`, `cinejoy:278` o `https://cinejoy.pk/movie/278-...` (enlace externo a su reproductor) |
+| Episodio Cinejoy | `tmdb:1399:1:1` o `https://cinejoy.pk/watch/tv/1399/1/1` |
+| Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (enlace externo) |
+| Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
+| Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
 en la ruta `/stream`: por ejemplo, `http://localhost:7000/stream/movie/cinemaos%3A278.json`.
 Los episodios de 4movie, CinemaOS, SvStream y Cyneva usan temporada y episodio;
 para un alias de serie sin episodio se usa `1:1`. La temporada `0` se admite
-para especiales. `svstream:` y `cyneva:` son explícitos: no se agregan a los
-IDs IMDb de Stremio ni se consultan si se solicita otro proveedor.
+para especiales. `svstream:` es explícito: no se agrega a los IDs IMDb de
+Stremio. Cyneva, en cambio, además de su primario propio se consulta en el
+fan-out para IDs genéricos (tt…/tmdb:…); con prefijo `cyneva:` responde solo
+el primario, sin pagar la misma consulta dos veces.
 
 ## Resolución
 
@@ -236,6 +243,8 @@ la propia respuesta incluya un master con resolución 4K.
 página del reproductor. Resuelve las rutas de proxy HLS con su token vigente y
 acepta también archivos directos. Conserva subtítulos y la calidad publicada
 por la fuente; el nombre «CineJoy Ultra 4K» no se convierte en una etiqueta 4K.
+También se consulta como proveedor extra del fan-out para IDs genéricos,
+reutilizando esta misma API (`resolveCynevaExtra`).
 
 **GnulaHD**: lee las credenciales del reproductor desde la ficha, consulta su
 endpoint y descifra el payload XOR. Solo consulta Vidara (API `streaming_url`)
@@ -268,6 +277,19 @@ payload o de `subtitles.vidy.st`.
 endpoint de URLs directas, así que se sirve como `externalUrl`
 (`cinesrc.st/embed/movie|tv/{tmdb}[?s=&e=]`) que Stremio abre en su
 reproductor. Los IDs IMDb pasan por Cinemeta.
+
+**Cinejoy**: su reproductor es la propia página `/watch/movie|tv/{tmdb}[/{s}/{e}]`
+y su API de streams está protegida con un handshake WASM (deniega además
+iframes), así que sin navegador no hay medio extraíble desde el servidor: se
+sirve como `externalUrl` a esa página, igual que CineSrc. Acepta también las
+fichas del catálogo (`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan
+por Cinemeta.
+
+**Zoryva**: embed público por ID TMDb según su documentación
+(`zoryva.me/embed/movie/{tmdb}` y `/embed/tv/{tmdb}/{s}/{e}`), sin endpoint de
+URLs directas: se sirve como `externalUrl` con la URL limpia documentada. Su
+ruta de anime usa IDs AniList (otra familia) y no se sirve. Los IDs IMDb
+pasan por Cinemeta.
 
 **1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
 `api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»

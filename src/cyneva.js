@@ -1,4 +1,6 @@
 import { USER_AGENT } from './http.js';
+import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { budgetOf, dedupeStreams, fetchJson, headersOf, hlsInfo, mediaFormat, mediaIsTrailer, normalizeSubtitles, plain, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 export const CYNEVA_BASE = 'https://cyneva.space';
@@ -60,6 +62,31 @@ export function extractCyneva(data, target, base = CYNEVA_API) {
     if (streams.length >= MAX_SOURCES) break;
   }
   return dedupeStreams(streams);
+}
+
+/**
+ * Adaptador para el fan-out de proveedores extra: con un ID genérico
+ * (tt…/tmdb:…) se consulta la misma API JSON que en el primario. Con
+ * prefijo `cyneva:` o URL del sitio devuelve []: ahí manda el primario
+ * (resolveCyneva) y se evita pagar la misma consulta dos veces.
+ */
+export async function resolveCynevaExtra(type, rawId, opts = {}) {
+  const raw = String(rawId ?? '').trim();
+  if (/^cyneva:/i.test(raw) || /^https?:\/\/(?:www\.)?cyneva\.space(?:[/?#]|$)/i.test(raw)) return [];
+  const generic = parseGenericId(raw, type);
+  if (!generic) return [];
+  let tmdbId = generic.tmdbId || '';
+  if (!tmdbId && generic.imdbId) {
+    const meta = await cinemetaMeta(generic.kind, generic.imdbId, opts);
+    tmdbId = meta ? meta.tmdbId : '';
+  }
+  if (!tmdbId) return [];
+  const target = { site: 'cyneva', kind: generic.kind, tmdbId };
+  if (generic.kind === 'series') {
+    target.season = generic.season ?? 1;
+    target.episode = generic.episode ?? 1;
+  }
+  return resolveCyneva(target, opts);
 }
 
 export async function resolveCyneva(target, opts = {}) {

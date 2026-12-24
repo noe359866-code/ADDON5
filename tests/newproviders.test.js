@@ -247,6 +247,11 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
     'https://movieboxonline.net/',
     'https://www.mp4hydra.org/',
     'https://www.mp4hydra.top/',
+    'cinejoy:',
+    'zoryva:',
+    'https://cinejoy.pk/',
+    'https://www.cinejoy.pk/',
+    'https://zoryva.me/',
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
@@ -288,4 +293,110 @@ test('cinesrc convierte IMDb con Cinemeta y usa CINESRC_BASE si cambia', async (
     providers: ['cinesrc'], cineSrcBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
   });
   assert.equal(custom[0].externalUrl, 'https://mirror.example/embed/movie/278');
+});
+
+// ——— Cinejoy (cinejoy.pk): reproductor propio por TMDb; API protegida con
+// WASM, así que se sirve como enlace externo a /watch/…. ———
+
+test('Cinejoy entrega su reproductor como enlace externo (película, episodio, ficha y prefijo)', async () => {
+  const sinRed = async () => { throw new Error('sin red'); };
+  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['cinejoy'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'Cinejoy');
+  assert.equal(movie[0].externalUrl, 'https://cinejoy.pk/watch/movie/278');
+  assert.equal(movie[0].url, undefined, 'sin URL directa: es un enlace externo');
+
+  const tv = await resolveStreams('series', 'cinejoy:1399:1:2', { providers: ['cinejoy'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://cinejoy.pk/watch/tv/1399/1/2');
+  assert.match(tv[0].title, /S01E02/);
+
+  // Ficha del catálogo y URL de watch enlazan al mismo reproductor.
+  const ficha = await resolveStreams('movie', 'https://cinejoy.pk/movie/278-cadena-perpetua-1994', { providers: ['cinejoy'], fetchImpl: sinRed });
+  assert.equal(ficha[0].externalUrl, 'https://cinejoy.pk/watch/movie/278');
+  const watch = await resolveStreams('series', 'https://cinejoy.pk/watch/tv/1399/2/5', { providers: ['cinejoy'], fetchImpl: sinRed });
+  assert.equal(watch[0].externalUrl, 'https://cinejoy.pk/watch/tv/1399/2/5');
+});
+
+test('Cinejoy convierte IMDb con Cinemeta y usa CINEJOY_BASE si cambia', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['cinejoy'], fetchImpl });
+  assert.equal(streams[0].externalUrl, 'https://cinejoy.pk/watch/movie/278');
+
+  const custom = await resolveStreams('movie', 'cinejoy:278', {
+    providers: ['cinejoy'], cinejoyBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
+  });
+  assert.equal(custom[0].externalUrl, 'https://mirror.example/watch/movie/278');
+});
+
+// ——— Zoryva (zoryva.me/embed): embed público por TMDb, enlace externo. ———
+
+test('Zoryva entrega su embed como enlace externo (película, episodio y URL propia)', async () => {
+  const sinRed = async () => { throw new Error('sin red'); };
+  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['zoryva'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'Zoryva');
+  assert.equal(movie[0].externalUrl, 'https://zoryva.me/embed/movie/278');
+  assert.equal(movie[0].url, undefined, 'sin URL directa: es un enlace externo');
+
+  const tv = await resolveStreams('series', 'zoryva:1399:2:5', { providers: ['zoryva'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://zoryva.me/embed/tv/1399/2/5');
+  assert.match(tv[0].title, /S02E05/);
+
+  const viaUrl = await resolveStreams('movie', 'https://zoryva.me/embed/movie/278', { providers: ['zoryva'], fetchImpl: sinRed });
+  assert.equal(viaUrl[0].externalUrl, 'https://zoryva.me/embed/movie/278');
+
+  // La ruta de anime usa IDs AniList (otra familia): no se sirve.
+  const anime = await resolveStreams('series', 'https://zoryva.me/embed/anime/21/1/1', { providers: ['zoryva'], fetchImpl: sinRed });
+  assert.deepEqual(anime, []);
+});
+
+test('Zoryva convierte IMDb con Cinemeta y usa ZORYVA_BASE si cambia', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['zoryva'], fetchImpl });
+  assert.equal(streams[0].externalUrl, 'https://zoryva.me/embed/movie/278');
+
+  const custom = await resolveStreams('movie', 'zoryva:278', {
+    providers: ['zoryva'], zoryvaBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
+  });
+  assert.equal(custom[0].externalUrl, 'https://mirror.example/embed/movie/278');
+});
+
+// ——— Cyneva en el fan-out: con IDs genéricos se consulta su misma API
+// JSON; con prefijo cyneva: responde solo el primario. ———
+
+test('Cyneva extra resuelve IDs genéricos (IMDb vía Cinemeta y TMDb) con su API', async () => {
+  const { fetchImpl } = mock({
+    'api.cyneva.space/api/v1/streams/movie/278': {
+      data: { sources: [{ url: 'https://cdn.example/cyneva-movie.mp4', kind: 'mp4', quality: '720p', serverName: 'Direct' }] },
+    },
+    'api.cyneva.space/api/v1/streams/tv/1399': {
+      data: { sources: [{ url: 'https://cdn.example/cyneva-ep.m3u8', kind: 'hls', quality: '720p', serverName: 'Direct' }] },
+    },
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+
+  const byImdb = await resolveStreams('movie', 'tt0111161', { providers: ['cyneva'], fetchImpl });
+  assert.ok(
+    byImdb.some((s) => s.url === 'https://cdn.example/cyneva-movie.mp4'),
+    JSON.stringify(byImdb),
+  );
+
+  const ep = await resolveStreams('series', 'tmdb:1399:1:2', { providers: ['cyneva'], fetchImpl });
+  assert.ok(ep.some((s) => s.url === 'https://cdn.example/cyneva-ep.m3u8'), JSON.stringify(ep));
+});
+
+test('Cyneva con prefijo propio no se duplica: una sola llamada a su API', async () => {
+  const { fetchImpl, calls } = mock({
+    'api.cyneva.space/api/v1/streams/movie/278': {
+      data: { sources: [{ url: 'https://cdn.example/cyneva-movie.mp4', kind: 'mp4', quality: '720p', serverName: 'Direct' }] },
+    },
+  });
+  const streams = await resolveStreams('movie', 'cyneva:278', { providers: ['cyneva'], fetchImpl });
+  assert.ok(streams.some((s) => s.url === 'https://cdn.example/cyneva-movie.mp4'), JSON.stringify(streams));
+  const apiCalls = calls.filter(({ url }) => url.host === 'api.cyneva.space');
+  assert.equal(apiCalls.length, 1, 'el extra devuelve [] y solo trabaja el primario');
 });
