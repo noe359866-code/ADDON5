@@ -252,6 +252,12 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
     'https://cinejoy.pk/',
     'https://www.cinejoy.pk/',
     'https://zoryva.me/',
+    'kaizoku:',
+    'framextv:',
+    'https://kaizoku.site/',
+    'https://www.kaizoku.site/',
+    'https://framextv.app/',
+    'https://www.framextv.app/',
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
@@ -399,4 +405,75 @@ test('Cyneva con prefijo propio no se duplica: una sola llamada a su API', async
   assert.ok(streams.some((s) => s.url === 'https://cdn.example/cyneva-movie.mp4'), JSON.stringify(streams));
   const apiCalls = calls.filter(({ url }) => url.host === 'api.cyneva.space');
   assert.equal(apiCalls.length, 1, 'el extra devuelve [] y solo trabaja el primario');
+});
+
+// ——— Kaizoku (kaizoku.site): reproductor /watch/movie/… y ficha /show/…;
+// su anime (slugs AniList) no se sirve. ———
+
+test('Kaizoku entrega su reproductor (película) y la ficha de la serie como enlaces externos', async () => {
+  const sinRed = async () => { throw new Error('sin red'); };
+  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['kaizoku'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'Kaizoku');
+  assert.equal(movie[0].externalUrl, 'https://kaizoku.site/watch/movie/278');
+  assert.equal(movie[0].url, undefined, 'sin URL directa: es un enlace externo');
+
+  const tv = await resolveStreams('series', 'kaizoku:1399:1:2', { providers: ['kaizoku'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://kaizoku.site/show/1399');
+  assert.match(tv[0].title, /S01E02/);
+
+  const ficha = await resolveStreams('movie', 'https://kaizoku.site/movie/278', { providers: ['kaizoku'], fetchImpl: sinRed });
+  assert.equal(ficha[0].externalUrl, 'https://kaizoku.site/watch/movie/278');
+  const watch = await resolveStreams('movie', 'https://kaizoku.site/watch/movie/278', { providers: ['kaizoku'], fetchImpl: sinRed });
+  assert.equal(watch[0].externalUrl, 'https://kaizoku.site/watch/movie/278');
+  const show = await resolveStreams('series', 'https://www.kaizoku.site/show/1399', { providers: ['kaizoku'], fetchImpl: sinRed });
+  assert.equal(show[0].externalUrl, 'https://kaizoku.site/show/1399');
+});
+
+test('Kaizoku convierte IMDb con Cinemeta y usa KAIZOKU_BASE si cambia', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['kaizoku'], fetchImpl });
+  assert.equal(streams[0].externalUrl, 'https://kaizoku.site/watch/movie/278');
+
+  const custom = await resolveStreams('movie', 'kaizoku:278', {
+    providers: ['kaizoku'], kaizokuBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
+  });
+  assert.equal(custom[0].externalUrl, 'https://mirror.example/watch/movie/278');
+});
+
+// ——— FrameXTV (framextv.app): reproductor /watch/{tmdb}[/{s}/{e}]. ———
+
+test('FrameXTV entrega su reproductor como enlace externo (película y episodio)', async () => {
+  const sinRed = async () => { throw new Error('sin red'); };
+  const movie = await resolveStreams('movie', 'tmdb:278', { providers: ['framextv'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'FrameXTV');
+  assert.equal(movie[0].externalUrl, 'https://framextv.app/watch/278');
+  assert.equal(movie[0].url, undefined, 'sin URL directa: es un enlace externo');
+
+  const tv = await resolveStreams('series', 'framextv:1399:2:5', { providers: ['framextv'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://framextv.app/watch/1399/2/5');
+  assert.match(tv[0].title, /S02E05/);
+
+  const fichaMovie = await resolveStreams('movie', 'https://framextv.app/movie/278', { providers: ['framextv'], fetchImpl: sinRed });
+  assert.equal(fichaMovie[0].externalUrl, 'https://framextv.app/watch/278');
+  const fichaTv = await resolveStreams('series', 'https://framextv.app/tv/1399', { providers: ['framextv'], fetchImpl: sinRed });
+  assert.equal(fichaTv[0].externalUrl, 'https://framextv.app/watch/1399/1/1');
+  const watchEp = await resolveStreams('series', 'https://framextv.app/watch/1399/2/5', { providers: ['framextv'], fetchImpl: sinRed });
+  assert.equal(watchEp[0].externalUrl, 'https://framextv.app/watch/1399/2/5');
+});
+
+test('FrameXTV convierte IMDb con Cinemeta y usa FRAME_XTV_BASE si cambia', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['framextv'], fetchImpl });
+  assert.equal(streams[0].externalUrl, 'https://framextv.app/watch/278');
+
+  const custom = await resolveStreams('movie', 'framextv:278', {
+    providers: ['framextv'], framextvBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
+  });
+  assert.equal(custom[0].externalUrl, 'https://mirror.example/watch/278');
 });

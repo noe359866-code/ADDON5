@@ -7,6 +7,8 @@ import { resolveSvStream } from './svstream.js';
 import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
 import { resolveCinejoy } from './cinejoy.js';
 import { resolveZoryva } from './zoryva.js';
+import { resolveKaizoku } from './kaizoku.js';
+import { resolveFrameXTV } from './framextv.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -32,7 +34,9 @@ import { validateStreams } from './validate.js';
 // 2Embed/Unlimplay sirven el embed como enlace externo. Cinejoy y Zoryva
 // son embeds por ID TMDb (externos); Cyneva entra en el fan-out con un
 // adaptador (resolveCynevaExtra) que reutiliza su API JSON con IDs
-// genéricos, sin duplicar al primario cuando el ID ya es cyneva:. Parsean el ID
+// genéricos, sin duplicar al primario cuando el ID ya es cyneva:. Kaizoku
+// y FrameXTV son reproductores propios por TMDb (externos; en Kaizoku la
+// serie enlaza a su ficha, sin deep-link de episodio). Parsean el ID
 // genérico por su cuenta y devuelven [] sin red si no lo entienden.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
@@ -52,6 +56,8 @@ export const EXTRA_PROVIDERS = {
   cinejoy: resolveCinejoy,
   zoryva: resolveZoryva,
   cyneva: resolveCynevaExtra,
+  kaizoku: resolveKaizoku,
+  framextv: resolveFrameXTV,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

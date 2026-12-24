@@ -203,6 +203,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (enlace externo) |
 | Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
 | Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
+| Película Kaizoku | `tmdb:278`, `kaizoku:278` o `https://kaizoku.site/movie/278` (enlace externo a su reproductor) |
+| Episodio Kaizoku | `tmdb:1399:1:1` o `https://kaizoku.site/show/1399` (ficha con selector de episodios) |
+| Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (enlace externo) |
+| Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -291,6 +295,18 @@ URLs directas: se sirve como `externalUrl` con la URL limpia documentada. Su
 ruta de anime usa IDs AniList (otra familia) y no se sirve. Los IDs IMDb
 pasan por Cinemeta.
 
+**Kaizoku**: catálogo por ID TMDb en cine y series; la película enlaza a su
+reproductor (`/watch/movie/{tmdb}`) como `externalUrl`. No hay deep-link
+de episodio en sus páginas (las rutas de watch de series devuelven 404), así
+que la serie enlaza a su ficha (`/show/{tmdb}`) con el selector de episodios.
+Su sección de anime usa slugs de AniList, no derivables desde TMDb/IMDb: no
+se sirve. Los IDs IMDb pasan por Cinemeta.
+
+**FrameXTV**: reproductor propio por ID TMDb (`/watch/{tmdb}` en películas y
+`/watch/{tmdb}/{s}/{e}` en episodios; fichas en `/movie/{tmdb}` y
+`/tv/{tmdb}`), sin endpoint de medios directos: se sirve como `externalUrl`.
+Los IDs IMDb pasan por Cinemeta.
+
 **1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
 `api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»
 propio de este sitio (`src/vidy-decrypt.js`) y sus parámetros (title, mediaType,
@@ -323,7 +339,8 @@ redirecciones. Los streams `externalUrl` (embeds) nunca se sondean y se
 entregan tras los directos verificados. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
-desactiva); todos comparten un presupuesto de10 s por consulta.
+desactiva); todos comparten el corte por proveedor de 2 s
+(`STREAM_PROVIDER_MAX_MS`).
 
 ### Proveedores retirados o no verificados
 
@@ -376,7 +393,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,unlimplay,cinejoy,zoryva,cyneva,kaizoku,framextv` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_PROVIDER_MAX_MS` | `2000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 2 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
@@ -399,6 +416,15 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `MOVIEBOX_BASE` | `https://movieboxonline.net` | Sitio MovieBox (proxy de descargas y Referer del CDN) |
 | `MOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva MovieBox |
 | `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
+| `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
+| `HOMECINE_BASE` | `https://www3.homecine.to` | Base de HomeCine |
+| `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
+| `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (enlaces externos) |
+| `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (enlaces externos) |
+| `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (enlaces externos) |
+| `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (enlaces externos) |
+| `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (enlaces externos) |
+| `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (enlaces externos) |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
@@ -447,9 +473,11 @@ El servidor está preparado para servir a muchos clientes a la vez:
   `PROVIDER_BREAKER_COOLDOWN_MS` (la siguiente petición hace de sonda),
   para no pagar su timeout en cada título nuevo durante una caída.
 - **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
-  presupuestos separados — `/stream`120/min, `/debug`60/min, `/media`600/min,
-  resto300/min — con `Retry-After` en el429 (sin cabeceras `X-RateLimit-*`:
-  no se anuncia el presupuesto). Las IPv6 se
+  presupuestos separados — `/stream` 600/min, `/debug` 60/min, `/media` 600/min,
+  resto 300/min — con `Retry-After` en el 429 (sin cabeceras `X-RateLimit-*`:
+  no se anuncia el presupuesto). En `/stream`, al limitarse se responde 200
+  vacío con `no-store` en vez de 429, para que clientes como Nuvio no
+  muestren el error. Las IPv6 se
   agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
   de un proxy de confianza (bucle interior o red privada).
 - **`GET /health`** devuelve solo `{ ok: true }` sin caché; `app.json`
