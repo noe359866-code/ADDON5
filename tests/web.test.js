@@ -47,7 +47,10 @@ test('la raíz sirve la web y conserva JSON explícito, configuración y el mani
     const manifest = await fetch(`${base}/manifest.json`);
     assert.equal(manifest.headers.get('access-control-allow-origin'), '*');
     assert.deepEqual((await manifest.json()).resources, ['stream']);
-    assert.deepEqual(await (await fetch(`${base}/health`)).json(), { ok: true });
+    const health = await (await fetch(`${base}/health`)).json();
+    assert.equal(health.ok, true);
+    assert.match(health.version, /^\d+\.\d+\.\d+/);
+    assert.equal(typeof health.uptimeS, 'number');
   });
 });
 

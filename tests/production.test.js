@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
+import { gunzipSync } from 'node:zlib';
+import { createApp } from '../src/index.js';
+
+async function withServer(options, callback) {
+  const server = createApp(options).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try { await callback(base); }
+  finally { const closed = new Promise((resolve) => server.close(resolve)); server.closeAllConnections?.(); await closed; }
+}
+
+function rawGet(base, path, headers = {}) {
+  const url = new URL(path, base);
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: url.hostname,
+      port: url.port,
+      path: url.pathname + url.search,
+      method: 'GET',
+      headers,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('/health informa versión y uptime sin caché', async () => {
+  await withServer({}, async (base) => {
+    const response = await fetch(`${base}/health`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+    assert.match(body.version, /^\d+\.\d+\.\d+/);
+    assert.equal(typeof body.uptimeS, 'number');
+    assert.ok(body.uptimeS >= 0);
+  });
+});
+
+test('las respuestas llevan cabeceras de seguridad y el manifiesto se cachea poco', async () => {
+  await withServer({}, async (base) => {
+    const response = await fetch(`${base}/manifest.json`);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.match(response.headers.get('cache-control'), /max-age=60, s-maxage=300/);
+    const stream = await fetch(`${base}/stream/movie/tt0000001`);
+    assert.match(stream.headers.get('cache-control'), /max-age=30, s-maxage=120/);
+  });
+});
+
+test('el límite por IP responde429 con Retry-After en /stream', async () => {
+  const resolve = async () => [{ url: 'https://cdn.example/video.mp4' }];
+  await withServer({ resolve, rateLimits: { stream: 2, web: 1000, debug: 1000, media: 1000 } }, async (base) => {
+    for (let i = 0; i < 2; i += 1) {
+      const ok = await fetch(`${base}/stream/movie/tt1111111`);
+      assert.equal(ok.status, 200, `petición ${i + 1}`);
+      assert.equal(ok.headers.get('x-ratelimit-limit'), '2');
+    }
+    const limited = await fetch(`${base}/stream/movie/tt1111111`);
+    assert.equal(limited.status, 429);
+    assert.ok(Number(limited.headers.get('retry-after')) >= 1);
+    assert.equal(limited.headers.get('x-ratelimit-remaining'), '0');
+    assert.equal((await limited.json()).error, 'rate limited');
+    // El resto de rutas sigue funcionando con su propio presupuesto.
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+  });
+});
+
+test('/api/metrics está desactivado sin token y autenticado con él', async () => {
+  await withServer({ metricsToken: '' }, async (base) => {
+    assert.equal((await fetch(`${base}/api/metrics`)).status, 404);
+  });
+  await withServer({ metricsToken: 'sekret-test' }, async (base) => {
+    assert.equal((await fetch(`${base}/api/metrics`)).status, 401);
+    assert.equal((await fetch(`${base}/api/metrics?token=incorrecta`)).status, 401);
+    const response = await fetch(`${base}/api/metrics?token=sekret-test`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+    assert.ok(body.counters.requests >= 1);
+    assert.equal(typeof body.counters.streamRequests, 'number');
+    assert.equal(typeof body.rssBytes, 'number');
+    const bearer = await fetch(`${base}/api/metrics`, { headers: { Authorization: 'Bearer sekret-test' } });
+    assert.equal(bearer.status, 200);
+  });
+});
+
+test('la caché resuelve una sola vez y coalesce peticiones simultáneas', async () => {
+  let calls = 0;
+  const resolve = async () => {
+    calls += 1;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 40));
+    return [{ url: 'https://cdn.example/one.mp4' }];
+  };
+  await withServer({ resolve, rateLimits: { disabled: true } }, async (base) => {
+    const first = await fetch(`${base}/stream/movie/tt2222222`);
+    assert.deepEqual(await first.json(), { streams: [{ url: 'https://cdn.example/one.mp4' }] });
+    const second = await fetch(`${base}/stream/movie/tt2222222`);
+    assert.equal(second.status, 200);
+    assert.equal(calls, 1, 'la segunda petición sirve de caché');
+
+    const simultaneous = await Promise.all([
+      fetch(`${base}/stream/movie/tt3333333`),
+      fetch(`${base}/stream/movie/tt3333333`),
+      fetch(`${base}/stream/movie/tt3333333`),
+    ]);
+    for (const response of simultaneous) assert.equal(response.status, 200);
+    assert.equal(calls, 2, 'tres peticiones simultáneas comparten una resolución');
+  });
+});
+
+test('los IDs interminables no llegan al pipeline', async () => {
+  let calls = 0;
+  const resolve = async () => { calls += 1; return []; };
+  await withServer({ resolve, rateLimits: { disabled: true } }, async (base) => {
+    const response = await fetch(`${base}/stream/movie/${'a'.repeat(5000)}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { streams: [] });
+    assert.equal(calls, 0);
+  });
+});
+
+test('gzip reduce el manifiesto pero no rompe el JSON', async () => {
+  await withServer({}, async (base) => {
+    const response = await rawGet(base, '/manifest.json', { 'Accept-Encoding': 'gzip' });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers['content-encoding'], 'gzip');
+    const manifest = JSON.parse(gunzipSync(response.body).toString('utf8'));
+    assert.deepEqual(manifest.resources, ['stream']);
+    assert.ok(response.body.length < JSON.stringify(manifest).length, 'la respuesta comprimida es menor');
+  });
+});
