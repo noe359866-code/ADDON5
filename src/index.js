@@ -2,13 +2,25 @@
 // Soporta el SDK de Stremio si está instalado y, si no, monta un servidor
 // Express equivalente (manifest / configure / stream/... ), de modo que el
 // add-on también se puede probar sin dependencias.
+//
+// Capa de producción:
+// - límite de peticiones por IP y categoría (token bucket) con Retry-After;
+// - caché TTL + LRU de resultados con coalescción de peticiones iguales;
+// - métricas en /api/metrics (opcional, con token) y /health con versión;
+// - cabeceras de seguridad, compresión gzip y acceso en JSON estructurado;
+// - apagado ordenado y keep-alive afinado detrás del proxy de Beamup/Render.
+import compression from 'compression';
 import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
 import { resolveStreams } from './resolve.js';
 import { fetchText, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
+import { createStreamCache } from './cache.js';
+import { categoryOf, clientIp, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
+import { createMetrics } from './metrics.js';
 
 const PORT = Number(process.env.PORT) || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -26,6 +38,13 @@ const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
 const UNIQUE_STREAM_TIMEOUT_MS = Number(process.env.UNIQUE_STREAM_TIMEOUT_MS) || 8000;
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url));
+const MAX_ID_LENGTH = 4096;
+// Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
+// vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean);
 
 const runtimeOpts = {
   gnulahdBase: GNULAHD_BASE,
@@ -40,6 +59,24 @@ const runtimeOpts = {
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   publicBase: PUBLIC_BASE_URL,
 };
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+  // Sin scripts inline (la UI carga /app.js); estilos inline permitidos porque
+  // los diálogos del configurador los usan. frames: solo HTTPS de terceros.
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-src https:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+  // Sin includeSubDomains: baby-beamup.club es un dominio compartido.
+  'Strict-Transport-Security': 'max-age=15552000',
+};
+
+function tokenMatches(expected, provided) {
+  const a = Buffer.from(String(expected));
+  const b = Buffer.from(String(provided));
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+}
 
 // --- Interfaz web y compatibilidad con el SDK oficial -----------------------
 
@@ -66,7 +103,7 @@ async function runSdk() {
   const builder = new addonSdk(addonSdk.createManifest ? addonSdk.createManifest(manifest) : manifest);
   builder.defineStreamHandler(async (args) => {
     try {
-      const streams = await resolveStreams(args.type, args.id, runtimeOpts);
+      const streams = await resolveStreams(args.type, args.id, { ...runtimeOpts, providers: DEFAULT_PROVIDERS });
       return { streams };
     } catch (err) {
       return { streams: [], error: String(err && err.message ? err.message : err) };
@@ -144,10 +181,32 @@ export async function serveUniqueHls(req, res, opts = {}) {
   } finally { clearTimeout(timer); }
 }
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
+  const resolve = options.resolve || resolveStreams;
+  const providerList = Array.isArray(options.providers) ? options.providers : DEFAULT_PROVIDERS;
+  const metrics = createMetrics();
+  const limiter = createRateLimiter(options.rateLimits || {});
+  const streamCache = options.cache === false ? null : createStreamCache(options.cache || {});
+  const metricsToken = String(options.metricsToken ?? process.env.METRICS_TOKEN ?? '').trim();
+
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false }));
+
+  // Cabeceras de seguridad en todas las respuestas (JSON, HTML y estáticos).
+  app.use((req, res, next) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    next();
+  });
+
+  // Compresión para JSON/HTML/CSS/JS; nunca para segmentos HLS ni peticiones
+  // con Range (el proxy de media debe pasar bytes sin tocar). Umbral bajo:
+  // el manifiesto ronda1 KB y comprimirlo a mitad también cuenta.
+  app.use(compression({
+    threshold: 256,
+    filter: (req, res) => !req.path.startsWith('/media/') && !req.headers.range && compression.filter(req, res),
+  }));
 
   // CORS: Stremio Web y algunos clientes consultan el add-on desde el navegador.
   app.use((req, res, next) => {
@@ -158,9 +217,54 @@ export function createApp() {
     next();
   });
 
+  // Acceso en JSON estructurado + contadores. Se silencian estáticos, media y
+  // el health para no inundar los logs con segmentos HLS.
+  app.use((req, res, next) => {
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      metrics.countResponse(res.statusCode);
+      if (process.env.ACCESS_LOG === '0') return;
+      const path = req.path;
+      const quiet = res.statusCode < 400 && (
+        path === '/health'
+        || path.startsWith('/assets/')
+        || path.startsWith('/media/')
+        || path === '/styles.css'
+        || path === '/app.js'
+        || path === '/favicon.svg'
+      );
+      if (quiet) return;
+      console.log(JSON.stringify({
+        t: new Date().toISOString(),
+        msg: 'http',
+        method: req.method,
+        path,
+        status: res.statusCode,
+        ms: Date.now() - startedAt,
+        ip: clientIp(req),
+      }));
+    });
+    next();
+  });
+
+  // Límite por IP y categoría: /stream y /debug son caros, /media corre con
+  // presupuesto amplio para no cortar una reproducción.
+  const limiters = {
+    stream: rateLimitMiddleware(limiter, 'stream', metrics.countRateLimited),
+    web: rateLimitMiddleware(limiter, 'web', metrics.countRateLimited),
+    debug: rateLimitMiddleware(limiter, 'debug', metrics.countRateLimited),
+    media: rateLimitMiddleware(limiter, 'media', metrics.countRateLimited),
+  };
+  app.use((req, res, next) => {
+    const category = categoryOf(req.path);
+    if (!category) return next();
+    return limiters[category](req, res, next);
+  });
+
   mountWeb(app);
 
   app.get('/manifest.json', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
     res.json(manifest);
   });
 
@@ -173,8 +277,8 @@ export function createApp() {
           + '<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;'
           + 'margin:0;padding:2rem}h1{font-size:1.3rem}p{color:#aaa;max-width:42rem}</style>'
           + '</head><body><h1>' + manifest.name + '</h1>'
-          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu. '
-          + '4movie admite IDs IMDb de Stremio; CinemaOS, SvStream y Cyneva aceptan enlaces y aliases con IDs TMDb. No incluye catálogo.</p>'
+          + '<p>Este add-on resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn y DramaHQ. '
+          + 'Solo entrega HLS, MP4 y archivos compatibles con Stremio. No incluye catálogo.</p>'
           + '<p>Instala con la URL: <code>' + `${'https://<host>'}<wbr>/manifest.json</code></p>`
           + '</body></html>',
         data: { configured: true },
@@ -182,26 +286,53 @@ export function createApp() {
     });
   }
 
-  app.get('/stream/:type/:id', async (req, res) => {
-    try {
-      const streams = await resolveStreams(req.params.type, req.params.id, { ...runtimeOpts, publicBase: requestOrigin(req) || runtimeOpts.publicBase });
-      res.json({ streams });
-    } catch (err) {
-      res.json({ streams: [], error: String(err && err.message ? err.message : err) });
+  const handleStream = async (req, res) => {
+    const type = String(req.params.type || '');
+    const id = String(req.params.id || '');
+    if (type.length + id.length > MAX_ID_LENGTH) {
+      metrics.countStream(true);
+      res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
+      return res.json({ streams: [] });
     }
-  });
+    const publicBase = requestOrigin(req) || runtimeOpts.publicBase;
+    try {
+      const opts = { ...runtimeOpts, publicBase, providers: providerList };
+      const key = `${type}|${id}|${publicBase}`;
+      const streams = streamCache
+        ? await streamCache.wrap(key, () => resolve(type, id, opts))
+        : await resolve(type, id, opts);
+      metrics.countStream(!streams?.length);
+      // Corto para el cliente, un poco mayor para el borde: el resultado ya
+      // viene cacheado15 min en memoria, el borde no debe multiplicarlo.
+      res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
+      return res.json({ streams });
+    } catch (err) {
+      metrics.countResolveError();
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], error: String(err && err.message ? err.message : err) });
+    }
+  };
 
-  app.get('/stream/:type/:id.json', async (req, res) => {
-    try {
-      const streams = await resolveStreams(req.params.type, req.params.id, { ...runtimeOpts, publicBase: requestOrigin(req) || runtimeOpts.publicBase });
-      res.json({ streams });
-    } catch (err) {
-      res.json({ streams: [], error: String(err && err.message ? err.message : err) });
-    }
-  });
+  app.get('/stream/:type/:id', handleStream);
+  app.get('/stream/:type/:id.json', handleStream);
 
   app.get('/health', (_req, res) => {
-    res.json({ ok: true });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, version: manifest.version, uptimeS: Math.round(process.uptime()) });
+  });
+
+  // Métricas: desactivadas (404) salvo que exista METRICS_TOKEN; el acceso es
+  // por cabecera Bearer o ?token= con comparación a tiempo constante.
+  app.get('/api/metrics', (req, res) => {
+    if (!metricsToken) return res.status(404).json({ error: 'metrics disabled' });
+    const provided = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '') || String(req.query.token || '');
+    if (!tokenMatches(metricsToken, provided)) return res.status(401).json({ error: 'unauthorized' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(metrics.snapshot({
+      version: manifest.version,
+      cache: streamCache?.snapshot(),
+      limiter: limiter.stats(),
+    }));
   });
 
   app.get('/media/uniquestream/:id', (req, res) => serveUniqueHls(req, res, runtimeOpts));
@@ -215,14 +346,18 @@ export function createApp() {
     };
     const trace = [];
     try {
-      const streams = await resolveStreams(req.params.type, req.params.id, {
+      // Sin caché: /debug existe para ver el pipeline real en cada consulta.
+      const streams = await resolve(req.params.type, req.params.id, {
         ...runtimeOpts,
         publicBase: requestOrigin(req) || runtimeOpts.publicBase,
+        providers: providerList,
         fetchImpl,
         trace,
       });
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ id: req.params.id, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams });
     } catch (err) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(500).json({ id: req.params.id, type: req.params.type, elapsedMs: Date.now() - started, fetches: fetchLog, trace, streams: [], error: String(err?.message || err) });
     }
   });
@@ -230,6 +365,10 @@ export function createApp() {
   app.use((_req, res) => {
     res.status(404).json({ error: 'not found' });
   });
+
+  app.locals.limiter = limiter;
+  app.locals.streamCache = streamCache;
+  app.locals.metrics = metrics;
 
   return app;
 }
@@ -249,10 +388,41 @@ async function main() {
   const server = app.listen(PORT, HOST, () => {
     console.log(`[addon] sirviendo en http://${HOST}:${PORT} (modo express)`);
   });
+  // Detrás del proxy de Beamup/Render el keep-alive corto corta conexiones
+  // vivas:65 s mantiene por encima del timeout por defecto de nginx (60 s).
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
   const banner = await fetchText(normalizeBanner(), { timeoutMs: 4000 }).catch(() => null);
   if (banner) console.log(`[addon] banner listo (${banner.status})`);
   server.on('error', (err) => {
     console.error('[addon] error de servidor:', err.message);
+  });
+
+  // Apagado ordenado: terminar las respuestas en vuelo y salir; si algo se
+  // atasca, se fuerza la salida a los10 s (los deploys no deben colgarse).
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(JSON.stringify({ t: new Date().toISOString(), msg: 'shutdown', signal }));
+    server.close(() => process.exit(0));
+    server.closeIdleConnections?.();
+    const force = setTimeout(() => {
+      server.closeAllConnections?.();
+      process.exit(0);
+    }, 10_000);
+    force.unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+
+  process.on('unhandledRejection', (reason) => {
+    console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'unhandledRejection', error: String(reason) }));
+  });
+  process.on('uncaughtException', (err) => {
+    console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'uncaughtException', error: String(err && err.stack || err) }));
+    process.exit(1);
   });
 }
 

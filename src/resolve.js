@@ -6,6 +6,16 @@ import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-com
 import { resolveSvStream } from './svstream.js';
 import { resolveCyneva } from './cyneva.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
+import { resolveSevenMovies } from './sevenmovies.js';
+import { resolveDramaHQ } from './dramahq.js';
+
+// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Solo fuentes
+// con medios extraíbles (HLS/MP4/archivos compatibles): parsean el ID
+// genérico por su cuenta y devuelven [] sin red si no lo entienden.
+export const EXTRA_PROVIDERS = {
+  sevenmovies: resolveSevenMovies,
+  dramahq: resolveDramaHQ,
+};
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
@@ -84,19 +94,55 @@ export function parseTarget(type, rawId) {
 function dedupe(streams) {
   const seen = new Set();
   return (streams || []).filter((stream) => {
-    if (!stream?.url || seen.has(stream.url)) return false;
-    seen.add(stream.url);
+    const key = stream?.url || stream?.externalUrl;
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }
 
-export async function resolveStreams(type, rawId, opts = {}) {
+// Proveedor primario (slugs/aliases/URLs): mutuamente excluyente, sin extras.
+async function resolvePrimary(type, rawId, opts) {
   const target = parseTarget(type, rawId);
-  if (target.site === '4movie') return dedupe(await resolveFourMovie(target, opts));
-  if (target.site === 'cinemaos') return dedupe(await resolveCinemaOs(target, opts));
-  if (target.site === 'svstream') return dedupe(await resolveSvStream(target, opts));
-  if (target.site === 'cyneva') return dedupe(await resolveCyneva(target, opts));
-  if (target.site === 'uniquestream') return dedupe(await resolveUniqueStream(target, opts));
-  if (target.site === 'gnulahd') return dedupe(await resolveGnulahd(target, opts));
+  if (target.site === '4movie') return resolveFourMovie(target, opts);
+  if (target.site === 'cinemaos') return resolveCinemaOs(target, opts);
+  if (target.site === 'svstream') return resolveSvStream(target, opts);
+  if (target.site === 'cyneva') return resolveCyneva(target, opts);
+  if (target.site === 'uniquestream') return resolveUniqueStream(target, opts);
+  if (target.site === 'gnulahd') return resolveGnulahd(target, opts);
   return [];
+}
+
+// Ejecuta la función con presupuesto de tiempo: un proveedor lento no puede
+// retrasar la respuesta del addon por encima del límite.
+function withBudget(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('provider budget exceeded')), ms);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Resuelve streams: primario + (opcional) proveedores de `opts.providers`
+ * en paralelo, añadidos después del primario. Deduplica por url/externalUrl.
+ */
+export async function resolveStreams(type, rawId, opts = {}) {
+  const names = Array.isArray(opts.providers) ? opts.providers : [];
+  const primaryPromise = resolvePrimary(type, rawId, opts);
+  const extrasPromise = names.length
+    ? Promise.allSettled(names.map((name) => {
+      const fn = EXTRA_PROVIDERS[name];
+      if (typeof fn !== 'function') return Promise.resolve([]);
+      const budget = opts.providerBudgetMs || 10000;
+      return withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget);
+    }))
+    : Promise.resolve([]);
+  const [primary, settled] = await Promise.all([primaryPromise, extrasPromise]);
+  const extras = [];
+  for (const result of settled) {
+    if (result.status === 'fulfilled' && Array.isArray(result.value)) extras.push(...result.value);
+  }
+  return dedupe([...primary, ...extras]);
 }

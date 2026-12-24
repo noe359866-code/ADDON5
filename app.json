@@ -1,0 +1,16 @@
+{
+  "name": "FlixLatam GnulaHD",
+  "description": "Add-on de Stremio (solo recurso stream) con buildpack de Node",
+  "healthchecks": {
+    "web": [
+      {
+        "type": "startup",
+        "path": "/health",
+        "attempts": 5,
+        "wait": 10,
+        "timeout": 5,
+        "content": "\"ok\":true"
+      }
+    ]
+  }
+}

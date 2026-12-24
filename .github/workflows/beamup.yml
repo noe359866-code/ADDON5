@@ -1,5 +1,20 @@
 name: Desplegar en Beamup
 
+# Despliegue en baby-beamup.club con clave SSH efímera: el workflow genera una
+# clave, la registra en la cuenta de GitHub (Beamup autoriza leyendo
+# https://github.com/<usuario>.keys), pide sync-github-keys, empuja el commit
+# y revoca la clave al terminar. No hay claves estáticas en el repositorio.
+#
+# Configuración (una sola vez):
+#   Settings → Secrets and variables → Actions → New repository secret
+#     Nombre: BEAMUP_GH_TOKEN
+#     Valor:  fine-grained con "Git SSH keys → Read and write" (Resource owner:
+#             tu usuario) o clásico con el scope "admin:public_key"
+#
+# Opcionales en la pestaña Variables:
+#   BEAMUP_HOST       defecto a.baby-beamup.club
+#   USERNAME_GITHUB   defecto: el propietario del repositorio
+#   PROJECT_NAME      defecto: addon5
 on:
   workflow_dispatch:
 
@@ -15,10 +30,17 @@ jobs:
     name: Publicar add-on
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.BEAMUP_GH_TOKEN }}
+      PUBLIC_HOST: ${{ vars.BEAMUP_HOST || 'a.baby-beamup.club' }}
+      BEAMUP_GITHUB_USER: ${{ vars.USERNAME_GITHUB || github.repository_owner }}
+      BEAMUP_PROJECT: ${{ vars.PROJECT_NAME || 'addon5' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          # Dokku rechaza los pushes desde clones shallow ("shallow update not
+          # allowed"): el deploy necesita el historial completo.
           fetch-depth: 0
 
       - name: Node.js
@@ -33,39 +55,106 @@ jobs:
           npm test
 
       - name: Validar nombre de Beamup
-        env:
-          PROJECT_NAME: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
         run: |
-          node -e 'const name=process.env.PROJECT_NAME; if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("PROJECT_NAME debe usar minúsculas, números y guiones");'
+          node -e 'const name=process.env.BEAMUP_PROJECT; if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("PROJECT_NAME debe usar minúsculas, números y guiones");'
 
-      - name: Desplegar
-        id: beamup
-        uses: Stremio/beamup-deploy-action@76fe4d33120685ad4decc61ae8480fa7dbeb0a60 # v1.0.1
-        with:
-          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
-          beamup_host: ${{ vars.BEAMUP_HOST || secrets.BEAMUP_HOST || 'a.baby-beamup.club' }}
-          username_github: ${{ vars.USERNAME_GITHUB || secrets.USERNAME_GITHUB || github.repository_owner }}
-          project_name: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
-
-      - name: URL del manifiesto
-        id: url
-        env:
-          BEAMUP_HOST: ${{ vars.BEAMUP_HOST || secrets.BEAMUP_HOST || 'a.baby-beamup.club' }}
-          PROJECT_NAME: ${{ vars.PROJECT_NAME || secrets.PROJECT_NAME || 'addon5' }}
-          USERNAME_HASH: ${{ steps.beamup.outputs.username_hashed }}
+      - name: Comprobar el token
+        if: env.GH_TOKEN == ''
         run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const parts = process.env.BEAMUP_HOST.split('.');
-          const domain = parts.slice(-(parts.length === 4 ? 3 : 2)).join('.');
-          const url = `https://${process.env.USERNAME_HASH}-${process.env.PROJECT_NAME.toLowerCase()}.${domain}`;
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Manifest: ${url}/manifest.json\n`);
-          NODE
+          echo "::error::Falta el secreto BEAMUP_GH_TOKEN. Añádelo en Settings → Secrets and variables → Actions → New repository secret (en Secrets, no en Variables). Vale un PAT fine-grained con Git SSH keys: Read and write, o uno clásico con admin:public_key."
+          exit 1
+
+      - name: Crear clave SSH efímera
+        id: key
+        run: node scripts/beamup-deploy.js register
+
+      - name: Autorizar la clave en Beamup (sync-github-keys)
+        run: |
+          npm install -g beamup-cli --no-audit --no-fund --silent
+          ssh-keyscan -T 10 -p 22 "$PUBLIC_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          # Beamup no consulta GitHub en cada conexión: sólo autoriza las claves
+          # que ya están en su authorized_keys, y las escribe cuando alguien
+          # pide `sync-github-keys`. La clave recién registrada puede tardar
+          # unos segundos en publicarse en https://github.com/<usuario>.keys,
+          # por eso se reintenta hasta que la clave del push autentica.
+          for intento in 1 2 3 4 5 6; do
+            if node scripts/beamup-sync-keys.js; then
+              saludo=$(ssh -T -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "dokku@$PUBLIC_HOST" 2>&1 || true)
+              if printf '%s' "$saludo" | grep -qi "successfully authenticated"; then
+                echo "ok   la clave efímera autentica en Beamup (intento $intento)"
+                exit 0
+              fi
+              echo "La clave efímera todavía no autentica en Beamup: $(printf '%s' "$saludo" | tail -n 1)"
+            fi
+            echo "Reintentando la sincronización con Beamup ($intento/6)…"
+            sleep 10
+          done
+          echo "::error::Beamup no autorizó la clave efímera tras sync-github-keys. Revisa que $PUBLIC_HOST esté accesible y que https://github.com/$BEAMUP_GITHUB_USER.keys publique la clave."
+          exit 1
+
+      - name: Empujar a Beamup
+        id: deploy
+        env:
+          # Clave efímera para el push; identidades y keepalive fijos para no
+          # cortar el canal SSH mientras Dokku construye la imagen.
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+        run: |
+          git remote add beamup "${{ steps.key.outputs.remote_url }}"
+          # -f porque Beamup espera `HEAD:master` y el runner hace checkout
+          # desacoplado (y porque el registro remoto es de despliegue, no de
+          # historial). Beamup puede fallar de forma intermitente (corte SSH,
+          # authorized_keys sin refrescar): el mismo commit suele entrar al
+          # segundo intento, así que se reintenta antes de darlo por perdido.
+          for intento in 1 2 3; do
+            ultimo="/tmp/beamup-push-$intento.log"
+            git push --force --progress beamup "HEAD:master" 2>&1 | tee "$ultimo"
+            estado=${PIPESTATUS[0]}
+            if [ "$estado" -eq 0 ]; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if grep -q "Permission denied (publickey)" "$ultimo"; then
+              echo "::warning::Beamup aún no autoriza la clave: se vuelve a pedir sync-github-keys antes de reintentar."
+              node scripts/beamup-sync-keys.js || true
+            fi
+            if [ "$intento" -lt 3 ]; then
+              echo "::warning::El push a Beamup falló (intento $intento/3, salida $estado). Reintentando en 30 s…"
+              sleep 30
+            fi
+          done
+          {
+            echo "## Salida de \`git push\` a Beamup (último intento)"
+            echo
+            echo '```'
+            tail -n 40 "$ultimo"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
       - name: Comprobar manifiesto publicado
         env:
-          BEAMUP_URL: ${{ steps.url.outputs.url }}
+          BEAMUP_URL: ${{ steps.key.outputs.url }}
         run: |
           curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
           node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); console.log(m.id, m.version);'
+
+      - name: Revocar la clave efímera
+        if: always()
+        env:
+          BEAMUP_KEY_ID: ${{ steps.key.outputs.key_id }}
+        run: node scripts/beamup-deploy.js revoke
+
+      - name: Resumen
+        if: always()
+        run: |
+          {
+            echo "## Beamup"
+            echo
+            echo "| Dato | Valor |"
+            echo "| --- | --- |"
+            echo "| URL del manifiesto | \`${{ steps.key.outputs.url }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| Push | \`${{ steps.deploy.outputs.pushed || 'no' }}\` |"
+            echo
+            echo "La clave SSH efímera se revoca en el paso anterior; si el job se canceló antes, elimínala en Settings → SSH and GPG keys (título \"beamup-ci …\")."
+          } >> "$GITHUB_STEP_SUMMARY"

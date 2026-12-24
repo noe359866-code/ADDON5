@@ -1,4 +1,4 @@
-# GnulaHD + 4movie + CinemaOS + SvStream + Cyneva · Add-on de Stremio (solo streams)
+# Raptor · Add-on de Stremio (solo streams)
 
 Add-on de **Stremio** que resuelve streams desde:
 
@@ -7,9 +7,15 @@ Add-on de **Stremio** que resuelve streams desde:
 - **svstream.cc** (HLS de películas y episodios)
 - **cyneva.space** (HLS y archivos de video de películas y episodios)
 - **gnulahd.nu** (incluido `ww3.gnulahd.nu`; Vidara y archivos directos)
+- **7movies.mn** (calidades MP4, HLS y subtítulos vía VidLink; respaldo de descargas directas)
+- **dramahq.tv** (m3u8/MP4 de la página de reproducción, películas, doramas y animes)
 
-No incluye catálogo. 4movie acepta los IDs IMDb habituales de Stremio y también
-sus enlaces y aliases; CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos.
+Solo se integran fuentes cuyos medios se pueden extraer (HLS, MP4 u otros
+archivos compatibles con Stremio); los proveedores que únicamente entregan un
+iframe o embed sin URL directa quedan fuera. No incluye catálogo. 4movie
+acepta los IDs IMDb habituales de Stremio y también sus enlaces y aliases;
+CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos; los proveedores nuevos
+también entienden los IDs IMDb (Cinemeta los convierte a TMDb o a título).
 GnulaHD usa los identificadores indicados abajo.
 
 ## Instalación
@@ -37,9 +43,16 @@ manifiesto tiene esta forma:
 Stremio. `beamup.json` se genera localmente y está ignorado por Git.
 
 También está incluido el workflow manual **Desplegar en Beamup** en GitHub
-Actions. Configura `SSH_PRIVATE_KEY` como secreto del repositorio (la clave
-privada cuyo par público esté en GitHub) y ejecuta el workflow manualmente.
-Las variables opcionales son `BEAMUP_HOST` (por defecto
+Actions. No usa claves estáticas: en cada ejecución genera una clave SSH
+efímera, la registra en tu cuenta (Beamup la autoriza leyendo
+`https://github.com/<usuario>.keys`), empuja el commit y revoca la clave al
+terminar, aunque el despliegue falle.
+
+Configúralo una sola vez: crea un PAT — fine-grained con permiso de cuenta
+**Git SSH keys → Read and write** y _Resource owner_ tu usuario, o clásico con
+el scope `admin:public_key` — y guárdalo como secreto `BEAMUP_GH_TOKEN` en
+Settings → Secrets and variables → Actions; después ejecuta el workflow
+manualmente. Las variables opcionales son `BEAMUP_HOST` (por defecto
 `a.baby-beamup.club`), `USERNAME_GITHUB` (por defecto el propietario del repo)
 y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
 despliega y comprueba `/manifest.json`; no se dispara automáticamente.
@@ -92,6 +105,10 @@ requiere claves ni una compilación adicional.
 | Episodio GnulaHD | `https://ww3.gnulahd.nu/the-crown-6x10/` |
 | Alias de película GnulaHD | `gnulahd:pacifico` |
 | Alias de episodio GnulaHD | `gnulahd:the-crown-6x10` |
+| Película 7movies | `tmdb:693134` o `https://7movies.mn/movie/693134` |
+| Episodio 7movies | `4movie:tv:1399:1:2` (cualquier alias TMDb) |
+| Película DramaHQ | `https://dramahq.tv/movie/ramayana-rise-of-a-legend` |
+| Episodio DramaHQ | `https://dramahq.tv/drama/tantara` con `tt…:1:2`, o la URL de episodio completa |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -137,9 +154,24 @@ y acepta archivos directos de video publicados en el payload; no abre portales
 de descarga, hosters desconocidos ni páginas de reproducción. Los hosters se
 resuelven en paralelo dentro de un presupuesto compartido.
 
-Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de reproducción
-requeridas. Los archivos directos como MP4 o MKV se entregan sin un proxy del
-add-on cuando la fuente los publica directamente.
+**7movies**: la página de reproducción es100 % JavaScript, así que se usa la
+cadena de APIs del propio sitio: `enc-dec.app` cifra el ID TMDb, VidLink
+devuelve JSON con calidades MP4 directas, playlist HLS («Auto») y subtítulos;
+el fallback son las descargas directas del sitio (`/api/downloads`, hasta tres
+calidades). Los IDs IMDb pasan antes por Cinemeta para obtener el TMDb. Las
+reproducciones usan el UA `okhttp` que VidLink exige.
+
+**DramaHQ**: extrae los m3u8/mp4 embebidos en la página de reproducción
+(`/watch/movie/<slug>` o `/watch/drama|anime/<slug>/season-N/episode-N`) y
+los sirve con `Referer` del propio sitio. Los IDs IMDb se mapean a slug con el
+buscador del sitio y, si este no responde, con un slug derivado del título
+verificado en la ficha. Sin título (IDs TMDb puros) la lista queda vacía.
+
+Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
+reproducción requeridas. Los archivos directos como MP4 o MKV se entregan sin
+un proxy del add-on cuando la fuente los publica directamente. El conjunto de
+proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
+desactiva); todos comparten un presupuesto de10 s por consulta.
 
 ### Proveedores retirados o no verificados
 
@@ -192,8 +224,49 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
+| `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
+| `RATE_LIMIT_STREAM_PER_MIN` | `30` | Presupuesto de `/stream` por IP y minuto (token bucket) |
+| `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |
+| `RATE_LIMIT_DEBUG_PER_MIN` | `30` | Presupuesto de `/debug` |
+| `RATE_LIMIT_MEDIA_PER_MIN` | `600` | Presupuesto de `/media/...` (segmentos HLS en tránsito) |
+| `RATE_LIMIT_DISABLED` | *(vacío)* | `1` desactiva el límite de peticiones |
+| `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
+| `ACCESS_LOG` | *(encendido)* | `0` silencia el acceso en JSON estructurado |
+
+## Operación a escala
+
+El servidor está preparado para servir a muchos clientes a la vez:
+
+- **Caché de resolución con coalescción** (`src/cache.js`): los streams
+  resueltos se guardan15 min en memoria (los vacíos,1 min, para no martillear
+  un proveedor caído) y las peticiones simultáneas del mismo título comparten
+  una sola resolución. LRU con tope de500 entradas.
+- **Límite de peticiones por IP** (`src/rate-limit.js`): token bucket con
+  presupuestos separados — `/stream`30/min, `/debug`30/min, `/media`600/min,
+  resto300/min — con `Retry-After` y cabeceras `X-RateLimit-*`. Las IPv6 se
+  agrupan por /64 y solo se confía en `X-Forwarded-For` cuando el socket viene
+  de un proxy de confianza (bucle interior o red privada).
+- **`GET /health`** devuelve `{ ok, version, uptimeS }` sin caché; `app.json`
+  declara el healthcheck de arranque que Dokku/Beamup usa para no aceptar un
+  despliegue con la app caída.
+- **`GET /api/metrics`** (opcional): contadores de peticiones por estado,
+  resoluciones, caché, límites y RSS. Desactivado (404) salvo que exista
+  `METRICS_TOKEN`; acceso con `Authorization: Bearer` o `?token=` y comparación
+  a tiempo constante.
+- **Cabeceras de seguridad**: CSP sin scripts inline, `nosniff`,
+  `Referrer-Policy`, `X-Frame-Options` y HSTS (sin `includeSubDomains`: el
+  dominio de Beamup es compartido).
+- **Compresión gzip** para JSON/HTML/CSS/JS con umbral de256 B; nunca se
+  comprime `/media/...` ni una petición con `Range`.
+- **Acceso en JSON estructurado** (una línea por petición; se silencian
+  estáticos, `/health` y segmentos HLS) y **apagado ordenado** con SIGTERM:
+  keep-alive de65 s detrás del proxy y cierre forzado a los10 s.
+- **CI**: el workflow `Pruebas` ejecuta la suite en cada push a `main` y en
+  cada pull request.
 
 ## Pruebas
 
@@ -204,6 +277,9 @@ npm test
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
 espera y que los proveedores retirados no se consultan. También cubren la
-validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream.
+validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream, y la
+suite `newproviders` ejercita7movies (VidLink y descargas), DramaHQ (búsqueda,
+slug y extracción), el orden y la deduplicación del fan-out y su presupuesto
+por proveedor — todo con fixtures simuladas, sin salir a la red.
 GitHub Actions incluye verificaciones de red de las fuentes activas; los
 enlaces firmados no se fijan en las pruebas.

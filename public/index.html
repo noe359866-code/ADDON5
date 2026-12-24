@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080a12">
-  <meta name="description" content="FlixLatam: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
-  <title>FlixLatam · Tu centro de streams</title>
+  <meta name="description" content="Raptor: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
+  <title>Raptor · Tu centro de streams</title>
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="preload" href="/assets/inter-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/inter-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -48,7 +48,7 @@
 
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
-      <a class="brand" href="#inicio" aria-label="FlixLatam inicio">
+      <a class="brand" href="#inicio" aria-label="Raptor inicio">
         <span class="brand-mark"><svg class="icon"><use href="#i-play"/></svg></span>
         <span class="brand-copy"><strong>flix<span>latam</span></strong><small>STREMIO ADD-ON</small></span>
       </a>
@@ -72,7 +72,7 @@
 
       <div class="sidebar-footer">
         <button class="nav-link settings-link" data-open-settings><svg class="icon"><use href="#i-settings"/></svg><span>Preferencias</span></button>
-        <div class="version-line"><span class="status-dot"></span><span>v<span data-version>1.5.0</span></span><span>Solo streams</span></div>
+        <div class="version-line"><span class="status-dot"></span><span>v<span data-version>1.0.0</span></span><span>Solo streams</span></div>
       </div>
     </aside>
     <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Cerrar menú"></button>
@@ -91,7 +91,7 @@
           <button class="health-pill" id="health-pill" title="Actualizar estado del servidor"><span class="status-dot" id="health-dot"></span><span id="health-label">Comprobando</span></button>
           <button class="icon-button" id="theme-toggle" aria-label="Cambiar tema" title="Cambiar tema"><svg class="icon"><use href="#i-sun"/></svg></button>
           <button class="icon-button" data-open-shortcuts aria-label="Atajos de teclado" title="Atajos"><svg class="icon"><use href="#i-info"/></svg></button>
-          <div class="avatar" title="FlixLatam">FL</div>
+          <div class="avatar" title="Raptor">R</div>
         </div>
       </header>
 
@@ -153,12 +153,12 @@
           <div class="activity-list panel" id="activity-list"><div class="activity-empty"><svg class="icon"><use href="#i-clock"/></svg><div><strong>Aún no hay actividad</strong><p>Las pruebas del resolver aparecerán aquí.</p></div></div></div>
         </section>
 
-        <footer class="footer"><div><span class="footer-brand">flixlatam</span><span>Hecho para Stremio.</span></div><div><span>v<span data-version>1.5.0</span></span><span>Sin catálogo · Solo streams</span><a href="/manifest.json" target="_blank" rel="noopener">Manifiesto <svg class="icon"><use href="#i-external"/></svg></a></div></footer>
+        <footer class="footer"><div><span class="footer-brand">raptor</span><span>Hecho para Stremio.</span></div><div><span>v<span data-version>1.0.0</span></span><span>Sin catálogo · Solo streams</span><a href="/manifest.json" target="_blank" rel="noopener">Manifiesto <svg class="icon"><use href="#i-external"/></svg></a></div></footer>
       </div>
     </main>
   </div>
 
-  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-play"/></svg></div><div class="section-kicker">LISTO EN SEGUNDOS</div><h2>Instala FlixLatam en Stremio</h2><p>Copia la URL del manifiesto y pégala en <strong>Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg> Abrir en Stremio</a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Ver manifiesto</a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg> Descargar manifest.json</button></dialog>
+  <dialog class="modal" id="install-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-play"/></svg></div><div class="section-kicker">LISTO EN SEGUNDOS</div><h2>Instala Raptor en Stremio</h2><p>Copia la URL del manifiesto y pégala en <strong>Stremio → Add-ons → URL del add-on</strong>.</p><label for="manifest-url">URL del manifiesto</label><div class="copy-field"><input id="manifest-url" readonly><button class="icon-button" id="copy-manifest" aria-label="Copiar URL"><svg class="icon"><use href="#i-copy"/></svg></button></div><div class="modal-actions"><a class="button button-primary" id="open-stremio" href="#"><svg class="icon"><use href="#i-play"/></svg> Abrir en Stremio</a><a class="button button-secondary" href="/manifest.json" target="_blank" rel="noopener"><svg class="icon"><use href="#i-external"/></svg> Ver manifiesto</a></div><button class="text-button" id="download-manifest"><svg class="icon"><use href="#i-download"/></svg> Descargar manifest.json</button></dialog>
 
   <dialog class="modal" id="settings-dialog"><form method="dialog"><button class="icon-button modal-close" aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></form><div class="modal-icon"><svg class="icon"><use href="#i-settings"/></svg></div><h2>Tu espacio, a tu manera</h2><p>Las preferencias se guardan en este navegador.</p><label class="setting-row"><span><strong>Modo claro</strong><small>Cambia la apariencia de la interfaz.</small></span><input type="checkbox" id="setting-light"></label><label class="setting-row"><span><strong>Modo compacto</strong><small>Reduce el espacio entre tarjetas.</small></span><input type="checkbox" id="setting-compact"></label><label class="setting-row"><span><strong>Animaciones</strong><small>Transiciones y efectos suaves.</small></span><input type="checkbox" id="setting-motion" checked></label><label class="setting-row"><span><strong>Mostrar fuentes no activas</strong><small>Incluye Ghostflix y Youplex como referencia.</small></span><input type="checkbox" id="setting-disabled"></label><button class="button button-secondary" id="reset-settings">Restablecer preferencias</button></dialog>
 

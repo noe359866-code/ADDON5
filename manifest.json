@@ -1,8 +1,8 @@
 {
   "id": "com.noe359866.flixlatam.gnulahd",
-  "version": "1.5.0",
-  "name": "GnulaHD + 4movie + CinemaOS + SvStream + Cyneva",
-  "description": "Resuelve HLS y archivos de video de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu. No incluye catálogos: solo el recurso stream.",
+  "version": "1.0.0",
+  "name": "Raptor",
+  "description": "Resuelve HLS y archivos de video de 4movie.in, cinemaos.live, svstream.cc, cyneva.space, gnulahd.nu, 7movies.mn y DramaHQ. No incluye catálogos: solo el recurso stream.",
   "resources": [
     "stream"
   ],
@@ -29,7 +29,11 @@
     "gnulahd:",
     "https://gnulahd.nu/",
     "https://www.gnulahd.nu/",
-    "https://ww3.gnulahd.nu/"
+    "https://ww3.gnulahd.nu/",
+    "https://7movies.mn/",
+    "https://www.7movies.mn/",
+    "https://dramahq.tv/",
+    "https://www.dramahq.tv/"
   ],
   "logo": "https://ww3.gnulahd.nu/wp-content/uploads/2026/05/LOGOorganizacion.jpg",
   "background": "https://image.tmdb.org/t/p/w1280/mkYfn1qcpqjJ3KqjU7JQfn0Hpim.png"

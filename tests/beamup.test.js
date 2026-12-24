@@ -24,12 +24,28 @@ test('el manifiesto de Beamup conserva solo el recurso stream', () => {
   assert.ok(manifest.idPrefixes.includes('tt'));
 });
 
-test('el despliegue de Beamup es manual y usa el action oficial sin credenciales en el repo', () => {
+test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   const workflow = read('../.github/workflows/beamup.yml');
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /\n\s+push:/);
-  assert.match(workflow, /Stremio\/beamup-deploy-action@76fe4d33120685ad4decc61ae8480fa7dbeb0a60/);
-  assert.match(workflow, /secrets\.SSH_PRIVATE_KEY/);
+  // Sin clave estática: un PAT gestiona claves SSH efímeras en cada despliegue.
+  assert.match(workflow, /secrets\.BEAMUP_GH_TOKEN/);
+  assert.doesNotMatch(workflow, /secrets\.SSH_PRIVATE_KEY/);
   assert.doesNotMatch(workflow, /BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/);
+  // Crea la clave, la autoriza en Beamup, la usa y la revoca siempre.
+  assert.match(workflow, /beamup-deploy\.js register/);
+  assert.match(workflow, /beamup-sync-keys\.js/);
+  assert.match(workflow, /if: always\(\)[\s\S]*beamup-deploy\.js revoke/);
   assert.match(workflow, /\/manifest\.json/);
+});
+
+test('los scripts de Beamup registran y revocan la clave efímera vía la API de GitHub', () => {
+  const deploy = read('../scripts/beamup-deploy.js');
+  assert.match(deploy, /ssh-keygen/);
+  assert.match(deploy, /'POST', '\/user\/keys'/);
+  assert.match(deploy, /'DELETE', `\/user\/keys\/\$\{keyId\}`/);
+  assert.match(deploy, /beamup-ci/);
+  const sync = read('../scripts/beamup-sync-keys.js');
+  assert.match(sync, /sync-github-keys/);
+  assert.match(sync, /github\.com\/\$\{USER\}\.keys/);
 });
