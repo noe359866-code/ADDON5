@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080a12">
+  <meta name="theme-color" content="#080a12">
   <meta name="description" content="Raptor: tu centro de streams para Stremio. Explora fuentes, resuelve enlaces y administra tu add-on.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Raptor · Tu centro de streams">
-  <meta property="og:description" content="Add-on de Stremio que resuelve HLS, MP4 y archivos compatibles desde7 fuentes. Sin catálogo, sin publicidad.">
+  <meta property="og:description" content="Add-on de Stremio que resuelve HLS, MP4 y archivos compatibles desde 11 fuentes. Sin catálogo, sin publicidad.">
   <meta property="og:image" content="/assets/logo.png">
   <meta name="twitter:card" content="summary_large_image">
   <title>Raptor · Tu centro de streams</title>
@@ -62,7 +63,7 @@
       <nav class="nav-list">
         <a class="nav-link active" href="#inicio" data-nav="inicio"><svg class="icon"><use href="#i-home"/></svg><span>Inicio</span><span class="nav-dot"></span></a>
         <a class="nav-link" href="#explorar" data-nav="explorar"><svg class="icon"><use href="#i-grid"/></svg><span>Explorar</span></a>
-        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span>Proveedores</span><span class="nav-count">7</span></a>
+        <a class="nav-link" href="#proveedores" data-nav="proveedores"><svg class="icon"><use href="#i-layers"/></svg><span>Proveedores</span><span class="nav-count">11</span></a>
         <a class="nav-link" href="#resolver" data-nav="resolver"><svg class="icon"><use href="#i-terminal"/></svg><span>Resolver</span></a>
         <a class="nav-link" href="#explorar" data-favorites-nav><svg class="icon"><use href="#i-heart"/></svg><span>Favoritos</span><span class="nav-count" id="favorite-count">0</span></a>
         <a class="nav-link" href="#actividad" data-nav="actividad"><svg class="icon"><use href="#i-activity"/></svg><span>Actividad</span></a>
@@ -88,7 +89,7 @@
         <div class="breadcrumb"><span>Panel</span><svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Inicio</strong></div>
         <div class="global-search">
           <svg class="icon"><use href="#i-search"/></svg>
-          <input id="global-search" type="search" placeholder="Buscar títulos, proveedores o IDs…" autocomplete="off" aria-label="Buscar títulos y proveedores" aria-controls="search-results">
+          <input id="global-search" type="search" placeholder="Buscar títulos o IDs…" autocomplete="off" aria-label="Buscar títulos o IDs" aria-controls="search-results">
           <kbd>/</kbd>
           <div class="search-results" id="search-results" hidden></div>
         </div>
@@ -118,7 +119,7 @@
         </section>
 
         <section class="stats-grid" aria-label="Resumen del add-on">
-          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small>Fuentes integradas</small><strong>7 <span>activas</span></strong></div><span class="stat-trend">+2 recientes</span></article>
+          <article class="stat-card"><span class="stat-icon violet"><svg class="icon"><use href="#i-layers"/></svg></span><div><small>Fuentes integradas</small><strong>11 <span>activas</span></strong></div><span class="stat-trend">+6 recientes</span></article>
           <article class="stat-card"><span class="stat-icon cyan"><svg class="icon"><use href="#i-film"/></svg></span><div><small>Formatos</small><strong>HLS <span>/ MP4 / MKV</span></strong></div></article>
           <article class="stat-card"><span class="stat-icon orange"><svg class="icon"><use href="#i-bolt"/></svg></span><div><small>Respuesta del servidor</small><strong id="latency-value">— <span>ms</span></strong></div></article>
           <article class="stat-card"><span class="stat-icon pink"><svg class="icon"><use href="#i-shield"/></svg></span><div><small>Modo del add-on</small><strong>Solo <span>streams</span></strong></div></article>
@@ -143,7 +144,7 @@
             <form class="resolver-form panel" id="resolver-form">
               <label for="resolver-id">ID o enlace</label>
               <div class="input-wrap"><svg class="icon"><use href="#i-code"/></svg><input id="resolver-id" name="id" placeholder="tt0137523, 4movie:550 o https://…" autocomplete="off" required></div>
-              <div class="form-row"><div><label for="resolver-type">Tipo</label><select id="resolver-type" name="type"><option value="movie">Película</option><option value="series">Serie</option></select></div><div><label for="resolver-provider">Fuente</label><select id="resolver-provider" name="provider"><option value="auto">Automática</option><option value="4movie">4movie</option><option value="cinemaos">CinemaOS</option><option value="svstream">SvStream</option><option value="cyneva">Cyneva</option><option value="gnulahd">GnulaHD</option><option value="uniquestream">UniqueStream</option></select></div></div>
+              <div class="form-row"><div><label for="resolver-type">Tipo</label><select id="resolver-type" name="type"><option value="movie">Película</option><option value="series">Serie</option></select></div><div><label for="resolver-provider">Fuente</label><select id="resolver-provider" name="provider"><option value="auto">Automática</option><option value="4movie">4movie</option><option value="cinemaos">CinemaOS</option><option value="svstream">SvStream</option><option value="cyneva">Cyneva</option><option value="gnulahd">GnulaHD</option><option value="movy">Movy</option><option value="cinesrc">CineSrc</option><option value="oneflow">1Flow</option><option value="mp4hydra">MP4Hydra</option><option value="uniquestream">UniqueStream</option></select></div></div>
               <div class="form-row episode-row" id="episode-row" hidden><div><label for="resolver-season">Temporada</label><input id="resolver-season" type="number" min="0" max="999999" value="1"></div><div><label for="resolver-episode">Episodio</label><input id="resolver-episode" type="number" min="1" max="999999" value="1"></div></div>
               <p class="form-hint"><svg class="icon"><use href="#i-info"/></svg> IMDb usa 4movie. Para SvStream y Cyneva, usa un ID TMDb.</p>
               <div class="form-actions"><button class="button button-primary" type="submit" id="resolve-button"><svg class="icon"><use href="#i-bolt"/></svg><span>Resolver streams</span></button><button class="button button-secondary" type="button" id="cancel-resolve" hidden>Cancelar</button></div>

@@ -28,8 +28,14 @@ export async function cinemetaMeta(type, imdbId, opts = {}) {
     trace: opts.trace,
   });
   const meta = data && data.meta ? data.meta : null;
+  const release = meta ? String(meta.releaseInfo || '') : '';
+  const yearMatch = release.match(/\d{4}/);
   const value = meta
-    ? { tmdbId: String(meta.moviedb_id || '').trim(), name: String(meta.name || meta.original_name || '').trim() }
+    ? {
+      tmdbId: String(meta.moviedb_id || '').trim(),
+      name: String(meta.name || meta.original_name || '').trim(),
+      year: yearMatch ? yearMatch[0] : '',
+    }
     : null;
   if (useCache) {
     if (cache.size >= MAX_CACHE) cache.clear();

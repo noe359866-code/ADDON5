@@ -22,3 +22,102 @@ body.compact .stats-grid{gap:9px;margin-top:13px;margin-bottom:23px}body.compact
 .brand-mark img,.avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
 .modal-logo{padding:0;overflow:hidden;background:#0b0d16;border:1px solid var(--line)}
 .modal-logo img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+
+/* La sección de proveedores queda oculta a petición: la web no lista fuentes. */
+#proveedores{display:none}
+a[data-nav="proveedores"]{display:none}
+
+/* ===== Refresco visual: moderno, hermoso y compacto en cualquier dispositivo ===== */
+
+/*1. Superficie: brillo ambiental, selección y scrollbars finos. */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(1000px 520px at 12% -8%, rgba(139,92,246,.15), transparent 58%),radial-gradient(820px 440px at 102% 6%, rgba(67,217,198,.08), transparent 52%)}
+:root[data-theme="light"] body::before{opacity:.5}
+::selection{background:rgba(139,92,246,.35);color:#fff}
+*{scrollbar-width:thin;scrollbar-color:rgba(151,163,196,.25) transparent}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(151,163,196,.22);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(151,163,196,.4);border:2px solid transparent;background-clip:content-box}
+
+/*2. Densidad compacta en escritorio; los breakpoints móviles siguen mandando. */
+@media(min-width:681px){
+  html{scroll-padding-top:84px}
+  .topbar{height:70px;padding:0 26px;gap:18px}
+  .content{padding-top:22px}
+  .section{margin-bottom:27px}
+  .section-heading{margin-bottom:14px}
+  .stats-grid{gap:12px;margin:16px 0 26px}
+  .stat-card{min-height:72px;padding:12px 14px}
+  .hero{min-height:306px;border-radius:20px}
+  .hero-content{padding:32px 34px 28px}
+  .hero-meta{margin-top:16px}
+  .resolver-form{padding:17px}
+}
+
+/*3. Tipografía fluida: crece con la ventana, encoge en móviles. */
+.hero h1{font-size:clamp(30px,4.2vw,47px);letter-spacing:-1.8px}
+.section-heading h2{font-size:clamp(20px,2.2vw,25px)}
+
+/*4. Rejillas que se adaptan a cualquier ancho de pantalla. */
+.stats-grid{grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+
+/*5. Componentes con vida: gradientes, foco luminoso y hover sutil. */
+.button-primary{background:linear-gradient(135deg,#9a6aff,#6d3de8);box-shadow:0 10px 26px -8px rgba(139,92,246,.55),inset 0 1px 0 rgba(255,255,255,.22)}
+.button-primary:hover{transform:translateY(-2px);box-shadow:0 14px 34px -8px rgba(139,92,246,.6),inset 0 1px 0 rgba(255,255,255,.22)}
+.button:active{transform:translateY(0) scale(.985);transition-duration:.08s}
+.button-secondary{backdrop-filter:blur(6px)}
+.tab{transition:background .18s,color .18s,border-color .18s,box-shadow .18s}
+.tab.active{background:linear-gradient(135deg,rgba(139,92,246,.3),rgba(139,92,246,.14));color:var(--accent-2);border-color:rgba(182,154,255,.35);box-shadow:0 6px 16px -10px rgba(139,92,246,.8)}
+.nav-link.active{box-shadow:inset 0 0 0 1px rgba(182,154,255,.25)}
+.brand-mark{box-shadow:0 8px 26px -6px rgba(139,92,246,.55),inset 0 1px 0 rgba(255,255,255,.3)}
+.panel{background:linear-gradient(180deg,rgba(255,255,255,.028),transparent 42%),var(--panel)}
+.global-search,.resolver-form input,.resolver-form select,.copy-field{transition:border-color .2s,box-shadow .2s}
+.global-search:focus-within{border-color:rgba(139,92,246,.55);box-shadow:0 0 0 3px rgba(139,92,246,.28)}
+.resolver-form input:focus,.resolver-form select:focus{border-color:rgba(139,92,246,.55);box-shadow:0 0 0 3px rgba(139,92,246,.28)}
+.section-kicker{display:inline-flex;align-items:center;gap:8px}
+.section-kicker::before{content:"";width:15px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent),rgba(139,92,246,0))}
+.avatar{box-shadow:0 6px 18px -8px rgba(79,70,229,.7)}
+.modal{box-shadow:0 40px 120px -30px rgba(0,0,0,.65)}
+.toast{backdrop-filter:blur(10px);background:color-mix(in srgb, var(--panel) 86%, transparent)}
+.hero-badge{box-shadow:0 14px 34px -14px rgba(0,0,0,.6)}
+@media(hover:hover){
+  .stat-card{transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
+  .stat-card:hover{transform:translateY(-3px);border-color:rgba(139,92,246,.4);box-shadow:0 16px 36px -18px rgba(0,0,0,.55)}
+  .title-card{transition:border-color .22s ease,box-shadow .22s ease}
+  .title-card:hover{border-color:rgba(139,92,246,.4);box-shadow:0 16px 36px -18px rgba(0,0,0,.55)}
+  .icon-button:hover{transform:translateY(-1px)}
+}
+
+/*6. Teléfonos pequeños: todo más compacto y con área segura. */
+@media(max-width:480px){
+  html{scroll-padding-top:70px}
+  .topbar{height:56px;padding:0 10px;gap:7px}
+  .health-pill{display:none}
+  .content{padding-top:13px}
+  .hero{min-height:0;border-radius:15px}
+  .hero-content{padding:22px 16px 18px}
+  .hero h1{font-size:clamp(26px,7.4vw,33px);letter-spacing:-1.2px}
+  .hero p{font-size:11.5px;line-height:1.55}
+  .hero-actions .button{min-height:38px}
+  .hero-meta{margin-top:13px}
+  .stats-grid{gap:8px;margin:11px 0 20px}
+  .stat-card{min-height:60px;padding:9px 10px;gap:9px;border-radius:13px}
+  .stat-card strong{font-size:14px}
+  .section{margin-bottom:20px}
+  .section-heading{margin-bottom:11px}
+  .section-heading h2{font-size:19px}
+  .resolver-form,.resolver-results{padding:13px}
+  .footer{flex-direction:column;align-items:flex-start;gap:8px;padding:16px 0 20px}
+  .toast-region{bottom:calc(14px + env(safe-area-inset-bottom));left:12px;right:12px}
+  .modal{padding:21px 18px;border-radius:18px}
+}
+@media(max-width:360px){
+  .topbar-actions>.icon-button{width:27px;height:27px}
+  .hero-actions{flex-direction:column;align-items:stretch}
+  .hero-actions .button{width:100%}
+}
+/*7. Móvil apaisado: sin hero inflado. */
+@media(max-height:520px) and (orientation:landscape){
+  .hero{min-height:0}
+  .hero-content{padding-top:20px;padding-bottom:18px}
+}
