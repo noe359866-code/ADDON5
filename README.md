@@ -9,10 +9,15 @@ Add-on de **Stremio** que resuelve streams desde:
 - **gnulahd.nu** (incluido `ww3.gnulahd.nu`; Vidara y archivos directos)
 - **7movies.mn** (calidades MP4, HLS y subtítulos vía VidLink; respaldo de descargas directas)
 - **dramahq.tv** (m3u8/MP4 de la página de reproducción, películas, doramas y animes)
+- **movy.sc** (HLS Auto y calidades de sus servidores, payload cifrado MVM1)
+- **cinesrc.st** (reproductor embebido por ID TMDb, como enlace externo)
+- **1flow.st** (ciudades de wecollege + servidores peak/dcloud de vidzee, HLS)
+- **mp4hydra.org / mp4hydra.top** (MP4 directo por título con failover entre
+  dominios; solo películas)
 
-Solo se integran fuentes cuyos medios se pueden extraer (HLS, MP4 u otros
-archivos compatibles con Stremio); los proveedores que únicamente entregan un
-iframe o embed sin URL directa quedan fuera. No incluye catálogo. 4movie
+Las fuentes nativas entregan HLS, MP4 u otros archivos compatibles con
+Stremio; CineSrc solo documenta un iframe y se sirve como `externalUrl` que
+Stremio abre en su navegador. No incluye catálogo. 4movie
 acepta los IDs IMDb habituales de Stremio y también sus enlaces y aliases;
 CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos; los proveedores nuevos
 también entienden los IDs IMDb (Cinemeta los convierte a TMDb o a título).
@@ -109,6 +114,13 @@ requiere claves ni una compilación adicional.
 | Episodio 7movies | `4movie:tv:1399:1:2` (cualquier alias TMDb) |
 | Película DramaHQ | `https://dramahq.tv/movie/ramayana-rise-of-a-legend` |
 | Episodio DramaHQ | `https://dramahq.tv/drama/tantara` con `tt…:1:2`, o la URL de episodio completa |
+| Película Movy | `movy:278` o `https://www.movy.sc/movie/278` |
+| Episodio Movy | `movy:1399:1:2` o `tmdb:1399:1:2` |
+| Película CineSrc | `cinesrc:278` o `https://cinesrc.st/embed/movie/278` (enlace externo) |
+| Episodio CineSrc | `cinesrc:1399:1:2` (enlace externo) |
+| Película 1Flow | `1flow:278` o `https://www.1flow.st/play?id=278&type=movie` |
+| Episodio 1Flow | `1flow:1399:1:2` o `tmdb:1399:1:2` |
+| Película MP4Hydra | `tt0133093` (busca por título) o `https://mp4hydra.org/watch/{slug}` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -167,6 +179,33 @@ los sirve con `Referer` del propio sitio. Los IDs IMDb se mapean a slug con el
 buscador del sitio y, si este no responde, con un slug derivado del título
 verificado en la ficha. Sin título (IDs TMDb puros) la lista queda vacía.
 
+**Movy**: front end indexado por TMDb sobre la API de wecollege. Pide un
+`seed` por título, consulta los parámetros del sitio en `db.wecollege.net` y
+descifra el payload MVM1 de cada servidor (PRNG propio, `src/mvm1.js`).
+Empieza por Miami y Boise («puede tener 4K») y, si no hay nada, recorre el
+resto en ventanas de3. Entrega playlist Auto (HLS hasta4K) y calidades con
+las cabeceras `okhttp` + Referer/Origin que el CDN exige, más subtítulos del
+payload o de `subtitles.vidy.st`.
+
+**CineSrc**: su documentación solo expone un iframe embebido por ID TMDb, sin
+endpoint de URLs directas, así que se sirve como `externalUrl`
+(`cinesrc.st/embed/movie|tv/{tmdb}[?s=&e=]`) que Stremio abre en su
+reproductor. Los IDs IMDb pasan por Cinemeta.
+
+**1Flow**: dos ramas en paralelo. (1) Las once «ciudades» de
+`api.wecollege.net` —la misma API de Movy pero con el descifrado «vidy»
+propio de este sitio (`src/vidy-decrypt.js`) y sus parámetros (title, mediaType,
+year, seasonId/episodeId, seed)— con cabeceras `vidy.st`. (2) Los servidores
+peak/dcloud de `core.vidzee.wtf`, cuyo payload `{c}` se descifra con el WASM
+embebido (`src/vidzee.js`) o se lee en claro si viene `{url}`. Subtítulos del
+payload vidy o de `core.vidzee.wtf/subs`.
+
+**MP4Hydra**: busca por título (`/search`, IMDb vía Cinemeta) y pide el
+reproductor a `POST /info2` con el slug; ensambla el servidor automático
+primero y el resto después. Dominios oficiales `.org` y `.top` con failover
+automático (`MP4HYDRA_BASE` fija uno). Solo películas: las series devuelven
+lista vacía.
+
 Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
 reproducción requeridas. Los archivos directos como MP4 o MKV se entregan sin
 un proxy del add-on cuando la fuente los publica directamente. El conjunto de
@@ -224,9 +263,13 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,cinesrc,oneflow,mp4hydra` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
 | `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
+| `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
+| `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (enlaces externos) |
+| `ONEFLOW_BASE` | `https://www.1flow.st` | Base de 1Flow (Referer del metadato) |
+| `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
 | `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `30` | Presupuesto de `/stream` por IP y minuto (token bucket) |
@@ -280,6 +323,9 @@ espera y que los proveedores retirados no se consultan. También cubren la
 validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream, y la
 suite `newproviders` ejercita7movies (VidLink y descargas), DramaHQ (búsqueda,
 slug y extracción), el orden y la deduplicación del fan-out y su presupuesto
-por proveedor — todo con fixtures simuladas, sin salir a la red.
+por proveedor, más `movy.test` (descifrado MVM1 con fixtures cifradas y
+servidores en cascada), los enlaces de CineSrc, `oneflow.test` (descifrado
+vidy cifrado + servidores vidzee) y `mp4hydra.test` (búsqueda con failover
+.org/.top) — todo con respuestas simuladas, sin salir a la red.
 GitHub Actions incluye verificaciones de red de las fuentes activas; los
 enlaces firmados no se fijan en las pruebas.

@@ -44,6 +44,10 @@
     { id: 'gnulahd', name: 'GnulaHD', initials: 'G', color: 'violet', status: 'active', label: 'Activo', description: 'Enlaces y slugs de GnulaHD; solo medios compatibles.', formats: ['HLS', 'MP4', 'MKV'], example: 'gnulahd:el-club-de-la-pelea' },
     { id: 'sevenmovies', name: '7movies', initials: '7', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs IMDb/TMDb; VidLink con calidades MP4, HLS y subtítulos.', formats: ['HLS', 'MP4'], example: 'tmdb:693134' },
     { id: 'dramahq', name: 'DramaHQ', initials: 'D', color: 'pink', status: 'active', label: 'Activo', description: 'Películas, doramas y animes; m3u8/MP4 de la página de watch.', formats: ['HLS', 'MP4'], example: 'https://dramahq.tv/drama/tantara' },
+    { id: 'movy', name: 'Movy', initials: 'M', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs TMDb; servidores miami/boise con HLS Auto y calidades.', formats: ['HLS'], example: 'movy:278' },
+    { id: 'cinesrc', name: 'CineSrc', initials: 'C', color: 'violet', status: 'active', label: 'Activo', description: 'Reproductor embebido por ID TMDb; se abre como enlace externo.', formats: ['Embed'], example: 'cinesrc:278' },
+    { id: 'oneflow', name: '1Flow', initials: '1', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs TMDb; ciudades de wecollege y servidores peak/dcloud.', formats: ['HLS'], example: '1flow:278' },
+    { id: 'mp4hydra', name: 'MP4Hydra', initials: 'M', color: 'orange', status: 'active', label: 'Activo', description: 'Películas por título (IMDb) en .org/.top con MP4 directo.', formats: ['MP4'], example: 'mp4hydra:the-matrix' },
     { id: 'uniquestream', name: 'UniqueStream', initials: 'U', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Anime; requiere enlaces o IDs propios y puede necesitar relay.', formats: ['HLS'], example: 'uniquestream:series:C5goYEDN' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -160,11 +164,13 @@
       if (['uniquestreamanime', 'animeuniquestream'].includes(alias[1])) return 'uniquestream';
       return providers.some((provider) => provider.id === alias[1]) ? alias[1] : '';
     }
-    if (/^(?:https?:\/\/|(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)/i.test(value)) {
+    if (/^(?:https?:\/\/|(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top))|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
         if (host === 'anime.uniquestream.net') return 'uniquestream'; if (host === 'gnulahd.nu' || host.endsWith('.gnulahd.nu') || host === 'gnula.nu' || host.endsWith('.gnula.nu')) return 'gnulahd';
+        if (host === 'movy.sc' || host === 'movy.sx') return 'movy'; if (host === 'cinesrc.st') return 'cinesrc';
+        if (host === '1flow.st') return 'oneflow'; if (host === 'mp4hydra.org' || host === 'mp4hydra.top') return 'mp4hydra';
       } catch { /* invalid URL */ }
     }
     return '';
@@ -177,7 +183,7 @@
     const provider = providerFrom(raw);
     if (provider) $('resolver-provider').value = ['ghostflix', 'youplex'].includes(provider) ? 'auto' : provider;
     else if (/^tt\d{6,12}/i.test(raw)) $('resolver-provider').value = '4movie';
-    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva):(?:movie:|tv:|series:|show:|tmdb:)?\d+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)$/i);
+    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:movie:|tv:|series:|show:|tmdb:)?\d+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)$/i);
     if (!episode && /^https?:/i.test(raw)) {
       try { const url = new URL(raw); episode = url.pathname.match(/\/(\d+)\/(\d+)\/?$/); if (!episode) { const season = url.searchParams.get('season') || url.searchParams.get('s'); const ep = url.searchParams.get('episode') || url.searchParams.get('e'); if (season !== null && ep !== null) episode = [null, season, ep]; } } catch { /* invalid URL */ }
     }
@@ -203,16 +209,16 @@
     const provider = $('resolver-provider').value;
     if (!raw) throw new Error('Introduce un ID o un enlace.');
     const known = providerFrom(raw);
-    if (known && /^(?:(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net)|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)(?:\/|$)/i.test(raw)) raw = `https://${raw}`;
+    if (known && /^(?:(?:www\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top))|(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu)(?:\/|$)/i.test(raw)) raw = `https://${raw}`;
     if (/^https?:\/\//i.test(raw)) {
       try { const url = new URL(raw); if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(); if (type === 'series' && known && !/\/\d+\/\d+\/?$/.test(url.pathname) && !url.searchParams.has('season') && !url.searchParams.has('s')) { url.searchParams.set('season', $('resolver-season').value); url.searchParams.set('episode', $('resolver-episode').value); } raw = url.href; } catch { throw new Error('El enlace no es válido.'); }
       return { raw, type };
     }
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):movie:/i.test(raw) && type === 'series') throw new Error('El ID indica una película. Cambia el tipo o usa un ID de serie.');
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error('El ID indica una serie. Cambia el tipo o usa un ID de película.');
     if (known && known !== provider && provider !== 'auto') {
-      const existing = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva):(?:movie:|tv:|series:|show:|tmdb:)?(\d+)(?::\d+:\d+)?$/i);
-      if (existing && ['4movie', 'cinemaos', 'svstream', 'cyneva'].includes(provider)) raw = existing[1];
+      const existing = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:movie:|tv:|series:|show:|tmdb:)?(\d+)(?::\d+:\d+)?$/i);
+      if (existing && ['4movie', 'cinemaos', 'svstream', 'cyneva', 'movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) raw = existing[1];
       else throw new Error('El ID y la fuente no coinciden. Cambia la fuente a Automática o usa un ID compatible.');
     }
     if (/^\d{1,12}$/.test(raw)) {
@@ -220,17 +226,18 @@
       else if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) raw = `${provider}:${raw}`;
       else if (provider === 'uniquestream') throw new Error('UniqueStream requiere su ID propio, no un ID TMDb.');
       else if (provider === 'gnulahd') raw = `gnulahd:${raw}`;
+      else if (['movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) raw = `${provider}:${raw}`;
     } else if (provider !== 'auto' && !known && !raw.includes(':')) {
       if (provider === 'gnulahd') raw = `gnulahd:${raw}`;
       else if (provider === 'uniquestream') raw = `uniquestream:${type === 'series' ? 'series:' : 'movie:'}${raw}`;
-      else if (/^tt\d{6,12}$/i.test(raw) && provider !== '4movie') throw new Error('Esta fuente necesita un ID TMDb numérico.');
+      else if (/^tt\d{6,12}$/i.test(raw) && !['4movie', 'movy', 'cinesrc', 'oneflow', 'mp4hydra'].includes(provider)) throw new Error('Esta fuente necesita un ID TMDb numérico.');
     }
     if (type === 'series') {
       const season = Number($('resolver-season').value); const episode = Number($('resolver-episode').value);
       if (!Number.isInteger(season) || season < 0 || season > 999999 || !Number.isInteger(episode) || episode < 1 || episode > 999999) throw new Error('Introduce una temporada y un episodio válidos.');
       if (/^uniquestream:(?:watch|episode|movie):/i.test(raw)) throw new Error('Para un episodio de UniqueStream usa el alias uniquestream:series:ID o un enlace de episodio.');
       if (/^uniquestream:series:[^:]+$/i.test(raw)) raw += `:${season}:${episode}`;
-      else if (/^(?:tt\d{6,12}|(?:4movie|tmdb|cinemaos|svstream|cyneva):(?:(?:tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw)) raw += `:${season}:${episode}`;
+      else if (/^(?:tt\d{6,12}|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|mp4hydra):(?:(?:tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw)) raw += `:${season}:${episode}`;
       else if (/^gnulahd:(.+)$/i.test(raw) && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
       else if (!raw.includes(':') && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
     }
@@ -352,7 +359,8 @@
   function renderSearch() {
     const query = normalize($('global-search').value.trim()); const box = $('search-results'); box.replaceChildren(); state.searchIndex = -1;
     if (!query) { hideSearch(); return; }
-    const found = [...titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? 'Serie' : 'Película'} · ${title.year}`, type: 'title', item: title })), ...providers.filter((provider) => normalize(`${provider.name} ${provider.id}`).includes(query)).map((provider) => ({ title: provider.name, detail: provider.label, type: 'provider', item: provider }))].slice(0, 6);
+    // Sin resultados de proveedores: la sección está oculta y no se listan.
+    const found = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? 'Serie' : 'Película'} · ${title.year}`, type: 'title', item: title })).slice(0, 6);
     if (/^(?:tt\d+|\d+|[a-z]+:|https?:)/i.test(query)) found.unshift({ title: `Resolver “${$('global-search').value.trim()}”`, detail: 'Abrir en el resolver', type: 'id', item: $('global-search').value.trim() });
     if (!found.length) { box.append(el('div', 'search-empty', 'Sin coincidencias. Puedes introducir un ID en el resolver.')); box.hidden = false; return; }
     found.forEach((result) => {

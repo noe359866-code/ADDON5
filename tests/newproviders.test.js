@@ -1,6 +1,7 @@
-// Pruebas de los proveedores nuevos (7movies y DramaHQ) y del fan-out de
-// resolveStreams. Todas las respuestas son fixtures: certifican el parseo y el
-// cableado, no la disponibilidad real.
+// Pruebas de los proveedores nuevos (7movies, DramaHQ y CineSrc) y del
+// fan-out de resolveStreams. Todas las respuestas son fixtures: certifican el
+// parseo y el cableado, no la disponibilidad real. Movy se prueba en
+// movy.test.js con payloads cifrados.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -100,7 +101,7 @@ test('7movies acepta su URL y ningún proveedor nuevo toca la red con IDs ajenos
   // ID que ningún proveedor entiende: cero peticiones de los extras.
   const second = mock({});
   const none = await resolveStreams('movie', 'ghostflix:550', {
-    providers: ['sevenmovies', 'dramahq'], fetchImpl: second.fetchImpl,
+    providers: ['sevenmovies', 'dramahq', 'movy', 'cinesrc', 'oneflow', 'mp4hydra'], fetchImpl: second.fetchImpl,
   });
   assert.deepEqual(none, []);
   assert.equal(second.calls.length, 0);
@@ -209,7 +210,49 @@ test('el manifiesto es Raptor v1.0.0 y anuncia los dominios nuevos', async () =>
     'https://www.7movies.mn/',
     'https://dramahq.tv/',
     'https://www.dramahq.tv/',
+    'https://movy.sc/',
+    'https://www.movy.sc/',
+    'https://cinesrc.st/',
+    'https://www.cinesrc.st/',
+    'https://1flow.st/',
+    'https://www.1flow.st/',
+    'https://mp4hydra.org/',
+    'https://mp4hydra.top/',
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
+});
+
+// ——— CineSrc (cinesrc.st): la documentación solo expone embeds, así que el
+// stream es un enlace externo por ID TMDb. ———
+
+test('cinesrc devuelve el embed como enlace externo con ID TMDb o IMDb', async () => {
+  const sinRed = async () => { throw new Error('no debe salir a la red'); };
+
+  const movie = await resolveStreams('movie', 'cinesrc:278', { providers: ['cinesrc'], fetchImpl: sinRed });
+  assert.equal(movie.length, 1);
+  assert.equal(movie[0].name, 'CineSrc');
+  assert.equal(movie[0].title, 'Película · TMDb 278');
+  assert.equal(movie[0].externalUrl, 'https://cinesrc.st/embed/movie/278');
+  assert.equal(movie[0].url, undefined, 'sin URL directa: es un enlace externo');
+
+  const tv = await resolveStreams('series', 'cinesrc:1399:2:5', { providers: ['cinesrc'], fetchImpl: sinRed });
+  assert.equal(tv[0].externalUrl, 'https://cinesrc.st/embed/tv/1399?s=2&e=5');
+  assert.match(tv[0].title, /S02E05/);
+
+  const viaUrl = await resolveStreams('movie', 'https://cinesrc.st/embed/movie/278', { providers: ['cinesrc'], fetchImpl: sinRed });
+  assert.equal(viaUrl[0].externalUrl, 'https://cinesrc.st/embed/movie/278');
+});
+
+test('cinesrc convierte IMDb con Cinemeta y usa CINESRC_BASE si cambia', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0111161.json': { meta: { name: 'The Shawshank Redemption', moviedb_id: '278' } },
+  });
+  const streams = await resolveStreams('movie', 'tt0111161', { providers: ['cinesrc'], fetchImpl });
+  assert.equal(streams[0].externalUrl, 'https://cinesrc.st/embed/movie/278');
+
+  const custom = await resolveStreams('movie', 'cinesrc:278', {
+    providers: ['cinesrc'], cineSrcBase: 'https://mirror.example/', fetchImpl: async () => { throw new Error('sin red'); },
+  });
+  assert.equal(custom[0].externalUrl, 'https://mirror.example/embed/movie/278');
 });
