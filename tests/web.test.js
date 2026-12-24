@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createApp } from '../src/index.js';
@@ -221,4 +222,33 @@ test('el primer resultado de /stream es la invitación a Discord', async () => {
     assert.equal(data.streams.length, 1);
     assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8');
   }, { cache: false, resolve: stub, discordPromo: false });
+});
+
+test('el manifiesto reconstruye el dominio de Beamup sin PUBLIC_BASE_URL', async () => {
+  // En Beamup la petición llega con Host interno (`<hash12>-<proyecto>`, sin
+  // dominio): el logo y el fondo deben publicarse con el dominio público
+  // reconstruido, sin ninguna variable fijada. Un Host local no se toca.
+  function rawManifest(base, host) {
+    return new Promise((resolvePromise, rejectPromise) => {
+      const { port } = new URL(base);
+      const req = http.request(
+        { hostname: '127.0.0.1', port, path: '/manifest.json', headers: { Host: host } },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => { body += chunk; });
+          res.on('end', () => resolvePromise(JSON.parse(body)));
+        },
+      );
+      req.on('error', rejectPromise);
+      req.end();
+    });
+  }
+  await withServer(async (base) => {
+    const beamup = await rawManifest(base, '0123abcd5678-addon5');
+    assert.equal(beamup.logo, 'https://0123abcd5678-addon5.baby-beamup.club/assets/logo.png');
+    assert.equal(beamup.background, 'https://0123abcd5678-addon5.baby-beamup.club/assets/hero.jpg');
+    const local = await rawManifest(base, 'localhost:7000');
+    assert.equal(local.logo, 'http://localhost:7000/assets/logo.png');
+    assert.equal(local.background, 'http://localhost:7000/assets/hero.jpg');
+  });
 });

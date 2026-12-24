@@ -63,10 +63,13 @@ Configúralo una sola vez: crea un PAT — fine-grained con permiso de cuenta
 **Git SSH keys → Read and write** y _Resource owner_ tu usuario, o clásico con
 el scope `admin:public_key` — y guárdalo como secreto `BEAMUP_GH_TOKEN` en
 Settings → Secrets and variables → Actions; después ejecuta el workflow
-manualmente. Las variables opcionales son `BEAMUP_HOST` (por defecto
-`a.baby-beamup.club`), `USERNAME_GITHUB` (por defecto el propietario del repo)
-y `PROJECT_NAME` (por defecto `addon5`). El workflow ejecuta las pruebas,
-despliega y comprueba `/manifest.json`; no se dispara automáticamente.
+manualmente. **Sin variables que configurar**: el host
+(`a.baby-beamup.club`), el propietario del repo y el proyecto (`addon5`) van
+fijos en el workflow, y el logo y el fondo del manifiesto tampoco necesitan
+ninguna variable —la app reconstruye sola el dominio público de Beamup
+(`<hash>-addon5.baby-beamup.club`) desde el Host interno con el que le llega
+la petición (ver `requestOrigin` en `src/index.js`). El workflow ejecuta las
+pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 
 **Variables en Beamup (p. ej. `DEBUG_TOKEN`).** El panel de Beamup no tiene
 sección de variables de entorno, pero la app corre sobre Dokku y admite las
@@ -75,8 +78,8 @@ dos vías siguientes, sin tocar el panel:
 1. **Secreto de GitHub (recomendado para un token fijo).** Crea el secreto
    `DEBUG_TOKEN` en Settings → Secrets and variables → Actions (un valor
    largo y aleatorio). El workflow **Desplegar en Beamup** lo fija en la app
-   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…`, igual que ya
-   hace con `PUBLIC_BASE_URL`, y el push posterior lo aplica. En el primer
+   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…` y el push
+   posterior lo aplica. En el primer
    despliegue la app aún no existe y el paso avisa: re-ejecuta el workflow
    para fijarlo. El nombre `<app>` es el primer segmento del subdominio
    (p. ej. `abc123-addon5` en `https://abc123-addon5.baby-beamup.club`).
@@ -407,7 +410,9 @@ El soporte condicional reescribe playlists y claves AES-128 a través del propio
 add-on para mantener la misma IP de resolución y reproducción; no devuelve
 páginas, iframes, DRM ni publicidad. Las claves se desenvuelven en memoria y
 nunca se almacenan. Para usarlo desde un despliegue, el add-on debe ser accesible
-por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
+por una URL pública; la app la deriva de cada petición (en Beamup, del Host
+interno) y solo hay que fijarla con `PUBLIC_BASE_URL` en despliegues cuyo
+proxy no conserva ningún host reconocible.
 
 ## Configuración
 
@@ -464,7 +469,7 @@ por una URL pública; se puede fijar con `PUBLIC_BASE_URL`.
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
 | `DISCORD_PROMO` | *(activo)* | `0` oculta la invitación a Discord que encabeza `/stream` |
 | `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
-| `PUBLIC_BASE_URL` | *(vacío)* | URL pública del add-on para el proxy condicional de UniqueStream; Express también usa el host de la petición |
+| `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxy de UniqueStream); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
 | `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |

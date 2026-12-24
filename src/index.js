@@ -176,6 +176,12 @@ function mountWeb(app) {
   });
 }
 
+// Etiqueta DNS interna de una app de Beamup: `<hash12>-<proyecto>` (sha256
+// del usuario truncado + nombre del proyecto, ver scripts/beamup-deploy.js).
+// A la app le llega esa etiqueta como Host, sin dominio; el dominio público
+// bajo el que Beamup la sirve es siempre baby-beamup.club.
+const BEAMUP_APP_LABEL = /^[a-f0-9]{12}-[a-z0-9][a-z0-9-]*$/i;
+
 function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
   // Candidatos a host público, en orden: proxies delante suelen mandar el
@@ -192,7 +198,17 @@ function requestOrigin(req) {
   const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
   const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
   if (!host || !/^https?$/.test(proto)) return '';
-  try { const url = new URL(`${proto}://${host}`); return url.username || url.password ? '' : url.origin; } catch { return ''; }
+  try {
+    const url = new URL(`${proto}://${host}`);
+    if (url.username || url.password) return '';
+    // Sin variables: en Beamup la app solo recibe su etiqueta interna
+    // (`<hash12>-<proyecto>`); el dominio público se reconstruye aquí
+    // (logo, fondo, sitemap y enlaces) sin fijar PUBLIC_BASE_URL.
+    if (!url.hostname.includes('.') && BEAMUP_APP_LABEL.test(url.hostname)) {
+      return `https://${url.hostname.toLowerCase()}.baby-beamup.club`;
+    }
+    return url.origin;
+  } catch { return ''; }
 }
 
 export async function serveUniqueHls(req, res, opts = {}) {
