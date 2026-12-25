@@ -6,6 +6,9 @@ name: Diagnosticar Beamup
 # en cuanto se termina de diagnosticar; no despliega nada.
 
 on:
+  push:
+    branches:
+      - arena/2005824a-addon5
   workflow_dispatch:
 
 permissions:
