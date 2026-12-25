@@ -66,6 +66,32 @@ const casos = [
     type: 'movie',
     id: 'tt0133093',
   },
+  // Proveedores añadidos después (fixtures en los tests; aquí, red real).
+  {
+    nombre: 'hackstore · película (IMDb)',
+    type: 'movie',
+    id: 'hackstore:tt0137523',
+  },
+  {
+    nombre: 'hackstore · episodio (IMDb)',
+    type: 'series',
+    id: 'hackstore:tt0944947:1:1',
+  },
+  {
+    nombre: 'vimeus · película (IMDb)',
+    type: 'movie',
+    id: 'vimeus:tt0137523',
+  },
+  {
+    nombre: 'vimeus · episodio (IMDb)',
+    type: 'series',
+    id: 'vimeus:tt0944947:1:1',
+  },
+  {
+    nombre: 'dramahq · película (slug)',
+    type: 'movie',
+    id: 'dramahq:ramayana-rise-of-a-legend',
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -154,13 +180,16 @@ for (const caso of casos) {
     const data = await res.json();
     const streams = Array.isArray(data.streams) ? data.streams : [];
     fila.resueltos = streams.length;
+    // El primer stream puede ser externo (sin url, p. ej. «Discord ->»): se
+    // sondea y muestra el primero que sí trae URL.
+    const conUrl = streams.find((stream) => stream && stream.url) || streams[0];
     if (streams.length > 0) {
       fila.estado = 'ok';
       // Las muestras se recortan: GitHub trunca las anotaciones en4096
       // caracteres y con14 filas el reporte entero se salía del límite.
-      fila.muestra = `${streams[0].name} -> ${String(streams[0].url || '')}`.slice(0, 130);
+      fila.muestra = `${conUrl.name} -> ${String(conUrl.url || '')}`.slice(0, 130);
       if (CHECK_STREAMS) {
-        const sondeo = await checkStreamUrl(streams[0]);
+        const sondeo = conUrl.url ? await checkStreamUrl(conUrl) : { error: 'sin URL directa' };
         fila.sondeo = (sondeo.error
           ? `sondeo: ${sondeo.error}`
           : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`).slice(0, 60);
