@@ -15,6 +15,123 @@ export function defaultHeaders() {
 // como «sin respuesta», igual que un HTTP no-2xx.
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
+// ——— Guarda SSRF ———
+//
+// Las URLs que se fetchean vienen de sitios de terceros (páginas de
+// proveedores, playlists, embeds): un origen comprometido —o simplemente
+// hostil— puede apuntar a 169.254.169.254 (metadatos cloud), a localhost o
+// a la red interna del contenedor, y una redirección 3xx puede llevar ahí
+// un salto después de una URL inicial perfectamente pública. Defensa en
+// dos capas:
+//   1. `isPublicFetchUrl` rechaza literalmente hosts internos/de red
+//      (loopback, privadas RFC1918, link-local, CGNAT, multicast, .local,
+//      .internal, localhost, IPv6 únicas locales/de enlace, mapeadas v4).
+//      Los literales extraños (0x7f000001, 2130706433…) llegan ya
+//      normalizados a dotted-decimal por el parser WHATWG de URL.
+//   2. `fetchGuarded` sigue las redirecciones a mano (redirect: 'manual')
+//      y revalida CADA salto; si un salto apunta a un host bloqueado la
+//      petición entera devuelve null, como un fallo de red.
+// Limitación honesta: un nombre DNS público que resuelva a una IP privada
+// (rebinding/DNS-rebinding) no se bloquea aquí sin fijar la resolución,
+// lo que rompería proxies legítimos; el literal y la cadena de
+// redirecciones —superficie real de los proveedores— quedan cerrados.
+
+function ipv4Blocked(a, b) {
+  return a === 0 || a === 10 || a === 127
+    || (a === 100 && b >= 64 && b <= 127) // CGNAT 100.64/10
+    || (a === 169 && b === 254) // link-local
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || a >= 224; // multicast y reservado
+}
+
+function dottedV4Blocked(host) {
+  const match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((n) => n > 255)) return true; // literal malformado: fuera
+  return ipv4Blocked(octets[0], octets[1]);
+}
+
+/** ¿El hostname es interno/local/no enrutable y debe bloquearse el fetch? */
+export function isBlockedHost(rawHost) {
+  const host = String(rawHost || '').toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (host === 'localhost' || host === 'metadata' || host.endsWith('.localhost')
+    || host.endsWith('.local') || host.endsWith('.internal')) return true;
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::') return true;
+    const first = host.split(':')[0];
+    const firstValue = first ? parseInt(first, 16) : 0;
+    if (first && ((firstValue & 0xfe00) === 0xfc00 || (firstValue & 0xffc0) === 0xfe80)) return true;
+    // ::ffff:a.b.c.d (y su forma normalizada ::ffff:xxxx:xxxx): la v4 embebida manda.
+    if (host.startsWith('::ffff:')) {
+      const rest = host.slice('::ffff:'.length);
+      if (rest.includes('.')) return dottedV4Blocked(rest);
+      const parts = rest.split(':').map((p) => parseInt(p || '0', 16));
+      if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
+        return ipv4Blocked((parts[0] >> 8) & 255, parts[0] & 255);
+      }
+      return true;
+    }
+    return false;
+  }
+  return dottedV4Blocked(host);
+}
+
+/** URL http(s) sin credenciales y con host público (ver guarda SSRF). */
+export function isPublicFetchUrl(value) {
+  let url;
+  try { url = new URL(String(value)); } catch { return false; }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) return false;
+  return !isBlockedHost(url.hostname);
+}
+
+function locationOf(res) {
+  try {
+    if (typeof res?.headers?.get === 'function') return res.headers.get('location') || '';
+    if (res?.headers && typeof res.headers === 'object') {
+      for (const [key, value] of Object.entries(res.headers)) {
+        if (key.toLowerCase() === 'location') return String(value || '');
+      }
+    }
+  } catch { /* cabeceras opacas: sin salto */ }
+  return '';
+}
+
+/**
+ * fetch con redirecciones manuales validadas salto a salto (guarda SSRF).
+ * Devuelve la respuesta final tal cual (mismo contrato que fetch), null si
+ * la URL inicial o cualquier salto es no pública, y propaga los errores de
+ * red (los llamantes ya los tratan). 301/302/303 pasan a GET sin cuerpo;
+ * 307/308 conservan método y cuerpo, como manda HTTP.
+ */
+export async function fetchGuarded(url, init = {}, { fetchImpl = globalThis.fetch, maxRedirects = 5 } = {}) {
+  if (typeof fetchImpl !== 'function') return null;
+  let current = String(url);
+  let method = String(init.method || 'GET').toUpperCase();
+  let { body } = init;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (!isPublicFetchUrl(current)) return null;
+    const res = await fetchImpl(current, { ...init, method, body, redirect: 'manual' });
+    if (!res || typeof res.status !== 'number') return res ?? null;
+    const location = locationOf(res);
+    if (res.status < 300 || res.status >= 400 || !location) return res;
+    if (hop === maxRedirects) return res;
+    // Hay que consumir o cancelar el cuerpo del salto antes de seguirlo:
+    // en fetch real libera la conexión en vez de dejarla colgada.
+    try { await res.body?.cancel?.(); } catch { /* ya terminado */ }
+    let next;
+    try { next = new URL(location, current).href; } catch { return res; }
+    if (res.status === 301 || res.status === 302 || res.status === 303) {
+      method = 'GET';
+      body = undefined;
+    }
+    current = next;
+  }
+  return null;
+}
+
 // Lee el cuerpo con tope: Buffer, o null si supera el máximo o la lectura
 // falla. Acepta respuestas reales (stream web) y stubs mínimos { text() }
 // que usan las pruebas.
@@ -62,6 +179,45 @@ export async function readTextCapped(res, maxBytes = MAX_BODY_BYTES) {
   return buf === null ? null : buf.toString('utf8');
 }
 
+// Como readBytesCapped pero truncando en vez de anular: se lee en streaming
+// hasta el tope y se devuelve lo leído (recorte parcial). Sustituye al
+// patrón «await res.text(), luego slice» de varios proveedores, que cargaba
+// el cuerpo entero en memoria antes de recortarlo: un origen desbocado
+// (cientos de MB) agotaba el proceso antes de llegar al slice. Con los
+// stubs { text() } de las pruebas el cuerpo ya está en memoria y el
+// recorte es el de siempre. Nunca lanza; sin cuerpo legible devuelve vacío.
+export async function readBytesTruncated(res, maxBytes = MAX_BODY_BYTES) {
+  if (!res) return Buffer.alloc(0);
+  const cap = Math.max(0, Math.floor(Number(maxBytes) || 0));
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (total < cap) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(Buffer.from(value));
+        total += value.byteLength;
+      }
+    } catch { /* se entrega lo leído hasta aquí */ }
+    try { await reader.cancel(); } catch { /* ya terminado */ }
+    try { reader.releaseLock(); } catch { /* ya liberado */ }
+    return Buffer.concat(chunks).subarray(0, cap);
+  }
+  if (typeof res.arrayBuffer === 'function') {
+    try { return Buffer.from(await res.arrayBuffer()).subarray(0, cap); } catch { return Buffer.alloc(0); }
+  }
+  if (typeof res.text === 'function') {
+    try { return Buffer.from(await res.text(), 'utf8').subarray(0, cap); } catch { return Buffer.alloc(0); }
+  }
+  return Buffer.alloc(0);
+}
+
+export async function readTextTruncated(res, maxBytes = MAX_BODY_BYTES) {
+  return (await readBytesTruncated(res, maxBytes)).toString('utf8');
+}
+
 // Devuelve { text, status, url, headers } o null. Nunca lanza.
 export async function fetchText(url, opts = {}) {
   const {
@@ -74,12 +230,11 @@ export async function fetchText(url, opts = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetchGuarded(url, {
       method: 'GET',
-      redirect: 'follow',
       signal: controller.signal,
       headers: { ...defaultHeaders(), ...(referer ? { Referer: referer } : {}), ...headers },
-    });
+    }, { fetchImpl });
     if (!res || res.status < 200 || res.status >= 300) {
       if (opts.trace) opts.trace.push(`fetch ${res ? res.status : 'sin respuesta'} ${url}`);
       return null;
@@ -109,9 +264,8 @@ export async function postJson(url, body, {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetchGuarded(url, {
       method: 'POST',
-      redirect: 'follow',
       signal: controller.signal,
       headers: {
         ...defaultHeaders(),
@@ -120,7 +274,7 @@ export async function postJson(url, body, {
         ...headers,
       },
       body: JSON.stringify(body),
-    });
+    }, { fetchImpl });
     if (!res || res.status < 200 || res.status >= 300) return null;
     const text = await readTextCapped(res);
     if (text === null) return null;
@@ -143,9 +297,8 @@ export async function postForm(url, body, {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetchGuarded(url, {
       method: 'POST',
-      redirect: 'follow',
       signal: controller.signal,
       headers: {
         ...defaultHeaders(),
@@ -154,7 +307,7 @@ export async function postForm(url, body, {
         ...headers,
       },
       body,
-    });
+    }, { fetchImpl });
     if (!res || res.status < 200 || res.status >= 300) return null;
     const text = await readTextCapped(res);
     if (text === null) return null;

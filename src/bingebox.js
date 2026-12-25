@@ -13,6 +13,7 @@
 // falta una cookie cf_clearance válida para la IP y el User-Agent del
 // servidor (BINGEBOX_CF_CLEARANCE + BINGEBOX_UA). Sin ella, 403 y no se
 // entrega nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 
@@ -99,10 +100,10 @@ async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 8388608);
+    text = await readTextTruncated(res, 8388608);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };

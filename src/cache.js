@@ -96,7 +96,11 @@ export function createStreamCache({
     const work = (async () => {
       const value = await loader();
       if (background && Array.isArray(value) && value.length === 0) {
-        // Refresco vacío (proveedor caído): se conserva el stale bueno.
+        // Refresco vacío (proveedor caído): se conserva el stale bueno y se
+        // le da un respiro de negativeTtlMs antes de reintentar: sin esto,
+        // cada petición siguiente disparaba un refresco completo durante
+        // toda la caída. El stale sigue sirviéndose mientras tanto.
+        servable.expires = Math.max(servable.expires, Date.now() + negativeTtlMs);
         return servable.value;
       }
       const ttl = Array.isArray(value) && value.length === 0

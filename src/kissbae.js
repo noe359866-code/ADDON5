@@ -12,6 +12,7 @@
 //     a veces cifrado AES-256-GCM).
 // KissBae solo indexa la temporada 1: temporada > 1 no entrega nada.
 // Sin fuentes directas no entrega nada (embeds prohibidos).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
@@ -94,10 +95,10 @@ async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 8388608);
+    text = await readTextTruncated(res, 8388608);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     let cookies = '';

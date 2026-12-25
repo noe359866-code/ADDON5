@@ -5,7 +5,7 @@
 // ID IMDb → slug del sitio cuando Stremio no envía la URL de DramaHQ.
 import { fetchPage, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { titleFor } from './tmdbmap.js';
-import { parseGenericId } from './genericids.js';
+import { parseGenericId, parsePrefixedId } from './genericids.js';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const SITE_URL = /^https?:\/\/(?:www\.)?dramahq\.tv\/(?:watch\/)?(drama|movie|anime)\/([a-z0-9-]+)(?:\/season-(\d+)\/episode-(\d+))?/i;
@@ -127,7 +127,8 @@ function streamsFromWatchPage(html, watch, type, season, episode) {
 
 /**
  * Resuelve streams de dramahq.tv. IDs admitidos: la URL del sitio (con
- * episodio si se conoce), o tt…/tmdb:… con título vía Cinemeta.
+ * episodio si se conoce), el esquema propio dramahq:<slug> (con sufijo
+ * :temporada:episodio en series), o tt…/tmdb:… con título vía Cinemeta.
  */
 export async function resolveDramaHQ(type, rawId, opts = {}) {
   const base = dramaHQBase(opts);
@@ -144,16 +145,29 @@ export async function resolveDramaHQ(type, rawId, opts = {}) {
     episode = site.episode;
     watch = watchUrl(base, target, kind, season, episode);
   } else {
-    const generic = parseGenericId(rawId, type);
-    if (!generic) return [];
-    season = generic.season ?? (kind === 'series' ? 1 : undefined);
-    episode = generic.episode ?? (kind === 'series' ? 1 : undefined);
-    let name = '';
-    if (generic.imdbId) name = await titleFor(kind, generic.imdbId, opts);
-    if (!name) return []; // sin título no hay slug: DramaHQ no indexa por TMDb
-    target = await findTarget(kind, name, opts);
-    if (!target) return [];
-    watch = watchUrl(base, target, kind, season, episode);
+    // Esquema propio dramahq:admite su slug directo (dramahq/<kind>/<slug>
+    // de la URL o dramahq:<slug>[:s:e]) además de los IDs genéricos; el
+    // manifiesto anuncia el prefijo `dramahq:` y antes ningún parser lo
+    // aceptaba (muerto seguro). Un slug pelado sin prefijo sigue siendo
+    // del primario GnulaHD, no de aquí.
+    const prefixed = parsePrefixedId(rawId, type, 'dramahq');
+    if (prefixed?.slug && /^[a-z0-9][a-z0-9-]*$/i.test(prefixed.slug)) {
+      target = { kind: kind === 'series' ? 'drama' : 'movie', slug: prefixed.slug };
+      season = prefixed.season ?? (kind === 'series' ? 1 : undefined);
+      episode = prefixed.episode ?? (kind === 'series' ? 1 : undefined);
+      watch = watchUrl(base, target, kind, season, episode);
+    } else {
+      const generic = prefixed?.imdbId || prefixed?.tmdbId ? prefixed : parseGenericId(rawId, type);
+      if (!generic) return [];
+      season = generic.season ?? (kind === 'series' ? 1 : undefined);
+      episode = generic.episode ?? (kind === 'series' ? 1 : undefined);
+      let name = '';
+      if (generic.imdbId) name = await titleFor(kind, generic.imdbId, opts);
+      if (!name) return []; // sin título no hay slug: DramaHQ no indexa por TMDb
+      target = await findTarget(kind, name, opts);
+      if (!target) return [];
+      watch = watchUrl(base, target, kind, season, episode);
+    }
   }
 
   const html = await fetchPage(watch, {

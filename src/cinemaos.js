@@ -1,5 +1,5 @@
 // CinemaOS: enlaces públicos del reproductor, sin guardar URLs firmadas.
-import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
+import { decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
 
 export const CINEMAOS_BASE = 'https://cinemaos.live';
 export const CINEMAOS_READER_BASE = 'https://r.jina.ai/';
@@ -224,14 +224,14 @@ function readerUrl(base, playerUrl) {
 async function request(url, headers, timeoutMs, fetchImpl, controller, trace, label) {
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const response = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: controller.signal, headers });
+    const response = await fetchGuarded(url, { method: 'GET', signal: controller.signal, headers }, { fetchImpl });
     if (!response) { if (trace) trace.push(`cinemaos: ${label} sin respuesta`); return { status: 0, text: '' }; }
     if (!response.ok && !(response.status >= 200 && response.status < 300)) {
       if (trace) trace.push(`cinemaos: ${label} HTTP ${response.status}`);
       return { status: response.status, text: '' };
     }
     if (trace) trace.push(`cinemaos: ${label} HTTP ${response.status}`);
-    return { status: response.status, text: await response.text() };
+    return { status: response.status, text: (await readTextCapped(response)) || '' };
   } catch (err) {
     if (trace) trace.push(`cinemaos: ${label} ${controller.signal.aborted ? 'tiempo agotado/cancelado' : String(err?.message || err)}`);
     return { status: 0, text: '' };

@@ -9,6 +9,7 @@
 // responde un par de fuentes «advertise» (playbackToken con scope
 // advertise); eso se descarta siempre — sin fuentes reales no se entrega
 // nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 
@@ -79,10 +80,10 @@ async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { method, headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { method, headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     let cookies = '';

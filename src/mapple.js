@@ -15,6 +15,7 @@
 // /watch/tv/{tmdbId}-{s}-{e}. Si el protocolo no sale no se entrega nada:
 // el resolver descarta cualquier externalUrl (embeds prohibidos). Los IDs
 // IMDb pasan por Cinemeta.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { createHash } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
@@ -100,11 +101,11 @@ async function fetchMapple(url, { method = 'GET', headers = {}, body = undefined
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { method, body, headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     const setCookies = setCookiesOf(res);
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 1048576);
+    text = await readTextTruncated(res, 1048576);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, json: payload, setCookies };

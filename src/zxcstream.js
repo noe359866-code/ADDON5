@@ -13,6 +13,7 @@
 //     Los enlaces piden Referer/Origin del reproductor al reproducir.
 // El backend rota nombres/salt: los valores de aquí son la última
 // versión pública; si el token deja de validarse no se entrega nada.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
@@ -118,10 +119,10 @@ async function fetchZxc(url, { method = 'GET', headers = {}, body, timeoutMs = 3
   try {
     const init = { method, headers, signal: controller.signal };
     if (body !== undefined) init.body = body;
-    const res = await doFetch(String(url), init);
+    const res = await fetchGuarded(String(url), init, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return {

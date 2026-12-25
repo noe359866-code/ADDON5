@@ -26,7 +26,7 @@
 // Presupuesto: el llamante (resolveStreams) impone un tope global; cada
 // sonda lleva además su timeout por petición y las lentas se abandonan
 // como 'inconclusive' sin retener la respuesta.
-import { USER_AGENT } from './http.js';
+import { isPublicFetchUrl, USER_AGENT } from './http.js';
 
 const TIER = { ok: 0, inconclusive: 1, external: 2 };
 
@@ -95,6 +95,10 @@ const KNOWN_FILE_EXTS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts'
  */
 async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBytes = 65536, rangeBytes = null, signal = null, allowRedirects = false } = {}) {
   if (typeof fetchImpl !== 'function') return null;
+  // Guarda SSRF: la URL del stream y, sobre todo, las URIs de segmentos que
+  // vienen dentro de la playlist (contenido de terceros) no pueden apuntar
+  // a la red interna: host bloqueado = sonda inconclusiva, sin fetch.
+  if (!isPublicFetchUrl(url)) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   const onOuterAbort = () => controller.abort();
@@ -189,6 +193,27 @@ async function probeSegment(segmentUri, baseUrl, headers, opts) {
   return head.bytes.length > 0 ? 'ok' : 'dead';
 }
 
+async function probeVariant(variantUrl, masterText, headers, opts) {
+  const variant = await fetchHead(variantUrl, {
+    headers,
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs || 2000,
+    capBytes: 262144,
+    signal: opts.signal,
+    allowRedirects: opts.allowRedirects === true,
+  });
+  if (!variant) return 'inconclusive';
+  if (!opts.allowRedirects && isRedirectResponse(variant)) return 'redirect';
+  const category = statusCategory(variant.status);
+  if (category === 'dead') return 'dead';
+  if (category !== 'live') return 'inconclusive';
+  const variantText = variant.bytes.toString('utf8');
+  if (!variantText.includes('#EXTM3U')) return 'inconclusive';
+  const seg = segmentUriOf(variantText);
+  if (!seg) return masterText.includes('#EXT-X-ENDLIST') && variantText.includes('#EXT-X-ENDLIST') ? 'dead' : 'inconclusive';
+  return probeSegment(seg, variant.finalUrl, headers, opts);
+}
+
 async function probeHls(first, headers, opts) {
   const text = first.bytes.toString('utf8');
   if (!text.includes('#EXTM3U')) return 'inconclusive';
@@ -196,32 +221,33 @@ async function probeHls(first, headers, opts) {
 
   const masterAt = lines.findIndex((l) => l.startsWith('#EXT-X-STREAM-INF'));
   if (masterAt >= 0) {
-    const variantUri = firstUriAfter(lines, masterAt);
-    if (!variantUri) return 'inconclusive';
-    let variantUrl;
-    try {
-      variantUrl = new URL(variantUri, first.finalUrl).href;
-    } catch {
-      return 'inconclusive';
+    // Se sondean hasta 3 variantes: la primera de una master con fuente
+    // caída no condena el stream entero si otra variante vive. Orden de
+    // veredicto: cualquier 'ok' salva; si ninguna, manda el más favorable
+    // (dudoso > redirección > muerto) sin inventar certezas.
+    const variantUris = [];
+    for (let i = masterAt; i < lines.length && variantUris.length < 3; i += 1) {
+      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+      const uri = firstUriAfter(lines, i);
+      if (uri && !variantUris.includes(uri)) variantUris.push(uri);
     }
-    const variant = await fetchHead(variantUrl, {
-      headers,
-      fetchImpl: opts.fetchImpl,
-      timeoutMs: opts.timeoutMs || 2000,
-      capBytes: 262144,
-      signal: opts.signal,
-      allowRedirects: opts.allowRedirects === true,
-    });
-    if (!variant) return 'inconclusive';
-    if (!opts.allowRedirects && isRedirectResponse(variant)) return 'redirect';
-    const category = statusCategory(variant.status);
-    if (category === 'dead') return 'dead';
-    if (category !== 'live') return 'inconclusive';
-    const variantText = variant.bytes.toString('utf8');
-    if (!variantText.includes('#EXTM3U')) return 'inconclusive';
-    const seg = segmentUriOf(variantText);
-    if (!seg) return text.includes('#EXT-X-ENDLIST') && variantText.includes('#EXT-X-ENDLIST') ? 'dead' : 'inconclusive';
-    return probeSegment(seg, variant.finalUrl, headers, opts);
+    if (!variantUris.length) return 'inconclusive';
+    const verdicts = [];
+    for (const variantUri of variantUris) {
+      let variantUrl;
+      try {
+        variantUrl = new URL(variantUri, first.finalUrl).href;
+      } catch {
+        verdicts.push('inconclusive');
+        continue;
+      }
+      const verdict = await probeVariant(variantUrl, text, headers, opts);
+      verdicts.push(verdict);
+      if (verdict === 'ok') return 'ok';
+    }
+    if (verdicts.includes('inconclusive')) return 'inconclusive';
+    if (verdicts.includes('redirect')) return 'redirect';
+    return 'dead';
   }
 
   const seg = segmentUriOf(text);
@@ -263,18 +289,23 @@ async function probeStreamDetailed(stream, opts = {}) {
   const trimmed = textStart.replace(/^\s+/, '');
   const contentType = String(first.contentType || '').toLowerCase();
 
-  // Página de error (HTML) o payload JSON servidos con 200 sobre la URL del
-  // medio: el enlace no es un medio reproducible.
-  if (contentType.includes('text/html') || /^<!doctype|^<html[\s>]/i.test(trimmed)) return 'dead';
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'dead';
-
   const ext = extOf(stream.url);
   const looksHls = ext === 'm3u8' || contentType.includes('mpegurl') || trimmed.startsWith('#EXTM3U');
+
+  // Página de error (HTML) o payload JSON servidos con 200 sobre la URL del
+  // medio: el enlace no es un medio reproducible. Una playlist HLS legítima
+  // servida como text/html por algún CDN no se descarta por la cabecera:
+  // manda el contenido (#EXTM3U) y la sonda de segmentos decide.
+  if (!looksHls && (contentType.includes('text/html') || /^<!doctype|^<html[\s>]/i.test(trimmed))) return 'dead';
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return 'dead';
+
   if (looksHls) return probeHls(first, headers, fetchOpts);
 
   const looksDash = ext === 'mpd' || contentType.includes('dash+xml') || /^<\?xml/.test(trimmed) || /<MPD[\s>]/.test(textStart);
   if (looksDash) {
-    return textStart.includes('<MPD') ? 'ok' : 'inconclusive';
+    // El <MPD puede venir tras comentarios XML largos: se busca en todo lo
+    // leído (64 KB), no solo en la ventana inicial de 2 KB.
+    return bytes.toString('utf8').includes('<MPD') ? 'ok' : 'inconclusive';
   }
 
   if (containerOf(bytes)) return 'ok';

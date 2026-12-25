@@ -1,6 +1,6 @@
 {
   "id": "com.noe359866.flixlatam.gnulahd",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Raptor",
   "description": "Resuelve streams HLS y archivos de video compatibles con Stremio. Solo el recurso stream; no incluye catálogos.",
   "resources": [
@@ -34,6 +34,7 @@
     "https://www.7movies.mn/",
     "https://dramahq.tv/",
     "https://www.dramahq.tv/",
+    "dramahq:",
     "https://movy.sc/",
     "https://www.movy.sc/",
     "https://1flow.st/",

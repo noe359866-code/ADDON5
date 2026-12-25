@@ -15,6 +15,7 @@
 // «citadel»), con doblajes Hindi/Tamil/Kannada etiquetados en la calidad
 // («720p | Hindi») — se conservan con su idioma para el filtro de idiomas.
 // Sin pase solo responde Levi; sin fuentes no se entrega nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
@@ -142,10 +143,10 @@ async function fetchMoana(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };

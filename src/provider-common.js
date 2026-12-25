@@ -1,4 +1,4 @@
-import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
+import { decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
 import { normalizeLanguage } from './languages.js';
 
 export const PROVIDER_SITES = {
@@ -255,12 +255,17 @@ async function fetchResource(url, { headers = {}, timeoutMs = 6000, fetchImpl = 
   if (signal) signal.addEventListener('abort', relay, { once: true });
   const timer = setTimeout(relay, Math.max(1, timeoutMs));
   const work = (async () => {
-    const response = await fetchImpl(url, { method: 'GET', redirect: 'follow', headers: { 'User-Agent': USER_AGENT, Accept: accept, ...headers }, signal: controller.signal });
+    // Guarda SSRF (http.js): cada salto de redirección se revalida, y el
+    // cuerpo se lee con el tope global de 8 MB en streaming (antes aquí se
+    // leía response.text() entero, sin límite).
+    const response = await fetchGuarded(url, { method: 'GET', headers: { 'User-Agent': USER_AGENT, Accept: accept, ...headers }, signal: controller.signal }, { fetchImpl });
     if (!response || !response.ok && !(response.status >= 200 && response.status < 300)) {
       if (trace) trace.push(`fetch ${response?.status || 'sin respuesta'} ${url}`);
       return null;
     }
-    return await response.text();
+    const text = await readTextCapped(response);
+    if (text === null && trace) trace.push(`fetch cuerpo demasiado grande ${url}`);
+    return text;
   })();
   try {
     const result = await Promise.race([work, canceled]);

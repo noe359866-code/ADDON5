@@ -599,7 +599,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -610,6 +610,7 @@ proxy no conserva ningún host reconocible.
 | `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
+| `STREAM_PROVIDER_CONCURRENCY` | `128` | Máximo de proveedores extra trabajando a la vez en todo el proceso (semáforo del fan-out): el que espera en la cola y ya agotó su presupuesto ni se invoca. `0` lo desactiva |
 | `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |
 | `PROVIDER_BREAKER_THRESHOLD` | `5` | Agotamientos de presupuesto seguidos de un proveedor extra antes de abrir su circuit breaker |
 | `PROVIDER_BREAKER_COOLDOWN_MS` | `20000` | Enfriamiento del breaker; al vencer, la siguiente petición hace de sonda |
@@ -668,8 +669,8 @@ El servidor está preparado para servir a muchos clientes a la vez:
   deadline,1 min: un parcial es solo «lo que llegó a tiempo», así que no debe
   ocultar los streams del proveedor lento durante15 min) y las peticiones
   simultáneas del mismo título comparten una sola resolución. LRU con tope
-  de500 entradas. Los cuerpos de proveedor se leen con tope (8 MB; 2 MB en
-  playlists y16 KB en claves del proxy de UniqueStream) para que un origen
+  de500 entradas. Los cuerpos de proveedor se leen con tope (8 MB en todos
+  los transportes; 64 KB en las claves del proxy de UniqueStream) para que un origen
   desbocado no agote la memoria. **Stale-while-revalidate**: un resultado
   completo recién caducado se sirve al instante mientras se refresca en
   segundo plano (`CACHE_STALE_MS`), en vez de hacer esperar a cada cliente;
@@ -677,7 +678,20 @@ El servidor está preparado para servir a muchos clientes a la vez:
   saturación**: con `CACHE_MAX_CONCURRENT` resoluciones de títulos
   distintos en vuelo, las nuevas reciben el stale si existe y en último
   caso un `{"streams":[]}` sin cachear al instante — mejor que encolar
-  hasta desplomarse (contador `streamShed` en `/api/metrics`).
+  hasta desplomarse (contador `streamShed` en `/api/metrics`). **Guarda
+  SSRF**: todos los transportes al exterior (`fetchGuarded` en
+  `src/http.js`) validan el host inicial y CADA salto de redirección
+  contra rangos internos (loopback, RFC1918, link-local 169.254/16,
+  CGNAT, `.local`/`.internal`, IPv6 únicas locales/de enlace), y la sonda
+  de validación aplica la misma guarda a las URIs de segmentos que vienen
+  en las playlists de terceros; las cabeceras `X-Forwarded-*` del origen
+  público solo se honran tras un proxy de confianza. Los cuerpos se leen
+  truncando en streaming (nunca enteros en memoria) en todos los
+  proveedores, incluidos los wrappers propios. El fan-out extra lleva
+  además un semáforo de proceso (`STREAM_PROVIDER_CONCURRENCY`, 128): con
+  la caché a tope, 64 títulos × ~27 extras no lanzan más de 128 trabajos
+  reales contra los orígenes, y el extra que agota su presupuesto en la
+  cola directamente no se invoca.
 - **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
   primario y extras corren en paralelo. Ningún proveedor puede tardar
   más de 7 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se

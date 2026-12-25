@@ -318,6 +318,41 @@ function positiveInt(value, fallback) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
+// Semáforo de proceso para el fan-out extra: la caché acota a 64 títulos
+// distintos resolviendo a la vez y cada título lanzaba ~27 proveedores a la
+// vez (>1700 trabajos potenciales contra los orígenes, con los cortados
+// por deadline siguiendo en segundo plano). Aquí se acota el trabajo REAL
+// simultáneo de proveedores extra (defecto 128; STREAM_PROVIDER_CONCURRENCY
+// o `{ providerConcurrency }` lo ajustan, 0 = sin tope). El que espera en
+// la cola y ya agotó su presupuesto ni siquiera se invoca: su resultado se
+// iba a descartar y solo gastaba red y memoria. El primario no pasa por
+// aquí (uno solo por título y es la fuente del ID pedido).
+let providerActive = 0;
+const providerWaiters = [];
+
+function providerConcurrencyOf(opts) {
+  const n = Number(opts.providerConcurrency ?? process.env.STREAM_PROVIDER_CONCURRENCY);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 4096) : 128;
+}
+
+function acquireProviderSlot(limit) {
+  if (limit === 0 || providerActive < limit) {
+    if (limit > 0) providerActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => { providerWaiters.push(resolve); });
+}
+
+function releaseProviderSlot() {
+  const waiter = providerWaiters.shift();
+  if (waiter) {
+    // El slot pasa entero al siguiente en la cola (active no cambia).
+    waiter();
+    return;
+  }
+  providerActive = Math.max(0, providerActive - 1);
+}
+
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
@@ -371,7 +406,18 @@ export async function resolveStreams(type, rawId, opts = {}) {
       return;
     }
     const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs, providerMaxMs > 0 ? providerMaxMs : Infinity);
-    track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget), {
+    const slotLimit = providerConcurrencyOf(opts);
+    const jobStartedAt = Date.now();
+    const runExtra = async () => {
+      await acquireProviderSlot(slotLimit);
+      try {
+        if (slotLimit > 0 && Date.now() - jobStartedAt > budget) return [];
+        return await fn(type, rawId, opts);
+      } finally {
+        if (slotLimit > 0) releaseProviderSlot();
+      }
+    };
+    track(index + 1, withBudget(runExtra(), budget), {
       onSuccess: () => {
         state.failures = 0;
         state.openUntil = 0;

@@ -6,6 +6,7 @@
 // que exigen. Se descartan los servidores rotos/desactivados y solo se
 // entrega medio directo: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { publicUrl, streamOf } from './provider-common.js';
@@ -201,7 +202,7 @@ async function fetchZoryva(url, { timeoutMs = 3000, fetchImpl, trace } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), {
+    const res = await fetchGuarded(String(url), {
       headers: {
         'User-Agent': UA,
         Accept: 'application/json,text/plain,*/*;q=0.8',
@@ -209,10 +210,10 @@ async function fetchZoryva(url, { timeoutMs = 3000, fetchImpl, trace } = {}) {
         Pragma: 'no-cache',
       },
       signal: controller.signal,
-    });
+    }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text };
   } catch (error) {
     if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);

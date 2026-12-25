@@ -20,10 +20,10 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
 import { resolveStreams } from './resolve.js';
-import { fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
+import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
-import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
+import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
 import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment } from './languages.js';
 
@@ -195,21 +195,29 @@ function mountWeb(app) {
 // bajo el que Beamup la sirve es siempre baby-beamup.club.
 const BEAMUP_APP_LABEL = /^[a-f0-9]{12}-[a-z0-9][a-z0-9-]*$/i;
 
-function requestOrigin(req) {
+export function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
+  // X-Forwarded-Host/Proto solo se honran si el socket viene de un proxy de
+  // confianza (bucle interior o red privada, como el nginx de Beamup): en
+  // conexión directa esas cabeceras las dicta el cliente, y aceptarlas
+  // permitiría envenenar el manifiesto (logo/fondo de otro dominio) y las
+  // URL del proxy de UniqueStream con un Host falso. Sin proxy de
+  // confianza manda la cabecera Host de la propia conexión.
+  const socketIp = String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '').toLowerCase();
+  const viaTrustedProxy = socketIp ? isTrustedProxyAddress(socketIp) : false;
   // Candidatos a host público, en orden: proxies delante suelen mandar el
   // dominio real en X-Forwarded-Host y dejar Host como nombre interno de la
   // app (sin puntos), que produce URLs rotas. Se prefiere siempre el que
   // parezca un dominio (contiene punto).
   const candidates = [
-    req.get('x-forwarded-host'),
-    req.get('x-original-host'),
+    ...(viaTrustedProxy ? [req.get('x-forwarded-host'), req.get('x-original-host')] : []),
     req.get('host'),
   ].flatMap((value) => String(value || '').split(','))
     .map((value) => value.trim())
     .filter(Boolean);
   const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
-  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+  const protoRaw = viaTrustedProxy ? (req.get('x-forwarded-proto') || req.protocol || 'http') : (req.protocol || 'http');
+  const proto = String(protoRaw).split(',')[0].trim();
   if (!host || !/^https?$/.test(proto)) return '';
   try {
     const url = new URL(`${proto}://${host}`);
@@ -235,12 +243,13 @@ export async function serveUniqueHls(req, res, opts = {}) {
   if (req.get('if-range')) headers['If-Range'] = String(req.get('if-range')).slice(0, 300);
   headers.Accept = /\.m3u8?$/i.test(target.pathname) ? 'application/vnd.apple.mpegurl' : '*/*';
   try {
-    const response = await (opts.fetchImpl || globalThis.fetch)(target.href, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', redirect: 'follow', signal: controller.signal, headers });
+    const response = await fetchGuarded(target.href, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', signal: controller.signal, headers }, { fetchImpl: opts.fetchImpl || globalThis.fetch });
     if (!response || !response.ok && !(response.status >= 200 && response.status < 300)) return res.status(response?.status || 502).end();
     const type = response.headers?.get?.('content-type') || '';
     if (target.pathname.endsWith('/key.bin')) {
       if (req.method === 'HEAD') return res.status(response.status).end();
-      const raw = Buffer.from(await response.arrayBuffer());
+      const raw = await readBytesCapped(response, 65536);
+      if (!raw) return res.status(502).end();
       const key = unwrapUniqueKey(raw, mediaId);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Length', key.length);
@@ -249,7 +258,8 @@ export async function serveUniqueHls(req, res, opts = {}) {
     }
     if (/\.m3u8?$/i.test(target.pathname)) {
       if (req.method === 'HEAD') return res.status(response.status).end();
-      const body = await response.text();
+      const body = await readTextCapped(response);
+      if (body === null) return res.status(502).end();
       if (!cleanUniquePlaylist(body)) return res.status(502).end();
       const text = rewriteUniquePlaylist(body, target.href, mediaId, opts.publicBase || requestOrigin(req));
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');

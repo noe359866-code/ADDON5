@@ -8,6 +8,7 @@
 // Si la puerta no responde o ningún servidor da playlist válida, no se
 // entrega nada: el resolver descarta cualquier externalUrl (embeds
 // prohibidos). Los IDs IMDb pasan por Cinemeta para obtener el TMDb.
+import { fetchGuarded, readBytesTruncated } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { streamOf, mediaFormat, streamDisplayName } from './provider-common.js';
@@ -52,24 +53,15 @@ export function cinejoyUrl(base, tmdbId, kind, season, episode) {
 
 // ——— Transporte acotado (binario: el WASM y la respuesta cifrada) ———
 
-async function readBytesCapped(res, cap) {
-  if (typeof res?.arrayBuffer === 'function') {
-    const buf = Buffer.from(await res.arrayBuffer());
-    return buf.length > cap ? buf.subarray(0, cap) : buf;
-  }
-  if (typeof res?.text === 'function') return Buffer.from(await res.text()).subarray(0, cap);
-  return Buffer.alloc(0);
-}
-
 async function fetchWing(url, { method = 'GET', body = undefined, headers = {}, timeoutMs = 5000, fetchImpl, trace, capBytes = 1048576 } = {}) {
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { method, body, signal: controller.signal, headers });
+    const res = await fetchGuarded(String(url), { method, body, signal: controller.signal, headers }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
-    const bytes = await readBytesCapped(res, capBytes);
+    const bytes = await readBytesTruncated(res, capBytes);
     return { status: res.status, ok: res.status >= 200 && res.status < 300, bytes };
   } catch (error) {
     if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);

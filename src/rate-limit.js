@@ -24,12 +24,39 @@ function envInt(name, fallback) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
-function groupIp(ip) {
-  if (!ip.includes(':')) return ip;
-  return `${ip.split(':').slice(0, 3).join(':')}::/64`;
+// Expande una IPv6 (comprimida con «::» y/o con IPv4 final incrustada) a
+// sus 8 hextetos numéricos; null si no es válida.
+function expandIpv6(ip) {
+  let text = String(ip).split('%')[0].toLowerCase();
+  if (text.includes('.')) {
+    const cut = text.lastIndexOf(':');
+    const v4 = text.slice(cut + 1).split('.').map(Number);
+    if (cut < 0 || v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    text = `${text.slice(0, cut + 1)}${hi}:${lo}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  if (head.length + tail.length > 8) return null;
+  const zeros = 8 - head.length - tail.length;
+  const groups = [...head, ...Array(zeros).fill('0'), ...tail].map((part) => parseInt(part, 16));
+  return groups.length === 8 && groups.every((n) => Number.isFinite(n) && n >= 0 && n <= 0xffff) ? groups : null;
 }
 
-function isTrustedProxyAddress(raw) {
+function groupIp(ip) {
+  if (!ip.includes(':')) return ip;
+  const groups = expandIpv6(ip);
+  // /64 de verdad: los CUATRO primeros hextetos (antes se cortaba en tres,
+  // un /48, y las direcciones comprimidas con «::» se agrupaban mal).
+  if (!groups) return ip;
+  return `${groups.slice(0, 4).map((n) => n.toString(16)).join(':')}::/64`;
+}
+
+export function isTrustedProxyAddress(raw) {
   return raw === '127.0.0.1' || raw === '::1'
     || /^10\./.test(raw) || /^192\.168\./.test(raw)
     || /^172\.(?:1[6-9]|2\d|3[01])\./.test(raw)
