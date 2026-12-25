@@ -1,4 +1,4 @@
-# Imagen mínimal para PaaS con Docker (Fly.io, Railway, Cloud Run, Render con
+# Imagen mínima para PaaS con Docker (Fly.io, Railway, Cloud Run, Render con
 # runtime Docker…). Es un EJEMPLO: no debe estar en la raíz del repositorio.
 #
 # Beamup/Dokku detecta cualquier `Dockerfile` en la raíz y lo prioriza sobre el
