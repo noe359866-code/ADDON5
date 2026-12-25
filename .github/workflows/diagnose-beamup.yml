@@ -99,9 +99,14 @@ jobs:
           echo "::error::ESTADO BEAMUP: $msg"
           echo
           echo "=== ANOTACIÓN (logs tail) ==="
-          tail -n 50 /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-tail.txt
-          msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-tail.txt)
-          echo "::error::LOGS BEAMUP (tail): $msg"
+          awk '/### logs/,/### curl manifest/' /tmp/diag.txt | tail -n 80 | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-logs.txt
+          msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-logs.txt)
+          echo "::error::LOGS BEAMUP: $msg"
+          echo
+          echo "=== ANOTACIÓN (config) ==="
+          awk '/### config/,/### domains:report/' /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-config.txt
+          msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-config.txt)
+          echo "::error::CONFIG BEAMUP: $msg"
 
       - name: Desplegar de prueba a Beamup
         env:
