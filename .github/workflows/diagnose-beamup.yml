@@ -33,6 +33,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Dokku rechaza pushes desde clones shallow («shallow update not
+          # allowed»): el push de prueba necesita el historial completo.
+          fetch-depth: 0
 
       - name: Node.js
         uses: actions/setup-node@v4
@@ -89,10 +93,15 @@ jobs:
           } > /tmp/diag.txt 2>&1
           cat /tmp/diag.txt
           echo
-          echo "=== ANOTACIÓN (tail) ==="
-          tail -n 90 /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-tail.txt
+          echo "=== ANOTACIÓN (estado) ==="
+          awk '/### ps:list/,/### logs/' /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-estado.txt
+          msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-estado.txt)
+          echo "::error::ESTADO BEAMUP: $msg"
+          echo
+          echo "=== ANOTACIÓN (logs tail) ==="
+          tail -n 50 /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-tail.txt
           msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-tail.txt)
-          echo "::error::DIAGNOSTICO BEAMUP (tail): $msg"
+          echo "::error::LOGS BEAMUP (tail): $msg"
 
       - name: Desplegar de prueba a Beamup
         env:
@@ -103,11 +112,15 @@ jobs:
           # buildpack de Node (ya sin Dockerfile en la raíz) y cabecera de
           # keepalive para no cortar el canal durante el build.
           set +e
+          echo "### shallow? $(git rev-parse --is-shallow-repository)"
           git remote add beamup "${{ steps.key.outputs.remote_url }}"
           echo "### git push HEAD:master"
-          git push --force --progress beamup HEAD:master 2>&1 | tail -n 40
-          estado=${PIPESTATUS[0]}
+          git push --force --progress beamup HEAD:master > /tmp/push.txt 2>&1
+          estado=$?
+          tail -n 40 /tmp/push.txt
           echo "push exit=$estado"
+          pushmsg=$(tail -n 25 /tmp/push.txt | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{ printf "%s%s", sep, $0; sep = "%0A" }')
+          echo "::error::PUSH PRUEBA (exit $estado): $pushmsg"
           codigo="000"
           for intento in $(seq 1 24); do
             codigo=$(curl --silent --max-time 15 -D /tmp/h.txt -o /tmp/manifest-prueba.json -w '%{http_code}' "$APP_URL/manifest.json" || true)
