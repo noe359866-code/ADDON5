@@ -305,8 +305,8 @@ test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 33);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 33);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 34);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 34);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
   assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
 });

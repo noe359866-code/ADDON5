@@ -18,6 +18,7 @@ import { resolveKissbae } from './kissbae.js';
 import { resolveBingeBox } from './bingebox.js';
 import { resolveZxcStream } from './zxcstream.js';
 import { resolveBikiniflix } from './bikiniflix.js';
+import { resolveMovieNerds } from './movienerds.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -89,6 +90,7 @@ export const EXTRA_PROVIDERS = {
   bingebox: resolveBingeBox,
   zxcstream: resolveZxcStream,
   bikiniflix: resolveBikiniflix,
+  movienerds: resolveMovieNerds,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.

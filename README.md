@@ -235,6 +235,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio ZXCStream | `zxcstream:tv:1396:1:1` |
 | Película Bikiniflix | `bikiniflix:tt15239678` o `tt15239678` (HLS de su API de media por título/año/IMDb; con TMDb pelado hace falta TMDB_TOKEN) |
 | Episodio Bikiniflix | `bikiniflix:tt15398776:1:1` |
+| Película MovieNerds | `movienerds:tt15239678` o `tt15239678` (fuentes de su API pública api.movienerds.online por ID TMDb) |
+| Episodio MovieNerds | `movienerds:tt0903747:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -476,6 +478,12 @@ codificado dentro de imágenes se reintenta en forma llana una vez. Sin IMDb no 
 (con ID TMDb pelado se resuelve vía TMDB con `TMDB_TOKEN`/`TMDB_API_KEY`). Protocolo portado
 del extractor público de Cinemana.
 
+**MovieNerds**: su API pública `api.movienerds.online/api/stream?tmdbId=…&type=…&title=…&year=…`
+(misma familia de backend que Cineruv/Vidflix, sin login) devuelve `primarySources` y
+`allProviders` con fuentes aguas arriba (VidZee, CineJoy, VidRock) servidas por su proxy
+`/api/proxy/master.m3u8`, más `subtitles[]`. Se registra como proveedor extra; la base se
+puede fijar con `MOVIENerds_API_BASE` si el API rota de dominio.
+
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
 la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
@@ -551,7 +559,6 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | ArrowTV (`arrowtv.net`) | Fork de P-Stream: la página del reproductor responde «Are You a Robot?» (desafío anti-bots) a peticiones sin navegador. Sin extractor HTTP verificable no se registra. |
 | Nexa (`nexa.mov`) | SvelteKit con las fuentes tras un puzzle cliente (`sourcesPuzzle` con ticket en los datos de página): resolverlo exige invertir su JS sin extractor público conocido. No se registra hasta tener un protocolo HTTP verificado. |
 | StreamingUnity (`streamingunity.day`) | Catálogo con IDs internos propios y reproductor que carga las fuentes por JS/API no documentada; sin mapeo ID↔TMDb/IMDb ni endpoint verificado no se registra. |
-| MovieNerds (`movienerds.site`) | Agregador con fuentes resueltas en el cliente; no se encontró API pública ni extractor en repositorios públicos. No se registra. |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 
 Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se

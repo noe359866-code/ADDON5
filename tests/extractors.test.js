@@ -15,6 +15,7 @@ import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
 import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, resolutionLabel, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
 import { resolveBikiniflix } from '../src/bikiniflix.js';
+import { resolveMovieNerds } from '../src/movienerds.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -793,4 +794,68 @@ test('bikiniflix: respuesta codificada reintenta en forma llana una sola vez', a
   assert.equal(mine.length, 1);
   assert.equal(mine[0].url, 'https://media.bikiniflix.xyz/hls/matrix/plain.m3u8');
   assert.equal(mine[0].name, 'Bikiniflix · HLS');
+});
+
+test('movienerds: /api/stream devuelve fuentes del proxy con VidZee primero y subtítulos', async () => {
+  const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const playlist = () => new Response(media, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+  const payload = {
+    success: true,
+    language: 'en',
+    primarySources: [
+      { id: 'cinejoy-ultra-nebula-0', name: 'CineJoy Ultra • Nebula (1080p Ultra FHD (Master))', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=nebula', type: 'hls', quality: '1080p Full HD (4.7 Mbps)' },
+      { id: 'vidzee-dcloud', name: 'VidZee • Studio Master (1080p DCloud)', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=vidzee', type: 'hls', quality: '1080p Ultra FHD (Master)' },
+    ],
+    allProviders: {
+      vidrock: [{ id: 'vidrock-nova', name: 'VidRock • Nova (1080p)', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=vidrock', type: 'hls', quality: '1080p' }],
+    },
+    subtitles: [{ url: 'https://subs.example/mn/en.vtt', language: 'en', label: 'EN', format: 'vtt' }],
+  };
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt15239678.json': { meta: { name: 'Dune: Part Two', moviedb_id: '693134', releaseInfo: '2024' } },
+    'api.movienerds.online/api/stream': (url) => {
+      assert.equal(url.searchParams.get('tmdbId'), '693134');
+      assert.equal(url.searchParams.get('type'), 'movie');
+      assert.equal(url.searchParams.get('title'), 'Dune: Part Two');
+      assert.equal(url.searchParams.get('year'), '2024');
+      return json(payload);
+    },
+    'api.movienerds.online/api/proxy/master.m3u8': playlist,
+    'api.movienerds.online/api/proxy/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt15239678', { providers: ['movienerds'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('MovieNerds'));
+  assert.deepEqual(mine.map((s) => s.name), [
+    'MovieNerds · Vidzee Dcloud · HLS · 1080p · English',
+    'MovieNerds · Cinejoy Ultra Nebula · HLS · 1080p · English',
+    'MovieNerds · Vidrock Nova · HLS · 1080p · English',
+  ]);
+  assert.equal(mine[0].subtitles[0].lang, 'en');
+  assert.ok(calls.some(({ url }) => url.pathname === '/api/stream'));
+});
+
+test('movienerds: respuesta success:false o sin filas devuelve []', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': { meta: { name: 'The Matrix', moviedb_id: '603', releaseInfo: '1999' } },
+    'api.movienerds.online/api/stream': () => json({ success: false, primarySources: [] }),
+  });
+  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['movienerds'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('MovieNerds')).length, 0);
+});
+
+test('movienerds: en series manda type=tv con season/episode', async () => {
+  let seen = null;
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0903747.json': { meta: { name: 'Breaking Bad', moviedb_id: '1396', releaseInfo: '2008' } },
+    'api.movienerds.online/api/stream': (url) => {
+      seen = url;
+      return json({ success: true, primarySources: [] });
+    },
+  });
+  const streams = await resolveStreams('series', 'tt0903747:1:2', { providers: ['movienerds'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('MovieNerds')).length, 0);
+  assert.equal(seen.searchParams.get('type'), 'tv');
+  assert.equal(seen.searchParams.get('season'), '1');
+  assert.equal(seen.searchParams.get('episode'), '2');
+  assert.equal(seen.searchParams.get('tmdbId'), '1396');
 });
