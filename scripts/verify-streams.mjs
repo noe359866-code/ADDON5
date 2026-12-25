@@ -179,24 +179,35 @@ for (const caso of casos) {
     const res = await fetch(url, { signal: AbortSignal.timeout(180000) });
     const data = await res.json();
     const streams = Array.isArray(data.streams) ? data.streams : [];
-    fila.resueltos = streams.length;
-    // El primer stream puede ser externo (sin url, p. ej. «Discord ->»): se
-    // sondea y muestra el primero que sí trae URL.
-    const conUrl = streams.find((stream) => stream && stream.url) || streams[0];
-    if (streams.length > 0) {
+    // Solo cuenta como resuelto un stream con URL directa. Los externos
+    // («Discord ->», sin url) no reproducen nada y no deben marcar OK.
+    const conUrl = streams.find((stream) => stream && stream.url) || null;
+    fila.resueltos = streams.filter((stream) => stream && stream.url).length;
+    if (conUrl) {
       fila.estado = 'ok';
       // Las muestras se recortan: GitHub trunca las anotaciones en4096
       // caracteres y con14 filas el reporte entero se salía del límite.
       fila.muestra = `${conUrl.name} -> ${String(conUrl.url || '')}`.slice(0, 130);
       if (CHECK_STREAMS) {
-        const sondeo = conUrl.url ? await checkStreamUrl(conUrl) : { error: 'sin URL directa' };
+        const sondeo = await checkStreamUrl(conUrl);
         fila.sondeo = (sondeo.error
           ? `sondeo: ${sondeo.error}`
           : `sondeo: HTTP ${sondeo.status} ${sondeo.contentType}`).slice(0, 60);
       }
     } else if (data.error) {
       fila.muestra = `error: ${data.error}`;
-    } else if (caso.nombre.startsWith('4movie') || caso.nombre.startsWith('cinemaos') || caso.nombre.startsWith('svstream') || caso.nombre.startsWith('cyneva')) {
+    } else if (streams.length > 0) {
+      // Solo externos: se muestra el trace del proveedor para saber por qué no hay URL directa.
+      const base = `solo externos (sin URL directa): ${streams.map((x) => x.name).join(', ')}`;
+      try {
+        const debug = await fetchDebug(caso.type, caso.id);
+        const tag = caso.id.split(':')[0];
+        const lineas = debug && Array.isArray(debug.trace) ? debug.trace.filter((l) => String(l).toLowerCase().includes(tag)) : [];
+        fila.muestra = `${base} | trace: ${lineas.join(' | ') || 'sin detalles'}`.slice(0, 240);
+      } catch {
+        fila.muestra = base.slice(0, 130);
+      }
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|dramahq)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug
