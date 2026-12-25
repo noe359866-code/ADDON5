@@ -242,6 +242,14 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Bikiniflix | `bikiniflix:tt15398776:1:1` |
 | Película MovieNerds | `movienerds:tt15239678` o `tt15239678` (fuentes de su API pública api.movienerds.online por ID TMDb) |
 | Episodio MovieNerds | `movienerds:tt0903747:1:2` |
+| Película VixSrc | `vixsrc:tt0137523` o `tt0137523` (API por TMDB: embed firmado y máster HLS directo) |
+| Episodio VixSrc | `vixsrc:tt0944947:1:2` |
+| Película VidPrime | `vidprime:tt0137523` o `tt0137523` (API vidora por TMDB: Helix, Orion y Zenith) |
+| Episodio VidPrime | `vidprime:tt0944947:1:2` |
+| Película VidSpark | `vidspark:tt0137523` o `tt0137523` (API vidora por TMDB con clave rotativa) |
+| Episodio VidSpark | `vidspark:tt0944947:1:2` |
+| Película VidNest | `vidnest:tt0137523` o `tt0137523` (agregador cifrado: 11 backends tras una API por TMDB) |
+| Episodio VidNest | `vidnest:tt0944947:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -488,6 +496,27 @@ del extractor público de Cinemana.
 `allProviders` con fuentes aguas arriba (VidZee, CineJoy, VidRock) servidas por su proxy
 `/api/proxy/master.m3u8`, más `subtitles[]`. Se registra como proveedor extra; la base se
 puede fijar con `MOVIENerds_API_BASE` si el API rota de dominio.
+
+**VixSrc**: `GET vixsrc.to/api/<movie|tv>/<tmdb>[/<s>/<e>]` devuelve la ruta firmada del
+embed; su página trae `token`/`expires` y la URL del máster HLS (con `?h=1` si hay FHD).
+Sin la página o sin máster no entrega nada. Los IMDb se convierten a TMDB vía Cinemeta.
+
+**VidPrime**: la API «vidora» (`vidprime.top/api/vidora/v1/…?source=…`, con la
+`x-player-key` del bundle; `VIDPRIME_PLAYER_KEY` la sobreescribe) sirve directos de tres
+servidores (Helix, Orion, Zenith) con subtítulos; el resto de su catálogo solo da DASH/HEVC
+o 502 y no se pregunta (la API limita a 15 req/min/IP).
+
+**VidSpark**: la misma API vidora en `vidspark.to`, pero la clave sí se exige: ante una
+respuesta sin fuentes se redescubren las candidatas en los scripts del sitio (cooldown de
+10 min entre rondas; `VIDSPARK_KEY` fija una manual).
+
+**VidNest**: agregador cuya API (`new.vidnest.fun`) responde cifrada con AES-256-GCM
+(clave SHA-256 de `nonce|secreto`; el secreto va en el bundle del reproductor,
+`VIDNEST_SECRET` lo sobreescribe y rota con redescubrimiento y cooldown). Detrás hay once
+backends (yflix, rogflix, vidzee, ophim, flixhq, onehd, rpmvid, nextgen, klikxxi,
+hollymoviehd, allmovies) cuyas respuestas se mapean como las ramas de su reproductor; las
+rutas relativas de alfa se prefijan con sus hosts rotativos. Nunca ejecuta código de
+terceros: solo fetch, parseo y descifrado propios.
 
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre

@@ -19,6 +19,10 @@ import { resolveBingeBox } from './bingebox.js';
 import { resolveZxcStream } from './zxcstream.js';
 import { resolveBikiniflix } from './bikiniflix.js';
 import { resolveMovieNerds } from './movienerds.js';
+import { resolveVixsrc } from './vixsrc.js';
+import { resolveVidprime } from './vidprime.js';
+import { resolveVidspark } from './vidspark.js';
+import { resolveVidnest } from './vidnest.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -64,6 +68,11 @@ import { applyLanguageConfig } from './languages.js';
 // pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
 // entre despliegues, así que puede dejar de aportar sin aviso.
 // VidLy y VidLux, con sus cifrados). Solo temporada 1.
+// Nuevos (investigación 2026-12-25): VixSrc (API TMDB + embed firmado),
+// VidPrime y VidSpark (API vidora; VidSpark con clave rotativa
+// redescubierta) y VidNest (agregador cifrado AES-GCM con 11 backends y
+// secreto rotativo). Ninguno ejecuta código de terceros: todo es
+// fetch + parseo/descifrado propio, con presupuestos del resolver.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -92,6 +101,10 @@ export const EXTRA_PROVIDERS = {
   zxcstream: resolveZxcStream,
   bikiniflix: resolveBikiniflix,
   movienerds: resolveMovieNerds,
+  vixsrc: resolveVixsrc,
+  vidprime: resolveVidprime,
+  vidspark: resolveVidspark,
+  vidnest: resolveVidnest,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
