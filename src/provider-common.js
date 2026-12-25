@@ -1,4 +1,4 @@
-import { decodeEntities, readTextCapped, USER_AGENT } from './http.js';
+import { currentProviderSignal, decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
 import { normalizeLanguage } from './languages.js';
 
 export const PROVIDER_SITES = {
@@ -26,8 +26,14 @@ export function publicUrl(value, base) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const text = decodeEntities(value.trim()).replace(/\\\//g, '/').replace(/\\u0026/gi, '&').replace(/\\u003d/gi, '=');
   if (/^(?:javascript|data|blob|file|magnet|skd):/i.test(text)) return null;
+  // Una base inválida haría lanzar al constructor URL incluso con entradas
+  // absolutas; en ese caso se ignora y manda la propia entrada.
+  let safeBase = base;
+  if (typeof base === 'string' && base.trim()) {
+    try { new URL(base); } catch { safeBase = undefined; }
+  }
   try {
-    const url = new URL(text.startsWith('//') ? `https:${text}` : text, base);
+    const url = new URL(text.startsWith('//') ? `https:${text}` : text, safeBase);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
     const host = url.hostname.toLowerCase();
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === 'metadata.google.internal') return null;
@@ -61,6 +67,11 @@ export function mediaFormat(value, type = '', base) {
     return { url: url.href, format: ({ mp4: 'MP4', m4v: 'M4V', webm: 'WEBM', matroska: 'MKV', quicktime: 'MOV', ogg: 'OGV' })[mime] };
   }
   return null;
+}
+
+/** Formato con evidencia (extensión/query/tipo declarado) o ''. */
+export function formatOf(value, declared = '') {
+  return mediaFormat(value, declared)?.format || '';
 }
 
 export function mediaIsTrailer(value, label = '') {
@@ -128,16 +139,17 @@ export function subtitleLanguage(value, label = '') {
   return short ? short[1] : '';
 }
 
-export function normalizeSubtitles(items, site, base, max = 16) {
+function collectSubtitles(items, site, base, max, requireFile) {
   const out = [];
   const seen = new Set();
   for (const item of Array.isArray(items) ? items : []) {
     if (!item) continue;
     const raw = typeof item === 'string' ? item : item.url || item.file || item.src;
     const url = publicUrl(raw, base);
-    if (!url || !/\.(?:vtt|srt|ass|ssa|ttml)$/i.test(url.pathname) && !/\/proxy\/subtitle(?:\/|$)/i.test(url.pathname)) continue;
-    const label = plain(item.label || item.name || item.display || '');
-    const lang = subtitleLanguage(item.lang || item.language || '', label) || 'und';
+    if (!url) continue;
+    if (requireFile && !/\.(?:vtt|srt|ass|ssa|ttml)$/i.test(url.pathname) && !/\/proxy\/subtitle(?:\/|$)/i.test(url.pathname)) continue;
+    const label = typeof item === 'object' ? plain(item.label || item.name || item.display || '') : '';
+    const lang = subtitleLanguage((typeof item === 'object' && (item.lang || item.language)) || '', label) || 'und';
     if (seen.has(url.href)) continue;
     seen.add(url.href);
     const result = { id: `${site}-${lang}-${out.length + 1}`, url: url.href, lang };
@@ -146,6 +158,17 @@ export function normalizeSubtitles(items, site, base, max = 16) {
     if (out.length >= max) break;
   }
   return out;
+}
+
+export function normalizeSubtitles(items, site, base, max = 16) {
+  return collectSubtitles(items, site, base, max, true);
+}
+
+/** Igual que normalizeSubtitles, pero acepta cualquier URL pública (hay APIs
+ *  que sirven subtítulos sin extensión de fichero). La forma emitida siempre
+ *  es la de Stremio: { id, url, lang, label? }. */
+export function subtitleList(items, site, base, max = 16) {
+  return collectSubtitles(items, site, base, max, false);
 }
 
 export function streamOf({ site, url, format, quality = '', title = '', provider = '', kind, season, episode, headers = {}, subtitles = [], language = '' }) {
@@ -241,26 +264,51 @@ export function providerByUrl(url) {
   return Object.keys(PROVIDER_SITES).find((site) => host === PROVIDER_SITES[site].host) || '';
 }
 
+/** Deadline absoluto (epoch ms) para las rondas de un proveedor: el que
+ *  baja del resolver (`opts.deadlineAt`) o ahora + presupuesto. */
+export function providerDeadlineAt(opts = {}, fallbackMs = 10000) {
+  if (Number.isFinite(opts?.deadlineAt)) return opts.deadlineAt;
+  return Date.now() + budgetOf(opts?.providerBudgetMs, fallbackMs);
+}
+
+export function leftMs(deadlineAt) {
+  return deadlineAt - Date.now();
+}
+
+/** timeoutMs recortado a lo que queda hasta el deadline (mínimo 1). */
+export function cappedTimeoutMs(timeoutMs, deadlineAt) {
+  return Math.max(1, Math.min(timeoutMs, deadlineAt - Date.now()));
+}
+
 export function budgetOf(value, fallback) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.min(n, 30000) : fallback;
 }
 
 async function fetchResource(url, { headers = {}, timeoutMs = 6000, fetchImpl = globalThis.fetch, signal, trace, accept } = {}) {
-  if (typeof fetchImpl !== 'function' || signal?.aborted) return null;
+  // Sin señal explícita manda la del contexto del resolver (si la hay): el
+  // fetch se corta en cuanto vence el presupuesto aunque el llamante no la
+  // pase (la mayoría de proveedores usa fetchJson/fetchPage sin signal).
+  const externalSignal = signal || currentProviderSignal();
+  if (typeof fetchImpl !== 'function' || externalSignal?.aborted) return null;
   const controller = new AbortController();
   let onAbort;
   const canceled = new Promise((resolve) => { onAbort = resolve; });
   const relay = () => { controller.abort(); onAbort(null); };
-  if (signal) signal.addEventListener('abort', relay, { once: true });
+  if (externalSignal) externalSignal.addEventListener('abort', relay, { once: true });
   const timer = setTimeout(relay, Math.max(1, timeoutMs));
   const work = (async () => {
-    const response = await fetchImpl(url, { method: 'GET', redirect: 'follow', headers: { 'User-Agent': USER_AGENT, Accept: accept, ...headers }, signal: controller.signal });
+    // Guarda SSRF (http.js): cada salto de redirección se revalida, y el
+    // cuerpo se lee con el tope global de 8 MB en streaming (antes aquí se
+    // leía response.text() entero, sin límite).
+    const response = await fetchGuarded(url, { method: 'GET', headers: { 'User-Agent': USER_AGENT, Accept: accept, ...headers }, signal: controller.signal }, { fetchImpl });
     if (!response || !response.ok && !(response.status >= 200 && response.status < 300)) {
       if (trace) trace.push(`fetch ${response?.status || 'sin respuesta'} ${url}`);
       return null;
     }
-    return await response.text();
+    const text = await readTextCapped(response);
+    if (text === null && trace) trace.push(`fetch cuerpo demasiado grande ${url}`);
+    return text;
   })();
   try {
     const result = await Promise.race([work, canceled]);
@@ -271,7 +319,7 @@ async function fetchResource(url, { headers = {}, timeoutMs = 6000, fetchImpl = 
     return null;
   } finally {
     clearTimeout(timer);
-    if (signal) signal.removeEventListener('abort', relay);
+    if (externalSignal) externalSignal.removeEventListener('abort', relay);
   }
 }
 

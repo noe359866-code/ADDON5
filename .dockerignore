@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+coverage
+dist
+.env
+.env.*
+!.env.example
+*.log
+addon.log
+reporte.md
+beamup.json
+tests
+Dockerfile
+.dockerignore

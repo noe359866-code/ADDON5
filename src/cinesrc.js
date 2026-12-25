@@ -12,6 +12,7 @@
 // Servidores en orden: Nebula, Storm, Frost, Breeze, Rain, Mist. Si nada
 // sale no se entrega nada: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { constants, createCipheriv, createDecipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
@@ -84,10 +85,10 @@ async function fetchCs(url, { method = 'GET', headers = {}, body = undefined, ti
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { method, body, headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 2097152);
+    text = await readTextTruncated(res, 2097152);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };

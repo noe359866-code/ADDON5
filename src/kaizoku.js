@@ -16,7 +16,7 @@
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { USER_AGENT } from './http.js';
-import { fetchJson, normalizeSubtitles, publicUrl, streamOf } from './provider-common.js';
+import { fetchJson, mediaFormat, normalizeSubtitles, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?kaizoku\.site\/(?:watch\/)?(movie|show)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const KAIZOKU_ROUNDS = [['polaris'], ['neptune', 'spica'], ['rigel', 'hermes'], ['asteria', 'enceladus']];
@@ -47,13 +47,6 @@ export function kaizokuUrl(base, tmdbId, kind) {
   return kind === 'series' ? `${base}/show/${tmdbId}` : `${base}/watch/movie/${tmdbId}`;
 }
 
-function kaizokuQuality(value) {
-  const match = String(value ?? '').match(/(\d{3,4})\s*p/i);
-  if (match) return `${match[1]}p`;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 100 ? `${Math.round(n)}p` : '';
-}
-
 /** Formato de un fuente de la API: manda la extensión; si no, el `type`. */
 function sourceFormat(url, type) {
   const path = url.pathname.toLowerCase();
@@ -66,6 +59,7 @@ function sourceFormat(url, type) {
   if (path.endsWith('.mov')) return 'MOV';
   if (path.endsWith('.avi')) return 'AVI';
   const declared = String(type || '').trim().toLowerCase();
+  if (declared === 'hls' || declared === 'm3u8' || declared === 'mpegurl') return 'HLS';
   if (declared === 'mp4' || declared === 'fmp4' || declared === 'fragmented') return 'MP4';
   if (declared === 'mpd' || declared === 'dash') return 'DASH';
   if (declared === 'mkv') return 'MKV';
@@ -77,11 +71,17 @@ async function tryKaizokuDirect(target, opts) {
   const apiBase = kaizokuApiBase(opts);
   const siteBase = kaizokuBase(opts);
   const timeoutMs = opts.kaizokuTimeoutMs || 2500;
+  const budgetMs = opts.kaizokuBudgetMs || 6500;
+  const startedAt = Date.now();
+  const remainingMs = () => budgetMs - (Date.now() - startedAt);
+  const requestTimeout = () => Math.max(1, Math.min(timeoutMs, remainingMs()));
   const headers = { 'User-Agent': USER_AGENT, Origin: siteBase, Referer: `${siteBase}/` };
   const typeParam = target.kind === 'series' ? 'tv' : 'movie';
 
   for (const round of KAIZOKU_ROUNDS) {
+    if (remainingMs() <= 0) throw new Error('Kaizoku: presupuesto agotado');
     const results = await Promise.all(round.map(async (server) => {
+      if (remainingMs() <= 0) return { server, payload: null };
       const params = new URLSearchParams({ type: typeParam, provider: server });
       if (target.kind === 'series') {
         params.set('season', String(target.season ?? 1));
@@ -89,7 +89,7 @@ async function tryKaizokuDirect(target, opts) {
       }
       const url = `${apiBase}/api/streams/movies/sources/${encodeURIComponent(target.tmdbId)}?${params}`;
       const payload = await fetchJson(url, {
-        headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
+        headers, timeoutMs: requestTimeout(), fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
       });
       return { server, payload };
     }));
@@ -107,8 +107,8 @@ async function tryKaizokuDirect(target, opts) {
         const rawUrl = typeof source?.url === 'string' ? source.url.trim() : '';
         const url = publicUrl(rawUrl, apiBase);
         if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
-        const format = sourceFormat(url, source?.type);
-        const quality = kaizokuQuality(source?.quality);
+        const format = mediaFormat(url.href, source?.type)?.format || sourceFormat(url, source?.type);
+        const quality = qualityOf(source?.quality);
         const stream = streamOf({
           site: 'kaizoku', url: url.href, format, quality,
           provider: server, kind: target.kind, season: target.season, episode: target.episode,
@@ -167,13 +167,5 @@ export async function resolveKaizoku(type, rawId, opts = {}) {
     }
   }
 
-  const title = kind === 'series'
-    ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`
-    : `Película · TMDb ${tmdbId}`;
-
-  return [{
-    name: 'Kaizoku',
-    title,
-    externalUrl: kaizokuUrl(kaizokuBase(opts), tmdbId, kind),
-  }];
+  return [];
 }

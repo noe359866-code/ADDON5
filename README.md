@@ -117,6 +117,11 @@ En Stremio, instala `https://<tu-dominio>/manifest.json`. `render.yaml` sigue
 preparado para Render con health check en `/health`. Los enlaces de reproducción
 se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
 
+Con Docker (Fly.io, Railway, Cloud Run…): `docker build -t raptor .` y
+`docker run --rm -p 7000:7000 -e PORT=7000 raptor`. La imagen es
+`node:22-alpine`, corre como usuario `node` y trae healthcheck contra
+`/ready` (`node scripts/healthcheck.js`).
+
 ### Interfaz web
 
 Abre la raíz del servidor (`/`) o `/configure` en el navegador. Incluye búsqueda,
@@ -237,6 +242,25 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Bikiniflix | `bikiniflix:tt15398776:1:1` |
 | Película MovieNerds | `movienerds:tt15239678` o `tt15239678` (fuentes de su API pública api.movienerds.online por ID TMDb) |
 | Episodio MovieNerds | `movienerds:tt0903747:1:2` |
+| Película VixSrc | `vixsrc:tt0137523` o `tt0137523` (API por TMDB: embed firmado y máster HLS directo) |
+| Episodio VixSrc | `vixsrc:tt0944947:1:2` |
+| Película VidPrime | `vidprime:tt0137523` o `tt0137523` (API vidora por TMDB: Helix, Orion y Zenith) |
+| Episodio VidPrime | `vidprime:tt0944947:1:2` |
+| Película VidSpark | `vidspark:tt0137523` o `tt0137523` (API vidora por TMDB con clave rotativa) |
+| Episodio VidSpark | `vidspark:tt0944947:1:2` |
+| Película VidNest | `vidnest:tt0137523` o `tt0137523` (agregador cifrado: 11 backends tras una API por TMDB) |
+| Episodio VidNest | `vidnest:tt0944947:1:2` |
+| Película PoseidonHD | `poseidonhd:tt0137523` o `tt0137523` (TMDB en la URL; Latino/Castellano vía player.php) |
+| Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
+| Película PelisPlus | `pelisplus:tt0137523` o `tt0137523` (búsqueda por título; servidores StreamWish/VOE) |
+| Episodio PelisPlus | `pelisplus:tt0944947:1:2` |
+| Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
+| Episodio LaMovie | `lamovie:tt0944947:1:2` |
+| Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
+| Película/serie SoloLatino | `sololatino:tt0137523` (catálogo propio + embed69.org) |
+| Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
+| Película/serie Pelis182 | `pelis182:tt0137523` / `pelis182:tt0944947:1:1` (búsqueda por título) |
+| Película/serie SeriesFlix | `seriesflix:tt0137523` / `seriesflix:tt0944947:1:1` (sondeo por slug) |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -484,12 +508,86 @@ del extractor público de Cinemana.
 `/api/proxy/master.m3u8`, más `subtitles[]`. Se registra como proveedor extra; la base se
 puede fijar con `MOVIENerds_API_BASE` si el API rota de dominio.
 
+**VixSrc**: `GET vixsrc.to/api/<movie|tv>/<tmdb>[/<s>/<e>]` devuelve la ruta firmada del
+embed; su página trae `token`/`expires` y la URL del máster HLS (con `?h=1` si hay FHD).
+Sin la página o sin máster no entrega nada. Los IMDb se convierten a TMDB vía Cinemeta.
+
+**VidPrime**: la API «vidora» (`vidprime.top/api/vidora/v1/…?source=…`, con la
+`x-player-key` del bundle; `VIDPRIME_PLAYER_KEY` la sobreescribe) sirve directos de tres
+servidores (Helix, Orion, Zenith) con subtítulos; el resto de su catálogo solo da DASH/HEVC
+o 502 y no se pregunta (la API limita a 15 req/min/IP).
+
+**VidSpark**: la misma API vidora en `vidspark.to`, pero la clave sí se exige: ante una
+respuesta sin fuentes se redescubren las candidatas en los scripts del sitio (cooldown de
+10 min entre rondas; `VIDSPARK_KEY` fija una manual).
+
+**VidNest**: agregador cuya API (`new.vidnest.fun`) responde cifrada con AES-256-GCM
+(clave SHA-256 de `nonce|secreto`; el secreto va en el bundle del reproductor,
+`VIDNEST_SECRET` lo sobreescribe y rota con redescubrimiento y cooldown). Detrás hay once
+backends (yflix, rogflix, vidzee, ophim, flixhq, onehd, rpmvid, nextgen, klikxxi,
+hollymoviehd, allmovies) cuyas respuestas se mapean como las ramas de su reproductor; las
+rutas relativas de alfa se prefijan con sus hosts rotativos. Nunca ejecuta código de
+terceros: solo fetch, parseo y descifrado propios.
+
+**PoseidonHD**: port de Master-HLS (PR #18) adaptado al repo. Sitio Next.js cuyas fichas
+(`/pelicula/{tmdb}/{slug}`, `/serie/{tmdb}/{slug}`) llevan el TMDB en la URL: la búsqueda
+(`/search?q=…`) casa primero por ese ID exacto y solo después por título+año. Los videos
+salen de `__NEXT_DATA__` (`thisMovie.videos` / `episode.videos`) agrupados por idioma;
+cada `result` apunta a `player.php`, que expone el embed real en `var url` (un token
+relativo se canjea con POST a `/r.php`). Solo Latino y Castellano (`latino`/`spanish`);
+el inglés se descarta sin llegar a pedirlo. Base sobreescribible con `POSEIDONHD_BASE`.
+
+**PelisPlus**: búsqueda por título (`/search?s=…`, TMDB ES/Cinemeta vía `titleinfo`) y
+servidores en los dos formatos de su tema: `li.playurl[data-url]` (películas) y los
+`span` de `#link_url` con nombres `.TbVideoNv` (series/capítulos). «Español Latino»
+cuenta como Latino y «Castellano»/«Español» como Castellano; «Subtitulado» se descarta.
+La base por defecto es `https://www.pelisplushd.la` (redirige al `.to` vigente;
+`PELISPLUS_BASE` la fija). A PelisPlus, PoseidonHD y LaMovie —y a los latinos actuales—
+los alimenta el extractor **StreamWish** de `hostextract` (familia JWPlayer empaquetado:
+`links.hls*`, `file:` plano y ruta `/dl`), que hasta ahora faltaba.
+
+**LaMovie**: API JSON pública `/wp-api/v1` —`search` (con el score título+año del
+proveedor original, umbral 45: sin coincidencia clara no entrega nada),
+`single/episodes/list` para el `_id` del episodio y `player?postId=…&demo=0` para los
+embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BASE`.
+
+**EntrePeliculas, MegaDede y SoloLatino** (familia embed69): port de esencial-providers.
+EntrePeliculas y MegaDede resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`;
+SoloLatino casa la tarjeta en su propio buscador y resuelve en `embed69.org/f/<imdb>…`.
+El payload `dataLink` trae los enlaces cifrados con AES-256-CBC (clave derivada del
+HTML: `SHA-256(LINK_CHALLENGE+LINK_SALT)` en el layout actual o PoW SHA-256 acotado en
+el legado; algunos enlaces llegan como JWT-like con `{link}`). Solo se aceptan
+`LAT`/`ESP`, se descartan los enlaces de descarga y el directo sale de los extractores
+de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
+`EMBED69_BASE`.
+
+**CineCalidad**: la misma API `/wp-api/v1` que LaMovie sobre `cinecalidad.org`
+(blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
+`single/episodes/list`, embeds Latino/Castellano a directo). Base con `CINECALIDAD_BASE`.
+
+**Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
+`article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
+los reproductores de la ficha como botones `data-iframe` (con salto a la tarjeta
+hermana de la temporada pedida). Se descartan las etiquetas Subtitulado/Inglés
+explícitas. Base con `PELIS182_BASE`.
+
+**SeriesFlix**: port de esencial-providers. Sondea `/pelicula/<slug>/` o
+`/episodio/<slug>-<s>x<e>` con los slugs de los títulos TMDB aceptando la primera
+página cuyo año de ficha no contradiga el buscado; los servidores vienen en bloques
+por idioma con `data-url` en base64 (a veces envuelto en `/iframe/?url=…`) y se
+resuelven a directo, incluido el host Nupload (prefijo por dígitos ofuscados +
+sesión). Base con `SERIESFLIX_BASE`.
+
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
 la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
-sobre la config del usuario). La selección siempre se intersecta con los proveedores
-activos del servidor: nunca se habilitan los apagados por `STREAM_PROVIDERS`, y sin
-selección válida se usa la lista completa del servidor.
+sobre la config del usuario). La selección es **estricta**: solo corren los proveedores
+elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
+slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
+si no está en la lista. Solo se aceptan proveedores del servidor (los extras activos por
+`STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
+válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
+campo `providers` de la configuración acepta los mismos IDs separados por comas.
 
 ### Idiomas de audio
 
@@ -500,7 +598,9 @@ proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
 de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
 su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
 y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
-(Unlimplay, Cuevana3K, HomeCine, Cuevana3 y GnulaHD son de español latino;
+(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus, LaMovie,
+EntrePeliculas, MegaDede, SoloLatino, CineCalidad y SeriesFlix
+son de español doblado (latino/castellano);
 el resto no se presupone).
 
 | Variable | Defecto | Qué hace |
@@ -599,7 +699,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -610,6 +710,7 @@ proxy no conserva ningún host reconocible.
 | `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
+| `STREAM_PROVIDER_CONCURRENCY` | `128` | Máximo de proveedores extra trabajando a la vez en todo el proceso (semáforo del fan-out): el que espera en la cola y ya agotó su presupuesto ni se invoca. `0` lo desactiva |
 | `CACHE_STALE_MS` | `300000` | Ventana stale-while-revalidate tras el TTL: el resultado caducado se sirve al instante mientras se refresca en segundo plano (0 lo desactiva) |
 | `PROVIDER_BREAKER_THRESHOLD` | `5` | Agotamientos de presupuesto seguidos de un proveedor extra antes de abrir su circuit breaker |
 | `PROVIDER_BREAKER_COOLDOWN_MS` | `20000` | Enfriamiento del breaker; al vencer, la siguiente petición hace de sonda |
@@ -626,6 +727,16 @@ proxy no conserva ningún host reconocible.
 | `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
 | `HOMECINE_BASE` | `https://www3.homecine.to` | Base de HomeCine |
 | `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
+| `POSEIDONHD_BASE` | `https://www.poseidonhd2.co` | Base de PoseidonHD |
+| `PELISPLUS_BASE` | `https://www.pelisplushd.la` | Base de PelisPlus (redirige a la vigente) |
+| `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
+| `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | Base de EntrePeliculas |
+| `MEGADEDE_BASE` | `https://megadede.mobi` | Base de MegaDede |
+| `SOLOLATINO_BASE` | `https://sololatino.net` | Buscador de SoloLatino |
+| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de SoloLatino |
+| `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
+| `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
+| `SERIESFLIX_BASE` | `https://seriesflixhd.casa` | Base de SeriesFlix |
 | `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (página de la que se extrae el medio directo) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |
@@ -658,6 +769,13 @@ proxy no conserva ningún host reconocible.
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
 | `DEBUG_TOKEN` | *(vacío)* | Si existe, habilita `GET /debug/:type/:id` (Bearer o `?token=`) y no rota; sin él, `createApp` responde404 y `npm start` genera un token temporal por arranque impreso en el log (el caso Beamup, sin panel de variables; ver «Variables en Beamup») |
 | `ACCESS_LOG` | *(encendido)* | `0` silencia el acceso en JSON estructurado |
+| `LOG_LEVEL` | `info` | Nivel del log de acceso: `error` solo errores, `warn` añade peticiones lentas, `info` todo, `off` nada |
+| `SLOW_REQUEST_MS` | `5000` | Peticiones por encima de este tiempo se avisan como `slow http` (0 lo desactiva) |
+| `SERVER_KEEP_ALIVE_TIMEOUT_MS` | `65000` | Keep-alive del socket HTTP del proceso |
+| `SERVER_HEADERS_TIMEOUT_MS` | `66000` | Tiempo para recibir las cabeceras completas de una petición |
+| `SERVER_REQUEST_TIMEOUT_MS` | `120000` | Tiempo máximo de una petición completa (red de seguridad tras el proxy) |
+| `SHUTDOWN_TIMEOUT_MS` | `10000` | Espera máxima al apagar antes de cerrar conexiones a la fuerza |
+| `SERVER_MAX_CONNECTIONS` | *(sin tope)* | Tope opcional de conexiones simultáneas del proceso |
 
 ## Operación a escala
 
@@ -668,8 +786,8 @@ El servidor está preparado para servir a muchos clientes a la vez:
   deadline,1 min: un parcial es solo «lo que llegó a tiempo», así que no debe
   ocultar los streams del proveedor lento durante15 min) y las peticiones
   simultáneas del mismo título comparten una sola resolución. LRU con tope
-  de500 entradas. Los cuerpos de proveedor se leen con tope (8 MB; 2 MB en
-  playlists y16 KB en claves del proxy de UniqueStream) para que un origen
+  de500 entradas. Los cuerpos de proveedor se leen con tope (8 MB en todos
+  los transportes; 64 KB en las claves del proxy de UniqueStream) para que un origen
   desbocado no agote la memoria. **Stale-while-revalidate**: un resultado
   completo recién caducado se sirve al instante mientras se refresca en
   segundo plano (`CACHE_STALE_MS`), en vez de hacer esperar a cada cliente;
@@ -677,7 +795,20 @@ El servidor está preparado para servir a muchos clientes a la vez:
   saturación**: con `CACHE_MAX_CONCURRENT` resoluciones de títulos
   distintos en vuelo, las nuevas reciben el stale si existe y en último
   caso un `{"streams":[]}` sin cachear al instante — mejor que encolar
-  hasta desplomarse (contador `streamShed` en `/api/metrics`).
+  hasta desplomarse (contador `streamShed` en `/api/metrics`). **Guarda
+  SSRF**: todos los transportes al exterior (`fetchGuarded` en
+  `src/http.js`) validan el host inicial y CADA salto de redirección
+  contra rangos internos (loopback, RFC1918, link-local 169.254/16,
+  CGNAT, `.local`/`.internal`, IPv6 únicas locales/de enlace), y la sonda
+  de validación aplica la misma guarda a las URIs de segmentos que vienen
+  en las playlists de terceros; las cabeceras `X-Forwarded-*` del origen
+  público solo se honran tras un proxy de confianza. Los cuerpos se leen
+  truncando en streaming (nunca enteros en memoria) en todos los
+  proveedores, incluidos los wrappers propios. El fan-out extra lleva
+  además un semáforo de proceso (`STREAM_PROVIDER_CONCURRENCY`, 128): con
+  la caché a tope, 64 títulos × ~27 extras no lanzan más de 128 trabajos
+  reales contra los orígenes, y el extra que agota su presupuesto en la
+  cola directamente no se invoca.
 - **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
   primario y extras corren en paralelo. Ningún proveedor puede tardar
   más de 7 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
@@ -705,14 +836,17 @@ El servidor está preparado para servir a muchos clientes a la vez:
   de un proxy de confianza (bucle interior o red privada).
 - **`GET /health`** devuelve solo `{ ok: true }` sin caché; `app.json`
   declara el healthcheck de arranque que Dokku/Beamup usa para no aceptar un
-  despliegue con la app caída.
+  despliegue con la app caída. **`GET /ready`** es la readiness para
+  balanceadores: 200 aceptando tráfico y 503 durante el drenaje del apagado
+  por SIGTERM/SIGINT, mientras terminan las respuestas en vuelo.
 - **`GET /debug/:type/:id`** expone `fetches` y `trace` del pipeline
   (endpoints internos de cada proveedor), así que está cerrado salvo token:
   sin `DEBUG_TOKEN` fijo responde404, y `npm start` genera uno temporal por
   arranque (impreso en el log; es la vía de Beamup, que no tiene panel de
   variables). La web pública resuelve con `/stream`, como Stremio.
 - **`GET /api/metrics`** (opcional): contadores de peticiones por estado,
-  resoluciones, caché, límites, RSS y latencia del event loop (el primer
+  resoluciones, latencia de resolución por cubos (<1 s, <3 s, <9 s, >9 s),
+  caché, límites, RSS, runtime y latencia del event loop (el primer
   síntoma de saturación). Desactivado (404) salvo que exista
   `METRICS_TOKEN`; acceso con `Authorization: Bearer` o `?token=` y comparación
   a tiempo constante. En clúster, cada worker reporta lo suyo.
@@ -727,16 +861,25 @@ El servidor está preparado para servir a muchos clientes a la vez:
 - **Compresión gzip** para JSON/HTML/CSS/JS con umbral de256 B; nunca se
   comprime `/media/...` ni una petición con `Range`.
 - **Acceso en JSON estructurado** (una línea por petición, sin IP del
-  cliente; se silencian
-  estáticos, `/health` y segmentos HLS) y **apagado ordenado** con SIGTERM:
-  keep-alive de65 s detrás del proxy y cierre forzado a los10 s.
+  cliente; la ruta va saneada —sin query ni el segmento `{config}` con
+  claves del usuario—, se silencian estáticos, `/health` y segmentos HLS,
+  y las peticiones sobre `SLOW_REQUEST_MS` se avisan aparte) y **apagado
+  ordenado** con SIGTERM: drenaje con `/ready` en 503, keep-alive de65 s
+  detrás del proxy y cierre forzado a los10 s (configurables).
+- **Cancelación real por presupuesto**: cada proveedor extra corre con su
+  `AbortSignal` (el resolver lo crea por presupuesto y lo propaga a todos
+  sus fetches vía `opts.signal` y el contexto implícito de `src/http.js`):
+  al vencer su corte, las peticiones en vuelo mueren al instante en vez de
+  seguir en segundo plano consumiendo red y huecos del semáforo.
 - **CI**: el workflow `Pruebas` ejecuta la suite en cada push a `main` y en
   cada pull request.
 
 ## Pruebas
 
 ```bash
-npm test
+npm run check   # sintaxis de todos los módulos de src/
+npm test        # suite completa
+npm run verify  # ambas, como en CI
 ```
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,

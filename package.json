@@ -1,6 +1,6 @@
 {
   "name": "raptor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Add-on de Stremio que resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu",
@@ -10,7 +10,10 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test tests/*.test.js"
+    "check": "node scripts/check-syntax.js",
+    "healthcheck": "node scripts/healthcheck.js",
+    "test": "node --test tests/*.test.js",
+    "verify": "npm run check && npm test"
   },
   "dependencies": {
     "compression": "^1.8.2",

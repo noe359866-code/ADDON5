@@ -1,4 +1,4 @@
-import { streamDisplayName } from './provider-common.js';
+import { streamDisplayName, publicUrl } from './provider-common.js';
 // Resolutor de gnulahd (gnulahd.nu / ww3.gnulahd.nu).
 //
 // Cadena:
@@ -243,12 +243,13 @@ export async function resolveGnulahd(target, opts = {}) {
   for (const result of results) {
     if (result.status !== 'fulfilled') continue;
     const { job, extracted } = result.value;
-    if (!extracted?.url || seen.has(extracted.url)) continue;
-    seen.add(extracted.url);
+    const mediaUrl = publicUrl(extracted?.url);
+    if (!mediaUrl || seen.has(mediaUrl.href)) continue;
+    seen.add(mediaUrl.href);
     streams.push({
       name: streamDisplayName(['GnulaHD', job.lang, job.title]),
       title: `GnulaHD • ${job.lang}\nServidor: ${job.title}`,
-      url: extracted.url,
+      url: mediaUrl.href,
       behaviorHints: {
         notWebReady: true,
         proxyHeaders: {

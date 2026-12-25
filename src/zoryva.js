@@ -6,9 +6,10 @@
 // que exigen. Se descartan los servidores rotos/desactivados y solo se
 // entrega medio directo: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { publicUrl, streamOf, subtitleLanguage } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?zoryva\.me\/embed\/(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
@@ -116,7 +117,11 @@ export function parseZoryvaExtract(raw, base = '') {
     const url = publicUrl(String(rawUrl || ''), base || undefined);
     if (!url || subSeen.has(url.href)) return;
     subSeen.add(url.href);
-    subtitles.push({ url: url.href, label: String(label || 'Subtítulos') });
+    const text = String(label || '').trim();
+    const lang = subtitleLanguage('', text) || subtitleLanguage(text, '') || 'und';
+    const sub = { id: `zoryva-${lang}-${subtitles.length + 1}`, url: url.href, lang };
+    if (text && text !== 'Subtítulos') sub.label = text;
+    subtitles.push(sub);
   };
 
   const pushEntry = (urlRaw, { type, quality, provider, headers = {}, referer, origin, language } = {}) => {
@@ -201,7 +206,7 @@ async function fetchZoryva(url, { timeoutMs = 3000, fetchImpl, trace } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), {
+    const res = await fetchGuarded(String(url), {
       headers: {
         'User-Agent': UA,
         Accept: 'application/json,text/plain,*/*;q=0.8',
@@ -209,10 +214,10 @@ async function fetchZoryva(url, { timeoutMs = 3000, fetchImpl, trace } = {}) {
         Pragma: 'no-cache',
       },
       signal: controller.signal,
-    });
+    }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text };
   } catch (error) {
     if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
@@ -277,9 +282,7 @@ async function tryZoryvaDirect(target, opts) {
     if (byUrl.size) break; // la consulta exacta manda; no gastamos más
   }
 
-  const subtitles = [...subtitleMap.values()].slice(0, 6).map((sub) => ({
-    url: sub.url, language: sub.label,
-  }));
+  const subtitles = [...subtitleMap.values()].slice(0, 6);
   for (const stream of byUrl.values()) {
     if (subtitles.length && !stream.subtitles?.length) stream.subtitles = subtitles;
   }

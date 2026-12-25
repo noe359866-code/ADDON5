@@ -10,7 +10,7 @@ import { normalizeLanguage } from './languages.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, levenshtein } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl, heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, leftMs, providerDeadlineAt, publicUrl, heightLabel, formatOf, streamDisplayName } from './provider-common.js';
 import { scanAnchors, scanIframes } from './htmlscan.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?homecine\.to(?:[/?#]|$)/i;
@@ -27,7 +27,7 @@ function timeoutOf(opts) {
 
 async function getPage(url, opts) {
   const res = await fetchText(String(url), {
-    timeoutMs: timeoutOf(opts),
+    timeoutMs: cappedTimeoutMs(timeoutOf(opts), providerDeadlineAt(opts, 10000)),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -96,10 +96,6 @@ export function parseTabs(html, pageUrl) {
   return tabs;
 }
 
-function formatOf(url) {
-  return mediaFormat(url)?.format || '';
-}
-
 function detailOf(lang, label, kind, season, episode) {
   return [lang, label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
     .filter(Boolean)
@@ -122,15 +118,9 @@ function directStream(lang, height, extracted, kind, season, episode) {
   return stream;
 }
 
-function externalStream(lang, url, kind, season, episode) {
-  return {
-    name: 'HomeCine',
-    title: detailOf(lang, hostLabelOf(url), kind, season, episode),
-    externalUrl: url,
-  };
-}
-
 export async function resolveHomeCine(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
   const base = homecineBase(opts);
   let pageUrl = null;
@@ -152,19 +142,21 @@ export async function resolveHomeCine(type, rawId, opts = {}) {
       pageUrl = `${base}/${parsed.slug.replace(/^\/+/, '')}`;
     } else {
       let info = null;
-      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, opts);
-      else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, opts);
+      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, scoped);
+      else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped);
       if (!info) return [];
 
       for (const name of info.names) {
-        pageUrl = await fetchPageUrl(name, opts);
+        if (leftMs(deadlineAt) <= 0) break;
+        pageUrl = await fetchPageUrl(name, scoped);
         if (pageUrl) break;
       }
       if (!pageUrl) return [];
     }
   }
 
-  let page = await getPage(pageUrl, opts);
+  if (leftMs(deadlineAt) <= 0) return [];
+  let page = await getPage(pageUrl, scoped);
   if (!page) return [];
 
   if (kind === 'series') {
@@ -174,7 +166,7 @@ export async function resolveHomeCine(type, rawId, opts = {}) {
     if (!/temporada-\d+-capitulo-\d+/i.test(page.url)) {
       const episodeUrl = fetchEpisodeUrl(page.html, season, episode, page.url);
       if (!episodeUrl) return [];
-      page = await getPage(episodeUrl, opts);
+      page = await getPage(episodeUrl, scoped);
       if (!page) return [];
     }
   }
@@ -185,7 +177,7 @@ export async function resolveHomeCine(type, rawId, opts = {}) {
   const streams = [];
   const seen = new Set();
   const push = (stream) => {
-    const key = stream.url || stream.externalUrl;
+    const key = stream.url;
     if (!key || seen.has(key) || streams.length >= MAX_STREAMS) return;
     seen.add(key);
     streams.push(stream);
@@ -194,14 +186,12 @@ export async function resolveHomeCine(type, rawId, opts = {}) {
   const extracted = await Promise.all(
     tabs.slice(0, MAX_EXTRACTS).map(async (tab) => ({
       tab,
-      result: await extractHostStream(tab.iframeUrl, page.url, opts),
+      result: await extractHostStream(tab.iframeUrl, page.url, scoped),
     })),
   );
   for (const { tab, result } of extracted) {
     if (result && publicUrl(result.url)) {
       push(directStream(tab.lang, tab.height, result, kind, season, episode));
-    } else {
-      push(externalStream(tab.lang, tab.iframeUrl, kind, season, episode));
     }
   }
   return streams;

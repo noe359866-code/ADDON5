@@ -7,7 +7,7 @@
 // 2. core.vidzee.wtf (peak/dcloud): payload {c} cifrado con WASM embebido
 //    (src/vidzee.js) o {url} en claro.
 // 3. Subtítulos de core.vidzee.wtf/subs (o los que traiga el payload vidy).
-import { fetchJson, normalizeSubtitles, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { fetchJson, subtitleList, knownHeightLabel, mediaFormat, publicUrl, streamDisplayName } from './provider-common.js';
 import { fetchText } from './http.js';
 import { decryptVidyPayload } from './vidy-decrypt.js';
 import { decryptStreamPayload } from './vidzee.js';
@@ -133,14 +133,16 @@ async function fetchCityStreams(params, tmdbId, seed, opts, timeoutMs) {
     const city = CITIES[index];
     const data = result.value;
     for (const source of Array.isArray(data.sources) ? data.sources : []) {
-      if (!source || typeof source.url !== 'string' || !/^https?:\/\//.test(source.url) || seen.has(source.url)) continue;
-      seen.add(source.url);
+      if (!source || typeof source.url !== 'string') continue;
+      const parsed = publicUrl(source.url);
+      if (!parsed || seen.has(parsed.href)) continue;
+      seen.add(parsed.href);
       const label = qualityLabel(source.quality);
-      const fmt = mediaFormat(source.url)?.format || '';
+      const fmt = mediaFormat(parsed.href, source.type || source.format)?.format || '';
       streams.push({
         name: `1Flow · ${city.charAt(0).toUpperCase()}${city.slice(1)}${label ? ` · ${label}` : ''}`,
         title: streamDisplayName(['Película/Serie', label || fmt]),
-        url: source.url,
+        url: parsed.href,
         behaviorHints: { notWebReady: true, proxyHeaders: { request: { ...PLAY_HEADERS } } },
         subtitles: [],
       });
@@ -170,8 +172,9 @@ async function fetchVidzeeStreams(tmdbId, kind, season, episode, opts, timeoutMs
       const decrypted = await decryptStreamPayload(data.c, 'player.vidzee.wtf');
       url = decrypted && typeof decrypted.url === 'string' ? decrypted.url : '';
     }
-    if (!url || !/^https?:\/\//.test(url)) return null;
-    return { server, url };
+    const parsed = publicUrl(url);
+    if (!parsed) return null;
+    return { server, url: parsed.href };
   }));
   const streams = [];
   for (const result of results) {
@@ -257,7 +260,7 @@ export async function resolveOneFlow(type, rawId, opts = {}) {
 
     let subs = payloadSubs;
     if (!subs.length) subs = (await subsPromise.catch(() => [])) || [];
-    const normalized = normalizeSubtitles(subs, 'oneflow');
+    const normalized = subtitleList(subs, 'oneflow');
     for (const stream of streams) stream.subtitles = normalized;
     return streams;
   } catch {

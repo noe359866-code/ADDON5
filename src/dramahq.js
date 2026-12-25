@@ -3,9 +3,9 @@
 // El HTML de /watch/… trae el reproductor con las URLs directas de medios
 // (m3u8/mp4) tal cual; el buscador (?q=) y los slugs se usan para mapear un
 // ID IMDb → slug del sitio cuando Stremio no envía la URL de DramaHQ.
-import { fetchPage, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, fetchPage, knownHeightLabel, leftMs, mediaFormat, providerDeadlineAt, streamDisplayName } from './provider-common.js';
 import { titleFor } from './tmdbmap.js';
-import { parseGenericId } from './genericids.js';
+import { parseGenericId, parsePrefixedId } from './genericids.js';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const SITE_URL = /^https?:\/\/(?:www\.)?dramahq\.tv\/(?:watch\/)?(drama|movie|anime)\/([a-z0-9-]+)(?:\/season-(\d+)\/episode-(\d+))?/i;
@@ -46,10 +46,11 @@ function pageHeaders(base) {
 async function findTarget(type, name, opts) {
   const base = dramaHQBase(opts);
   const headers = pageHeaders(base);
+  const deadlineAt = providerDeadlineAt(opts, 10000);
   const wanted = type === 'series' ? ['drama', 'anime'] : ['movie'];
   const search = await fetchPage(`${base}/search?q=${encodeURIComponent(name)}`, {
     headers,
-    timeoutMs: opts.dramahqTimeoutMs || 8000,
+    timeoutMs: cappedTimeoutMs(opts.dramahqTimeoutMs || 8000, deadlineAt),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -65,9 +66,10 @@ async function findTarget(type, name, opts) {
   if (!slug) return null;
   const paths = type === 'series' ? ['drama', 'anime'] : ['movie'];
   for (const kind of paths) {
+    if (leftMs(deadlineAt) <= 0) break;
     const detail = await fetchPage(`${base}/${kind}/${slug}`, {
       headers,
-      timeoutMs: opts.dramahqTimeoutMs || 8000,
+      timeoutMs: cappedTimeoutMs(opts.dramahqTimeoutMs || 8000, deadlineAt),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
     });
@@ -107,14 +109,15 @@ function streamsFromWatchPage(html, watch, type, season, episode) {
   const seen = new Set();
   const streams = [];
   for (const url of extractMediaUrls(html)) {
-    if (seen.has(url)) continue;
-    seen.add(url);
-    const quality = qualityFrom(url);
-    const fmt = mediaFormat(url)?.format || '';
+    const media = mediaFormat(url);
+    if (!media || seen.has(media.url)) continue;
+    seen.add(media.url);
+    const quality = qualityFrom(media.url);
+    const fmt = media.format;
     streams.push({
       name: streamDisplayName(['DramaHQ', quality || fmt]),
       title: streamDisplayName([prefix, quality || fmt]),
-      url,
+      url: media.url,
       behaviorHints: {
         notWebReady: true,
         proxyHeaders: { request: { Referer: watch, 'User-Agent': UA } },
@@ -127,9 +130,12 @@ function streamsFromWatchPage(html, watch, type, season, episode) {
 
 /**
  * Resuelve streams de dramahq.tv. IDs admitidos: la URL del sitio (con
- * episodio si se conoce), o tt…/tmdb:… con título vía Cinemeta.
+ * episodio si se conoce), el esquema propio dramahq:<slug> (con sufijo
+ * :temporada:episodio en series), o tt…/tmdb:… con título vía Cinemeta.
  */
 export async function resolveDramaHQ(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const base = dramaHQBase(opts);
   const kind = type === 'series' ? 'series' : 'movie';
   let season;
@@ -144,21 +150,35 @@ export async function resolveDramaHQ(type, rawId, opts = {}) {
     episode = site.episode;
     watch = watchUrl(base, target, kind, season, episode);
   } else {
-    const generic = parseGenericId(rawId, type);
-    if (!generic) return [];
-    season = generic.season ?? (kind === 'series' ? 1 : undefined);
-    episode = generic.episode ?? (kind === 'series' ? 1 : undefined);
-    let name = '';
-    if (generic.imdbId) name = await titleFor(kind, generic.imdbId, opts);
-    if (!name) return []; // sin título no hay slug: DramaHQ no indexa por TMDb
-    target = await findTarget(kind, name, opts);
-    if (!target) return [];
-    watch = watchUrl(base, target, kind, season, episode);
+    // Esquema propio dramahq:admite su slug directo (dramahq/<kind>/<slug>
+    // de la URL o dramahq:<slug>[:s:e]) además de los IDs genéricos; el
+    // manifiesto anuncia el prefijo `dramahq:` y antes ningún parser lo
+    // aceptaba (muerto seguro). Un slug pelado sin prefijo sigue siendo
+    // del primario GnulaHD, no de aquí.
+    const prefixed = parsePrefixedId(rawId, type, 'dramahq');
+    if (prefixed?.slug && /^[a-z0-9][a-z0-9-]*$/i.test(prefixed.slug)) {
+      target = { kind: kind === 'series' ? 'drama' : 'movie', slug: prefixed.slug };
+      season = prefixed.season ?? (kind === 'series' ? 1 : undefined);
+      episode = prefixed.episode ?? (kind === 'series' ? 1 : undefined);
+      watch = watchUrl(base, target, kind, season, episode);
+    } else {
+      const generic = prefixed?.imdbId || prefixed?.tmdbId ? prefixed : parseGenericId(rawId, type);
+      if (!generic) return [];
+      season = generic.season ?? (kind === 'series' ? 1 : undefined);
+      episode = generic.episode ?? (kind === 'series' ? 1 : undefined);
+      let name = '';
+      if (generic.imdbId) name = await titleFor(kind, generic.imdbId, scoped);
+      if (!name) return []; // sin título no hay slug: DramaHQ no indexa por TMDb
+      target = await findTarget(kind, name, scoped);
+      if (!target) return [];
+      watch = watchUrl(base, target, kind, season, episode);
+    }
   }
 
+  if (leftMs(deadlineAt) <= 0) return [];
   const html = await fetchPage(watch, {
     headers: pageHeaders(base),
-    timeoutMs: opts.dramahqTimeoutMs || 8000,
+    timeoutMs: cappedTimeoutMs(opts.dramahqTimeoutMs || 8000, deadlineAt),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });

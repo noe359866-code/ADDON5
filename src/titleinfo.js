@@ -92,7 +92,15 @@ export async function getTitleInfoByTmdb(tmdbId, type, opts = {}) {
   if (!details || typeof details !== 'object') return null;
   const names = namesOf(details);
   if (!names.length) return null;
-  return { names, year: yearOf(details), tmdbId: String(tmdbId) };
+  // IMDb asociado (external_ids): lo usan los proveedores indexados por
+  // IMDb (familia embed69) cuando Stremio pide por TMDB.
+  let imdbId;
+  if (tmdbTokenOf(opts)) {
+    const ext = await tmdbJson(`/${kind}/${tmdbId}/external_ids`, {}, opts);
+    const found = String(ext?.imdb_id || '').trim().toLowerCase();
+    if (/^tt\d{6,12}$/.test(found)) imdbId = found;
+  }
+  return { names, year: yearOf(details), tmdbId: String(tmdbId), ...(imdbId ? { imdbId } : {}) };
 }
 
 async function fetchTitleInfo(imdbId, type, opts) {
@@ -103,7 +111,7 @@ async function fetchTitleInfo(imdbId, type, opts) {
     const tmdbId = results?.[0]?.id;
     if (tmdbId) {
       const info = await getTitleInfoByTmdb(tmdbId, kind, opts);
-      if (info) return info;
+      if (info) return { ...info, imdbId: info.imdbId || String(imdbId).toLowerCase() };
     }
   }
   const meta = await cinemetaMeta(kind, imdbId, opts);
@@ -112,6 +120,7 @@ async function fetchTitleInfo(imdbId, type, opts) {
     names: [meta.name],
     year: meta.year ? Number(meta.year) : undefined,
     tmdbId: meta.tmdbId || undefined,
+    imdbId: String(imdbId).toLowerCase(),
   };
 }
 

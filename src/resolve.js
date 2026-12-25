@@ -19,6 +19,17 @@ import { resolveBingeBox } from './bingebox.js';
 import { resolveZxcStream } from './zxcstream.js';
 import { resolveBikiniflix } from './bikiniflix.js';
 import { resolveMovieNerds } from './movienerds.js';
+import { resolveVixsrc } from './vixsrc.js';
+import { resolveVidprime } from './vidprime.js';
+import { resolveVidspark } from './vidspark.js';
+import { resolveVidnest } from './vidnest.js';
+import { resolvePoseidonHD } from './poseidonhd.js';
+import { resolvePelisPlus } from './pelisplus.js';
+import { resolveLaMovie } from './lamovie.js';
+import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
+import { resolveCineCalidad } from './cinecalidad.js';
+import { resolvePelis182 } from './pelis182.js';
+import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -33,6 +44,7 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
+import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
@@ -63,6 +75,17 @@ import { applyLanguageConfig } from './languages.js';
 // pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
 // entre despliegues, así que puede dejar de aportar sin aviso.
 // VidLy y VidLux, con sus cifrados). Solo temporada 1.
+// Nuevos (investigación 2026-12-25): VixSrc (API TMDB + embed firmado),
+// VidPrime y VidSpark (API vidora; VidSpark con clave rotativa
+// redescubierta) y VidNest (agregador cifrado AES-GCM con 11 backends y
+// secreto rotativo). Ninguno ejecuta código de terceros: todo es
+// fetch + parseo/descifrado propio, con presupuestos del resolver.
+// Latinos/castellano nuevos (2026-12-25): PoseidonHD (Next.js, TMDB en URL y
+// videos por idioma en __NEXT_DATA__ → player.php/r.php → hostextract),
+// PelisPlus (búsqueda por título; servidores li.playurl y #link_url) y
+// LaMovie (API JSON wp-api/v1 con score título+año). Solo entregan
+// Latino/Castellano con medio directo; el extractor StreamWish de
+// hostextract (familia JWPlayer empaquetado) los alimenta a todos.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -91,7 +114,28 @@ export const EXTRA_PROVIDERS = {
   zxcstream: resolveZxcStream,
   bikiniflix: resolveBikiniflix,
   movienerds: resolveMovieNerds,
+  vixsrc: resolveVixsrc,
+  vidprime: resolveVidprime,
+  vidspark: resolveVidspark,
+  vidnest: resolveVidnest,
+  poseidonhd: resolvePoseidonHD,
+  pelisplus: resolvePelisPlus,
+  lamovie: resolveLaMovie,
+  entrepeliculas: resolveEntrePeliculas,
+  megadede: resolveMegaDede,
+  sololatino: resolveSoloLatino,
+  cinecalidad: resolveCineCalidad,
+  pelis182: resolvePelis182,
+  seriesflix: resolveSeriesFlix,
 };
+
+/**
+ * Proveedores cuyo stream sale como primario según el ID pedido (no están
+ * en EXTRA_PROVIDERS): el selector de proveedores del usuario puede
+ * incluirlos y, en modo estricto (opts.strictProviders), el primario solo
+ * corre si su sitio está en la selección.
+ */
+export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
@@ -318,14 +362,59 @@ function positiveInt(value, fallback) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
+// Semáforo de proceso para el fan-out extra: la caché acota a 64 títulos
+// distintos resolviendo a la vez y cada título lanzaba ~27 proveedores a la
+// vez (>1700 trabajos potenciales contra los orígenes, con los cortados
+// por deadline siguiendo en segundo plano). Aquí se acota el trabajo REAL
+// simultáneo de proveedores extra (defecto 128; STREAM_PROVIDER_CONCURRENCY
+// o `{ providerConcurrency }` lo ajustan, 0 = sin tope). El que espera en
+// la cola y ya agotó su presupuesto ni siquiera se invoca: su resultado se
+// iba a descartar y solo gastaba red y memoria. El primario no pasa por
+// aquí (uno solo por título y es la fuente del ID pedido).
+let providerActive = 0;
+const providerWaiters = [];
+
+function providerConcurrencyOf(opts) {
+  const n = Number(opts.providerConcurrency ?? process.env.STREAM_PROVIDER_CONCURRENCY);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 4096) : 128;
+}
+
+function acquireProviderSlot(limit) {
+  if (limit === 0 || providerActive < limit) {
+    if (limit > 0) providerActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => { providerWaiters.push(resolve); });
+}
+
+function releaseProviderSlot() {
+  const waiter = providerWaiters.shift();
+  if (waiter) {
+    // El slot pasa entero al siguiente en la cola (active no cambia).
+    waiter();
+    return;
+  }
+  providerActive = Math.max(0, providerActive - 1);
+}
+
 export async function resolveStreams(type, rawId, opts = {}) {
   const names = Array.isArray(opts.providers) ? opts.providers : [];
   const deadlineMs = deadlineMsOf(opts);
   const providerMaxMs = providerMaxMsOf(opts);
   const startedAt = Date.now();
   // Etiqueta del primario para trazas/métricas (su site según el ID pedido).
-  let primaryLabel = 'primario';
-  try { primaryLabel = parseTarget(type, rawId).site || primaryLabel; } catch { /* etiqueta genérica */ }
+  let primarySite = '';
+  try { primarySite = parseTarget(type, rawId).site || ''; } catch { /* etiqueta genérica */ }
+  const primaryLabel = primarySite || 'primario';
+  // Selección estricta del usuario (config/?providers=): el primario solo
+  // corre si su sitio está entre los elegidos; si no, se descarta de
+  // verdad (sin selección estricta manda el comportamiento histórico).
+  const strictProviders = Array.isArray(opts.strictProviders) ? opts.strictProviders : null;
+  const skipPrimary = !!strictProviders && !!primarySite && primarySite !== 'unsupported' &&
+    !strictProviders.includes(primarySite);
+  if (skipPrimary && Array.isArray(opts.trace)) {
+    opts.trace.push(`primario omitido por selección: ${primarySite}`);
+  }
   // ¿Algún proveedor fue cortado por pasarse del corte por proveedor? Su
   // resultado se marca parcial (TTL corto de caché) aunque el resto haya
   // terminado dentro del deadline global.
@@ -355,7 +444,9 @@ export async function resolveStreams(type, rawId, opts = {}) {
     jobs.push(job);
     return job;
   };
-  const primaryPromise = Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
+  const primaryPromise = skipPrimary
+    ? Promise.resolve([])
+    : Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
   const primaryJob = track(0, providerMaxMs > 0 ? withBudget(primaryPromise, providerMaxMs) : primaryPromise, {
     onFailure: (error) => {
       if (providerMaxMs > 0 && isBudgetError(error)) noteSlow(primaryLabel);
@@ -371,7 +462,38 @@ export async function resolveStreams(type, rawId, opts = {}) {
       return;
     }
     const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs, providerMaxMs > 0 ? providerMaxMs : Infinity);
-    track(index + 1, withBudget(Promise.resolve().then(() => fn(type, rawId, opts)), budget), {
+    const slotLimit = providerConcurrencyOf(opts);
+    const jobStartedAt = Date.now();
+    // Cancelación real, no solo el descarte de la carrera: al vencer el
+    // presupuesto se aborta la señal del proveedor y sus fetches en vuelo
+    // (fetchGuarded/fetchText/fetchJson vía el contexto ALS de http.js, o
+    // vía opts.signal si el proveedor la pasa) mueren al instante en vez de
+    // seguir consumiendo red y huecos del semáforo en segundo plano.
+    const controller = new AbortController();
+    const abortTimer = Number.isFinite(budget) ? setTimeout(() => controller.abort(), budget) : null;
+    if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
+    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal };
+    const runExtra = async () => {
+      await acquireProviderSlot(slotLimit);
+      try {
+        if (slotLimit > 0 && Date.now() - jobStartedAt > budget) return [];
+        // El presupuesto derivado baja al proveedor: así corta sus propias
+        // rondas en vez de seguir pidiendo en segundo plano tras el corte.
+        const result = await providerRequestContext.run(
+          { signal: controller.signal, deadlineAt: jobStartedAt + budget },
+          () => fn(type, rawId, scopedOpts),
+        );
+        // Si la señal abortó, el resultado es de un proveedor cortado (vacío
+        // por aborto o tardío): se trata como el error de presupuesto de
+        // siempre para que métricas y breaker lo cuenten igual.
+        if (controller.signal.aborted) throw new Error('provider budget exceeded');
+        return result;
+      } finally {
+        if (abortTimer) clearTimeout(abortTimer);
+        if (slotLimit > 0) releaseProviderSlot();
+      }
+    };
+    track(index + 1, withBudget(runExtra(), budget), {
       onSuccess: () => {
         state.failures = 0;
         state.openUntil = 0;

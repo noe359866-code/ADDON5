@@ -86,6 +86,19 @@
     { id: 'bingebox', name: 'BingeBox', initials: 'B', color: 'violet', status: 'active', label: 'Activo', description: 'Espejo de PopcornMovies: directo vía playToken + /api/sources. Detrás de Cloudflare: necesita cf_clearance válida en el servidor.', formats: ['HLS', 'MP4'], example: 'bingebox:278' },
     { id: 'zxcstream', name: 'ZXCStream', initials: 'Z', color: 'indigo', status: 'active', label: 'Activo', description: 'Descubre su backend por los portales y pide token firmado (SHA-512) a sus servidores Icarus, Berkas, Orion… por ID TMDb.', formats: ['HLS', 'MP4'], example: 'zxcstream:278' },
     { id: 'movienerds', name: 'MovieNerds', initials: 'MN', color: 'green', status: 'active', label: 'Activo', description: 'HLS por ID TMDb desde su API pública api.movienerds.online: fuentes VidZee, CineJoy y VidRock vía su proxy, con subtítulos.', formats: ['HLS', 'MP4'], example: 'tt15239678' },
+    { id: 'vixsrc', name: 'VixSrc', initials: 'Vx', color: 'violet', status: 'active', label: 'Activo', description: 'API por TMDB: embed firmado con token y máster HLS directo (FHD con ?h=1).', formats: ['HLS'], example: 'vixsrc:550' },
+    { id: 'vidprime', name: 'VidPrime', initials: 'Vp', color: 'cyan', status: 'active', label: 'Activo', description: 'API vidora por TMDB: servidores Helix, Orion y Zenith con subtítulos.', formats: ['HLS', 'MP4'], example: 'vidprime:550' },
+    { id: 'vidspark', name: 'VidSpark', initials: 'Vs', color: 'pink', status: 'active', label: 'Activo', description: 'API vidora por TMDB con clave rotativa redescubierta; fuentes directas con subtítulos.', formats: ['HLS', 'MP4'], example: 'vidspark:550' },
+    { id: 'vidnest', name: 'VidNest', initials: 'Vn', color: 'orange', status: 'active', label: 'Activo', description: 'Agregador cifrado: 11 backends (FlixHQ, VidZee, Ophim…) en una sola API por TMDB.', formats: ['HLS', 'MP4'], example: 'vidnest:550' },
+    { id: 'poseidonhd', name: 'PoseidonHD', initials: 'Po', color: 'teal', status: 'active', label: 'Activo', description: 'Latino/Castellano por TMDB: videos por idioma (Next.js) vía player.php y hosts directos.', formats: ['HLS', 'MP4'], example: 'poseidonhd:550' },
+    { id: 'pelisplus', name: 'PelisPlus', initials: 'PP', color: 'rose', status: 'active', label: 'Activo', description: 'Latino/Castellano por título; servidores StreamWish y VOE de PelisPlusHD.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'lamovie', name: 'LaMovie', initials: 'LM', color: 'cyan', status: 'active', label: 'Activo', description: 'API latina por título (TMDB): embeds Latino/Castellano resueltos a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'entrepeliculas', name: 'EntrePeliculas', initials: 'EP', color: 'violet', status: 'active', label: 'Activo', description: 'Latino/Castellano por IMDb: enlaces embed69 (/vidurl/) resueltos a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'megadede', name: 'MegaDede', initials: 'MD', color: 'orange', status: 'active', label: 'Activo', description: 'Latino/Castellano por IMDb: enlaces embed69 (/vidurl/) de MegaDede a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'sololatino', name: 'SoloLatino', initials: 'SL', color: 'pink', status: 'active', label: 'Activo', description: 'Latino/Castellano por título: catálogo propio y resolve embed69.org a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'cinecalidad', name: 'CineCalidad', initials: 'CC', color: 'cyan', status: 'active', label: 'Activo', description: 'API latina por título (TMDB): embeds Latino/Castellano de CineCalidad a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'pelis182', name: 'Pelis182', initials: 'P18', color: 'teal', status: 'active', label: 'Activo', description: 'Latino/Castellano por título: fichas Pelis182 con embeds directos.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'seriesflix', name: 'SeriesFlix', initials: 'SF', color: 'rose', status: 'active', label: 'Activo', description: 'Latino/Castellano por slug: servidores por idioma de SeriesFlix a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'bikiniflix', name: 'Bikiniflix', initials: 'BI', color: 'rose', status: 'active', label: 'Activo', description: 'HLS adaptativo por título, año e IMDb desde su API de media (media.bikiniflix.xyz), con subtítulos del sitio.', formats: ['HLS'], example: 'tt15239678' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -118,6 +131,15 @@
       chip.append(input, el('span', '', provider.name));
       box.append(chip);
     }
+    updateCfgSummary();
+  }
+
+  function updateCfgSummary() {
+    const node = $('cfg-selected-count');
+    if (!node) return;
+    const total = selectableProviders().length;
+    const picked = activeProviderSelection().length;
+    node.textContent = t('cfgInLink', { n: picked || total, total });
   }
 
   function applySettings() {
@@ -169,7 +191,7 @@
     $('show-all').hidden = visible.length <= 4 && !state.showAll;
     for (const title of state.showAll ? visible : visible.slice(0, 4)) {
       const card = el('article', 'title-card');
-      const image = el('img'); image.src = `/assets/${title.image}.jpg`; image.alt = title.title; image.loading = 'lazy'; image.style.objectPosition = title.position;
+      const image = el('img'); image.src = `/assets/${title.image}.jpg`; image.alt = title.title; image.loading = 'lazy'; image.decoding = 'async'; image.style.objectPosition = title.position;
       card.append(image);
       const top = el('div', 'title-card-top');
       const favorite = button('', `favorite-button${favorites.has(title.id) ? ' saved' : ''}`, 'heart');
@@ -223,7 +245,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|kissbae\.com|bingebox\.st|popcornmovies\.st|zxcstream\.(?:com|xyz)|zxcprime\.xyz|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|kissbae\.com|bingebox\.st|popcornmovies\.st|zxcstream\.(?:com|xyz)|zxcprime\.xyz|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|pelisplushd\.(?:la|to)|lamovie\.org|entrepeliculasyseries\.nz|megadede\.mobi|sololatino\.net|embed69\.org|cinecalidad\.(?:org|am)|pelis182\.net|seriesflixhd\.casa)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -237,6 +259,15 @@
         if (host === 'homecine.to' || host.endsWith('.homecine.to')) return 'homecine';
         if (host === 'cuevana3.is' || host.endsWith('.cuevana3.is')) return 'cuevana';
         if (host === 'unlimplay.com' || host.endsWith('.unlimplay.com')) return 'unlimplay';
+        if (host === 'poseidonhd2.co' || host.endsWith('.poseidonhd2.co')) return 'poseidonhd';
+        if (host === 'pelisplushd.la' || host.endsWith('.pelisplushd.la') || host === 'pelisplushd.to' || host.endsWith('.pelisplushd.to')) return 'pelisplus';
+        if (host === 'lamovie.org' || host.endsWith('.lamovie.org')) return 'lamovie';
+        if (host === 'entrepeliculasyseries.nz' || host.endsWith('.entrepeliculasyseries.nz')) return 'entrepeliculas';
+        if (host === 'megadede.mobi' || host.endsWith('.megadede.mobi')) return 'megadede';
+        if (host === 'sololatino.net' || host.endsWith('.sololatino.net') || host === 'embed69.org' || host.endsWith('.embed69.org')) return 'sololatino';
+        if (host === 'cinecalidad.org' || host.endsWith('.cinecalidad.org') || host === 'cinecalidad.am' || host.endsWith('.cinecalidad.am')) return 'cinecalidad';
+        if (host === 'pelis182.net' || host.endsWith('.pelis182.net')) return 'pelis182';
+        if (host === 'seriesflixhd.casa' || host.endsWith('.seriesflixhd.casa')) return 'seriesflix';
         if (host === 'cinejoy.pk' || host.endsWith('.cinejoy.pk')) return 'cinejoy';
         if (host === 'zoryva.me' || host.endsWith('.zoryva.me')) return 'zoryva';
         if (host === 'kaizoku.site' || host.endsWith('.kaizoku.site')) return 'kaizoku';
@@ -302,7 +333,7 @@
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
     movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', tungtube: 'tmdb:',
-    vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', cuevana: 'tmdb:', '2embed': 'tmdb:', unlimplay: 'tmdb:', cinejoy: 'cinejoy:', zoryva: 'zoryva:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:',
+    vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', cuevana: 'tmdb:', '2embed': 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', pelisplus: 'tmdb:', lamovie: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', sololatino: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', seriesflix: 'tmdb:', cinejoy: 'cinejoy:', zoryva: 'zoryva:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
@@ -340,8 +371,8 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie|entrepeliculas|megadede|sololatino|cinecalidad|pelis182|seriesflix):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie|entrepeliculas|megadede|sololatino|cinecalidad|pelis182|seriesflix):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
@@ -352,7 +383,7 @@
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie|entrepeliculas|megadede|sololatino|cinecalidad|pelis182|seriesflix):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error(t('errMismatch'));
@@ -446,8 +477,29 @@
   }
 
   let activeHls = null;
+  let playerSeq = 0;
+  let hlsLoadPromise = null;
+
+  // hls.js (cientos de KB) se precarga con prioridad mínima (prefetch) pero
+  // solo se ejecuta para el primer HLS que el navegador no sabe leer de
+  // forma nativa: la carga inicial no paga su análisis ni su ejecución. Si
+  // la descarga falla no se cachea el fallo; el siguiente play lo reintenta.
+  function loadHlsLibrary() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!hlsLoadPromise) {
+      hlsLoadPromise = new Promise((resolvePromise) => {
+        const script = document.createElement('script');
+        script.src = '/vendor/hls.min.js';
+        script.onload = () => resolvePromise(window.Hls || null);
+        script.onerror = () => resolvePromise(null);
+        document.head.append(script);
+      }).then((lib) => { if (!lib) hlsLoadPromise = null; return lib; });
+    }
+    return hlsLoadPromise;
+  }
 
   function closePlayer() {
+    playerSeq += 1;
     if (activeHls) { activeHls.destroy(); activeHls = null; }
     const video = $('player-video');
     video.querySelectorAll('track').forEach((track) => track.remove());
@@ -456,9 +508,10 @@
     video.load();
   }
 
-  function openPlayer(stream) {
+  async function openPlayer(stream) {
     if (!stream.url) return;
     closePlayer();
+    const seq = playerSeq;
     $('player-title').textContent = stream.name || 'Stream';
     $('player-open').href = stream.url;
     $('player-copy').onclick = () => copyText(stream.url, t('linkCopied'));
@@ -466,23 +519,26 @@
     note.textContent = ''; note.hidden = true;
     const video = $('player-video');
     const isHls = streamFormat(stream) === 'HLS';
-    if (isHls && window.Hls && window.Hls.isSupported()) {
-      activeHls = new window.Hls({ enableWorker: false });
-      activeHls.loadSource(stream.url);
-      activeHls.attachMedia(video);
-      activeHls.on(window.Hls.Events.ERROR, (_event, data) => {
-        if (data && data.fatal) {
-          note.textContent = t('playerNoteHlsFail');
-          note.hidden = false;
-        }
-      });
-    } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = stream.url;
-    } else if (!isHls) {
-      video.src = stream.url;
+    if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+      const HlsLib = await loadHlsLibrary();
+      if (seq !== playerSeq) return; // cerrado o sustituido mientras cargaba
+      if (HlsLib && HlsLib.isSupported()) {
+        activeHls = new HlsLib({ enableWorker: false });
+        activeHls.loadSource(stream.url);
+        activeHls.attachMedia(video);
+        activeHls.on(HlsLib.Events.ERROR, (_event, data) => {
+          if (data && data.fatal) {
+            note.textContent = t('playerNoteHlsFail');
+            note.hidden = false;
+          }
+        });
+      } else {
+        note.textContent = t('playerNoteNoHls');
+        note.hidden = false;
+      }
     } else {
-      note.textContent = t('playerNoteNoHls');
-      note.hidden = false;
+      // HLS nativo (Safari) o formato directo que el <video> sabe leer.
+      video.src = stream.url;
     }
     // Subtítulos externos del proveedor como <track> (los incrustados en el
     // HLS los gestiona hls.js). Se limpian los del stream anterior.
@@ -507,13 +563,42 @@
   }
   $('player-dialog').addEventListener('close', closePlayer);
 
+  const FORMAT_RANK = { HLS: 0, MP4: 1, WebM: 2, MOV: 3, DASH: 4, MKV: 5, AVI: 6 };
+  function qualityRank(stream) {
+    const q = quality(stream);
+    if (!q) return 0;
+    if (q === '4K') return 2160;
+    const n = parseInt(q, 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+  // Orden estable para la web: directos antes que externos, reproducibles
+  // en el navegador antes que MKV/AVI/DASH, HLS antes que archivos sueltos
+  // y, a igualdad, mayor calidad primero (la promo de Discord queda última).
+  function sortStreams(streams) {
+    const rankOf = (entry) => [
+      entry.stream.url ? 0 : 1,
+      playableInWeb(entry.stream) ? 0 : 1,
+      FORMAT_RANK[streamFormat(entry.stream)] ?? 7,
+      -qualityRank(entry.stream),
+      entry.index,
+    ];
+    return streams
+      .map((stream, index) => ({ stream, index }))
+      .sort((a, b) => {
+        const ra = rankOf(a); const rb = rankOf(b);
+        for (let i = 0; i < ra.length; i += 1) { if (ra[i] !== rb[i]) return ra[i] - rb[i]; }
+        return 0;
+      })
+      .map((entry) => entry.stream);
+  }
+
   function renderResult(data, target) {
     state.lastResult = data;
     const box = $('resolver-results'); box.replaceChildren();
     // CineSrc solo trae externalUrl (sin url): el filtro anterior por
     // stream.url lo descartaba y la web decía «sin streams» aunque el
     // servidor sí había resuelto uno. Se aceptan ambos enlaces.
-    const streams = (Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream));
+    const streams = sortStreams((Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream)));
     if (!streams.length) {
       box.append(emptyResult(t('noStreamsTitle'), t('noStreamsDesc'), 'search'));
     } else {
@@ -635,6 +720,8 @@
     const url = new URL(manifestPath(), location.origin).href;
     $('manifest-url').value = url;
     $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://');
+    const viewManifest = $('view-manifest'); if (viewManifest) viewManifest.href = manifestPath();
+    updateCfgSummary();
   }
   function install() {
     refreshInstallFields();
@@ -651,6 +738,7 @@
       if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
       if (existing.providers) providerSelection = String(existing.providers).split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
     }
+    if (!installCustom && activeProviderSelection().length) installCustom = true;
     for (const id of ['cfg-languages', 'cfg-only-languages']) {
       $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
     }
@@ -661,6 +749,7 @@
     });
     $('cfg-providers-all')?.addEventListener('click', () => { providerSelection = selectableProviders(); save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
     $('cfg-providers-clear')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
+    $('cfg-reset')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); $('cfg-languages').value = 'es,en'; $('cfg-only-languages').value = 'none'; installCustom = false; renderProviderChips(); refreshInstallFields(); });
     renderProviderChips();
     if (location.pathname.endsWith('/configure')) install();
   })();
@@ -672,13 +761,16 @@
   function renderSearch() {
     const query = normalize($('global-search').value.trim()); const box = $('search-results'); box.replaceChildren(); state.searchIndex = -1;
     if (!query) { hideSearch(); return; }
-    // Sin resultados de proveedores: la sección está oculta y no se listan.
-    const found = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${title.year}`, type: 'title', item: title })).slice(0, 6);
+    // Títulos locales primero; después, proveedores cuyo nombre o ID
+    // coincide con la búsqueda (su acción de prueba ya estaba cableada).
+    const byTitle = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${title.year}`, type: 'title', item: title }));
+    const byProvider = providers.filter((provider) => normalize(`${provider.name} ${provider.id}`).includes(query)).slice(0, 2).map((provider) => ({ title: provider.name, detail: provider.id, type: 'provider', item: provider }));
+    const found = [...byTitle, ...byProvider].slice(0, 6);
     if (/^(?:tt\d+|\d+|[a-z]+:|https?:)/i.test(query)) found.unshift({ title: t('searchResolveFor', { q: $('global-search').value.trim() }), detail: t('searchOpenResolver'), type: 'id', item: $('global-search').value.trim() });
     if (!found.length) { box.append(el('div', 'search-empty', t('searchNoMatch'))); box.hidden = false; return; }
     found.forEach((result) => {
       const item = button('', 'search-result', result.type === 'provider' ? 'layers' : result.type === 'id' ? 'terminal' : 'film'); const copy = el('span'); copy.append(el('strong', '', result.title), el('small', '', result.detail)); item.append(copy);
-      item.addEventListener('click', () => { hideSearch(); $('global-search').value = ''; if (result.type === 'title') loadTitle(result.item); else if (result.type === 'provider') { if (result.item.example) loadExample(result.item.example, result.item.id === 'uniquestream' ? 'series' : 'movie'); else { state.providerFilter = 'disabled'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); scrollToSection('proveedores'); } } else loadExample(result.item); }); box.append(item);
+      item.addEventListener('click', () => { hideSearch(); $('global-search').value = ''; if (result.type === 'title') loadTitle(result.item); else if (result.type === 'provider') { if (result.item.example) loadExample(result.item.example, result.item.id === 'uniquestream' ? 'series' : 'movie', result.item.id); else { state.providerFilter = 'disabled'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); scrollToSection('proveedores'); } } else loadExample(result.item); }); box.append(item);
     }); box.hidden = false;
   }
 
@@ -706,7 +798,7 @@
   all('[data-open-shortcuts]').forEach((node) => node.addEventListener('click', () => openDialog('shortcuts-dialog')));
   all('dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close(); } }));
   $('copy-manifest').addEventListener('click', () => copyText($('manifest-url').value, t('manifestCopied')));
-  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch('/manifest.json'); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
+  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch(manifestPath()); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
   $('theme-toggle').addEventListener('click', setTheme);
   $('lang-select').addEventListener('change', (event) => { lang = event.target.value; save('ui-lang', lang); applyLanguage(); });
   [['setting-light', 'light'], ['setting-compact', 'compact'], ['setting-motion', 'motion'], ['setting-disabled', 'disabled']].forEach(([id, field]) => $(id).addEventListener('change', (event) => { settings[field] = event.target.checked; applySettings(); if (field === 'disabled') { if (!settings.disabled && state.providerFilter === 'disabled') { state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); } renderProviders(); } }));
@@ -741,6 +833,7 @@
   document.addEventListener('keydown', (event) => {
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if ((event.key === '/' && !typing) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')) { event.preventDefault(); $('global-search').focus(); }
+    if (!typing && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'i') install();
     if (event.key === 'Escape') { closeMenu(); hideSearch(); }
   });
 
@@ -756,7 +849,7 @@
     });
     $('lang-select').value = lang;
     applySettings();
-    renderTitles(); renderProviders(); renderHistory();
+    renderTitles(); renderProviders(); renderHistory(); updateCfgSummary();
     if (state.lastResult && state.lastTarget) renderResult(state.lastResult, state.lastTarget); else resetResult();
     const activeNav = document.querySelector('[data-nav].active');
     setNav(activeNav ? activeNav.dataset.nav : 'inicio');

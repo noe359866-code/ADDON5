@@ -12,9 +12,10 @@
 //     a veces cifrado AES-256-GCM).
 // KissBae solo indexa la temporada 1: temporada > 1 no entrega nada.
 // Sin fuentes directas no entrega nada (embeds prohibidos).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { formatOf, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?kissbae\.com\/(?:movie|watch|tv)\/([a-z0-9][a-z0-9-]*)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -41,22 +42,6 @@ export function parseKissbaeUrl(rawId) {
   const suffix = /-(\d{1,10})$/.exec(slug);
   const ep = /[?&]ep=(\d{1,4})/.exec(text)?.[1];
   return { slug, tmdbId: suffix ? suffix[1] : '', episode: ep ? Number(ep) : undefined };
-}
-
-function kissFormat(url, declared) {
-  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
-  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
-  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
-  const known = mediaFormat(url.href, declared);
-  if (known) return known.format;
-  const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
-  if (type === 'dash' || type === 'mpd') return 'DASH';
-  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
-  const path = url.pathname.toLowerCase();
-  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
-  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
-  return '';
 }
 
 function qualityLabel(value) {
@@ -88,16 +73,20 @@ function hlsAttributes(line) {
   return attrs;
 }
 
-async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace } = {}) {
+async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace, deadlineAt } = {}) {
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') return null;
+  if (Number.isFinite(deadlineAt)) {
+    timeoutMs = Math.min(timeoutMs, deadlineAt - Date.now());
+    if (timeoutMs <= 0) return null;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 8388608);
+    text = await readTextTruncated(res, 8388608);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     let cookies = '';
@@ -116,19 +105,7 @@ async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace
 }
 
 function cleanSubtitles(list, base) {
-  const out = [];
-  const seen = new Set();
-  for (const sub of list || []) {
-    if (!sub) continue;
-    const raw = typeof sub === 'string' ? sub : (sub.url || sub.file || sub.src || '');
-    const url = publicUrl(String(raw), base);
-    if (!url || seen.has(url.href)) continue;
-    seen.add(url.href);
-    const language = String((typeof sub === 'object' && (sub.language || sub.lang || sub.label)) || 'Subtítulos').trim() || 'Subtítulos';
-    out.push({ url: url.href, language });
-    if (out.length >= 8) break;
-  }
-  return out;
+  return subtitleList(list, 'kissbae', base, 8);
 }
 
 // Descifrado de VidLy: payload «v1.<base64url>» con clave fija por nonce.
@@ -251,7 +228,7 @@ async function resolveVidboltEmbed(embedUrl, request) {
     if (!url) return;
     const subs = await vidboltSubtitles(url.href, source.master || '', origin, request).catch(() => []);
     entries.push({
-      url: url.href, format: kissFormat(url, source.kind || source.type),
+      url: url.href, format: formatOf(url.href, source.kind || source.type),
       quality: qualityLabel(source.quality), serverName,
       headers: { Referer: `${origin}/` }, subtitles: subs,
       language: source.language || source.audioLanguage || '',
@@ -271,7 +248,7 @@ async function resolveVidozenEmbed(embedUrl, request) {
   const url = publicUrl(String(state?.src || ''), origin);
   if (!url) return [];
   return [{
-    url: url.href, format: kissFormat(url, state.type), quality: '',
+    url: url.href, format: formatOf(url.href, state.type), quality: '',
     serverName: 'Vidozen', headers: {},
     subtitles: cleanSubtitles(state.subs, origin), language: '',
   }];
@@ -308,7 +285,7 @@ async function resolveVidzenEmbed(embedUrl, target, request) {
       const serverName = ['VidZen', String(source.server || server), String(source.dub || source.label || '')]
         .filter(Boolean).join(' ');
       entries.push({
-        url: url.href, format: kissFormat(url, source.type),
+        url: url.href, format: formatOf(url.href, source.type),
         quality: qualityLabel(source.quality), serverName, headers: {}, subtitles: [],
         language: source.dub || source.language || '',
       });
@@ -344,7 +321,7 @@ async function resolveVidlyEmbed(embedUrl, target, request) {
     const url = publicUrl(String(source?.url || ''), origin);
     if (!url) continue;
     entries.push({
-      url: url.href, format: kissFormat(url, source.type), quality: qualityLabel(source.quality),
+      url: url.href, format: formatOf(url.href, source.type), quality: qualityLabel(source.quality),
       serverName: ['VidLy', providerId].filter(Boolean).join(' '), headers: {}, subtitles: subs,
       language: source.language || '',
     });
@@ -382,7 +359,7 @@ async function resolveVidluxEmbed(embedUrl, target, request) {
       const url = publicUrl(String(source?.file || ''), origin);
       if (!url) continue;
       entries.push({
-        url: url.href, format: kissFormat(url, source.type), quality: qualityLabel(source.quality),
+        url: url.href, format: formatOf(url.href, source.type), quality: qualityLabel(source.quality),
         serverName: `VidLux ${label}`.trim(), headers: {}, subtitles: subs, language: '',
       });
     }
@@ -405,7 +382,7 @@ async function tryKissbaeDirect(target, opts) {
   const timeoutMs = opts.kissbaeTimeoutMs || 3000;
   const budgetMs = opts.kissbaeBudgetMs || 6500;
   const startedAt = Date.now();
-  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, opts };
+  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, opts, deadlineAt: startedAt + budgetMs };
   const entries = [];
 
   // 1) VidBolt directo por TMDB (el backend principal de KissBae).

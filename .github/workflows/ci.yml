@@ -21,6 +21,9 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Sintaxis
+        run: npm run check
+
       - name: Pruebas
         run: npm test
 

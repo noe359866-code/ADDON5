@@ -22,7 +22,7 @@ import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.j
 // behaviorHints.proxyHeaders. IDs: solo IMDb (vía Cinemeta) o la URL propia
 // /movies/{slug-id} (detailPath directo); los IDs TMDb no llevan título.
 import { createHash } from 'node:crypto';
-import { fetchText, postJson } from './http.js';
+import { fetchGuarded, fetchText, postJson } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
@@ -112,13 +112,12 @@ async function postRaw(url, body, headers, timeoutMs, opts) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await fetchImpl(url, {
+    const res = await fetchGuarded(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
       signal: controller.signal,
-      redirect: 'follow',
-    });
+    }, { fetchImpl });
     if (!res || !res.ok) {
       if (opts.trace) opts.trace.push(`fetch ${res ? res.status : 'sin respuesta'} ${url}`);
       return null;
@@ -217,10 +216,11 @@ function pickItem(items, kind, year, title) {
 function normalizeEntry(entry) {
   if (!entry || typeof entry.url !== 'string' || !/^https:\/\//.test(entry.url)) return null;
   if (entry.vipLocked) return null;
-  if (!/\.(?:mp4|m3u8)(?:[?#]|$)/i.test(entry.url)) return null;
+  const media = mediaFormat(entry.url);
+  if (!media || !/^(?:MP4|HLS)$/.test(media.format)) return null;
   const resolution = Number.parseInt(entry.resolutions ?? entry.resolution, 10);
   return {
-    url: entry.url,
+    url: media.url,
     resolution: Number.isFinite(resolution) ? resolution : 0,
     size: Number(entry.size) || 0,
   };

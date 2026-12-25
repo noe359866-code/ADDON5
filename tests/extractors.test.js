@@ -512,7 +512,8 @@ test('KissBae watch: Vidozen, VidLy (cifrado v1) y VidLux (AES-GCM) de la lista 
   assert.ok(out.some((s) => s.name.includes('VidLy') && s.url.endsWith('/vl/movie.m3u8')));
   const lux = out.find((s) => s.name.includes('VidLux'));
   assert.ok(lux && lux.url.endsWith('/lux/movie.mp4'));
-  assert.equal(lux.subtitles?.[0]?.language, 'es');
+  assert.equal(lux.subtitles?.[0]?.lang, 'es');
+  assert.ok(lux.subtitles?.[0]?.id, 'subtítulo con forma Stremio (id/url/lang)');
   assert.ok(out.every((s) => !s.externalUrl));
   assert.deepEqual(parseKissbaeUrl('https://kissbae.com/watch/show-x-289517?ep=3'),
     { slug: 'show-x-289517', tmdbId: '289517', episode: 3 });

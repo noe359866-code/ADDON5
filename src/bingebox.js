@@ -13,8 +13,9 @@
 // falta una cookie cf_clearance válida para la IP y el User-Agent del
 // servidor (BINGEBOX_CF_CLEARANCE + BINGEBOX_UA). Sin ella, 403 y no se
 // entrega nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
@@ -99,10 +100,10 @@ async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 8388608);
+    text = await readTextTruncated(res, 8388608);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
@@ -115,18 +116,7 @@ async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
 }
 
 function cleanSubtitles(list, base) {
-  const out = [];
-  const seen = new Set();
-  for (const sub of list || []) {
-    if (!sub || typeof sub !== 'object') continue;
-    const url = publicUrl(String(sub.url || sub.file || ''), base);
-    if (!url || seen.has(url.href)) continue;
-    seen.add(url.href);
-    const language = String(sub.language || sub.label || 'Subtítulos').trim() || 'Subtítulos';
-    out.push({ url: url.href, language });
-    if (out.length >= 8) break;
-  }
-  return out;
+  return subtitleList(list, 'bingebox', base, 8);
 }
 
 // Etiqueta de calidad desde la master cuando el sitio no la declara.

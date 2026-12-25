@@ -12,7 +12,7 @@
 // aguas arriba (vidzee-*, cinejoy-*, vidrock-*): se entregan tal cual por
 // el proxy (playlists limpias), con muestras de mejor calidad primero.
 // Sin filas utilizables se devuelve [] (nunca el embed).
-import { fetchJson, mediaFormat, publicUrl, streamOf, streamDisplayName, knownHeightLabel } from './provider-common.js';
+import { fetchJson, mediaFormat, publicUrl, streamOf, streamDisplayName, knownHeightLabel, normalizeSubtitles } from './provider-common.js';
 import { parsePrefixedId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
@@ -135,16 +135,7 @@ export function extractMovieNerdsSources(data, apiBase = MOVIENerds_API) {
 }
 
 function extractSubtitles(data, apiBase) {
-  const subtitles = [];
-  for (const sub of Array.isArray(data?.subtitles) ? data.subtitles : []) {
-    if (!sub || typeof sub.url !== 'string') continue;
-    const url = publicUrl(sub.url.trim(), apiBase);
-    if (!url) continue;
-    const lang = String(sub.language || sub.lang || '').trim() || 'und';
-    subtitles.push({ url: url.href, lang, label: String(sub.label || lang).trim() || lang });
-    if (subtitles.length >= 16) break;
-  }
-  return subtitles;
+  return normalizeSubtitles(data?.subtitles, 'movienerds', apiBase, 16);
 }
 
 /** Extractor directo de MovieNerds vía su API; sin filas devuelve []. */

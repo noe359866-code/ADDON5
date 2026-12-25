@@ -13,9 +13,10 @@
 //     Los enlaces piden Referer/Origin del reproductor al reproducir.
 // El backend rota nombres/salt: los valores de aquí son la última
 // versión pública; si el token deja de validarse no se entrega nada.
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { formatOf, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:zxcstream\.(?:com|xyz)|zxcprime\.xyz)\/(?:player\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
@@ -67,22 +68,6 @@ export function parseZxcUrl(rawId) {
   };
 }
 
-function zxcFormat(url, declared) {
-  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
-  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
-  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
-  const known = mediaFormat(url.href, declared);
-  if (known) return known.format;
-  const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
-  if (type === 'dash' || type === 'mpd') return 'DASH';
-  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
-  const path = url.pathname.toLowerCase();
-  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
-  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
-  return '';
-}
-
 /** Resolución de la API (índice 0-4, píxeles o texto) → etiqueta. */
 export function resolutionLabel(value) {
   const INDEX_LABELS = ['360p', '480p', '720p', '1080p', '2160p'];
@@ -118,10 +103,10 @@ async function fetchZxc(url, { method = 'GET', headers = {}, body, timeoutMs = 3
   try {
     const init = { method, headers, signal: controller.signal };
     if (body !== undefined) init.body = body;
-    const res = await doFetch(String(url), init);
+    const res = await fetchGuarded(String(url), init, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return {
@@ -270,7 +255,7 @@ async function fetchServerLinks(base, server, target, meta, tokenData, referer, 
     const rawUrl = String(link?.link || '').trim();
     const url = publicUrl(rawUrl, base);
     if (!url) continue;
-    const format = zxcFormat(url, link.type);
+    const format = formatOf(url.href, link.type);
     const rawResolution = link.resolution ?? (link.source && link.source !== 'default' ? link.source : undefined);
     entries.push({
       url: url.href, format,
@@ -287,6 +272,8 @@ async function tryZxcDirect(target, opts) {
   const timeoutMs = opts.zxcTimeoutMs || 3000;
   const budgetMs = opts.zxcBudgetMs || 6500;
   const startedAt = Date.now();
+  const remainingMs = () => budgetMs - (Date.now() - startedAt);
+  const cappedRequest = () => ({ ...request, timeoutMs: Math.min(timeoutMs, Math.max(1, remainingMs())) });
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
   const type = target.kind === 'series' ? 'tv' : 'movie';
 
@@ -296,28 +283,32 @@ async function tryZxcDirect(target, opts) {
 
   // Meta (título/año) desde la página del reproductor, si el presupuesto da.
   let meta = { title: '', year: '', date: '' };
-  if (Date.now() - startedAt <= budgetMs) {
+  if (remainingMs() > 200) {
     const page = await fetchZxc(playerUrlFor(base), {
-      ...request, headers: { 'User-Agent': UA, Accept: 'text/html,*/*;q=0.8', Referer: `${base}/` },
+      ...cappedRequest(), headers: { 'User-Agent': UA, Accept: 'text/html,*/*;q=0.8', Referer: `${base}/` },
     });
     if (page?.ok) meta = extractPlayerMeta(page.text);
   }
+
+  if (remainingMs() <= 200) throw new Error('ZXCStream: presupuesto agotado');
 
   // Token; si falla, se redescubre la base una vez y se reintenta.
   let referer = playerUrlFor(base);
   let tokenData;
   try {
-    tokenData = await requestServerToken(base, target.tmdbId, referer, request);
+    tokenData = await requestServerToken(base, target.tmdbId, referer, cappedRequest());
   } catch {
     if (zxcBaseOption(opts)) throw new Error('ZXCStream token rechazado');
     invalidateBase();
     base = await getBase(opts, request);
     referer = playerUrlFor(base);
-    tokenData = await requestServerToken(base, target.tmdbId, referer, request);
+    tokenData = await requestServerToken(base, target.tmdbId, referer, cappedRequest());
   }
 
+  if (remainingMs() <= 200) throw new Error('ZXCStream: presupuesto agotado');
+  const serverRequest = cappedRequest();
   const settled = await Promise.allSettled(
-    SERVERS.map((server) => fetchServerLinks(base, server, { ...target, kind: target.kind }, meta, tokenData, referer, request)),
+    SERVERS.map((server) => fetchServerLinks(base, server, { ...target, kind: target.kind }, meta, tokenData, referer, serverRequest)),
   );
   const entries = [];
   for (const item of settled) {

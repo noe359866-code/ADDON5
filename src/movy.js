@@ -9,10 +9,10 @@
 // Miami + Boise primero («puede tener 4K»); si no hay nada, el resto en
 // ventanas de3. Los streams necesitan Referer/Origin del sitio: el CDN
 // (goldenkite/vividstone) responde403 sin ellos.
-import { fetchJson, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { fetchJson, knownHeightLabel, mediaFormat, publicUrl, streamDisplayName } from './provider-common.js';
 import { fetchText } from './http.js';
 import { decryptSources } from './mvm1.js';
-import { normalizeSubtitles } from './provider-common.js';
+import { subtitleList } from './provider-common.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
@@ -162,29 +162,32 @@ function collectSources(data, server, ctx, base) {
         lang: sub.language || sub.lang || 'und',
       }));
   }
-  if (typeof data.playlist === 'string' && /^https?:\/\//.test(data.playlist) && !ctx.seen.has(data.playlist)) {
-    ctx.seen.add(data.playlist);
+  const playlistUrl = typeof data.playlist === 'string' ? publicUrl(data.playlist) : null;
+  if (playlistUrl && !ctx.seen.has(playlistUrl.href)) {
+    ctx.seen.add(playlistUrl.href);
     ctx.streams.push({
       name: `Movy ${server} · Auto`,
-      title: streamDisplayName([ctx.prefix, 'Auto', mediaFormat(data.playlist)?.format || '']),
-      url: data.playlist,
+      title: streamDisplayName([ctx.prefix, 'Auto', mediaFormat(playlistUrl.href, 'hls')?.format || 'HLS']),
+      url: playlistUrl.href,
       behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
       subtitles: [],
     });
   }
   const sources = Array.isArray(data.sources) ? data.sources : [];
   for (const source of sources) {
-    if (!source || typeof source.url !== 'string' || !/^https?:\/\//.test(source.url) || ctx.seen.has(source.url)) continue;
+    if (!source || typeof source.url !== 'string') continue;
+    const parsed = publicUrl(source.url);
+    if (!parsed || ctx.seen.has(parsed.href)) continue;
     const rawQuality = String(source.quality || '');
     const isAuto = /^\s*auto\s*$/i.test(rawQuality);
     const label = isAuto ? 'Auto' : (qualityLabel(rawQuality) || (/^\d/.test(rawQuality) ? '' : rawQuality));
-    const fmt = mediaFormat(source.url)?.format || '';
+    const fmt = mediaFormat(parsed.href, source.type || source.format)?.format || '';
     const detail = [label, !isAuto && rawQuality && !/\d/.test(rawQuality) ? rawQuality : ''].filter(Boolean).join(' ');
-    ctx.seen.add(source.url);
+    ctx.seen.add(parsed.href);
     ctx.streams.push({
       name: streamDisplayName([`Movy ${server}`, label]),
       title: streamDisplayName([ctx.prefix, detail, fmt]),
-      url: source.url,
+      url: parsed.href,
       behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
       subtitles: [],
     });
@@ -268,7 +271,7 @@ export async function resolveMovy(type, rawId, opts = {}) {
     // Subtítulos: los del payload; si no, los de vidy.st.
     let subs = ctx.payloadSubs;
     if (!subs) subs = (await subsPromise.catch(() => [])) || [];
-    const normalized = normalizeSubtitles(subs, 'movy');
+    const normalized = subtitleList(subs, 'movy');
     for (const stream of ctx.streams) stream.subtitles = normalized;
     return ctx.streams;
   } catch {

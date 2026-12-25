@@ -19,35 +19,48 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { resolveStreams } from './resolve.js';
-import { fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
+import { resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
+import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
-import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
+import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
 import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment } from './languages.js';
+import { envInt, envIntOrUndefined, httpBaseOr, parseLogLevel, sanitizePathForLog } from './config.js';
 
-const PORT = Number(process.env.PORT) || 7000;
+const PORT = envInt(process.env.PORT, 7000, { min: 1, max: 65535 });
 const HOST = process.env.HOST || '0.0.0.0';
-const GNULAHD_BASE = process.env.GNULAHD_BASE || 'https://ww3.gnulahd.nu';
-const GNULAHD_TIMEOUT_MS = Number(process.env.GNULAHD_TIMEOUT_MS) || 8000;
-const FOURMOVIE_BASE = process.env.FOURMOVIE_BASE || 'https://4movie.in';
-const FOURMOVIE_TIMEOUT_MS = Number(process.env.FOURMOVIE_TIMEOUT_MS) || 8000;
-const CINEMAOS_TIMEOUT_MS = Number(process.env.CINEMAOS_TIMEOUT_MS) || 15000;
+const GNULAHD_BASE = httpBaseOr(process.env.GNULAHD_BASE, 'https://ww3.gnulahd.nu');
+const GNULAHD_TIMEOUT_MS = envInt(process.env.GNULAHD_TIMEOUT_MS, 8000, { min: 1, max: 60000 });
+const FOURMOVIE_BASE = httpBaseOr(process.env.FOURMOVIE_BASE, 'https://4movie.in');
+const FOURMOVIE_TIMEOUT_MS = envInt(process.env.FOURMOVIE_TIMEOUT_MS, 8000, { min: 1, max: 60000 });
+const CINEMAOS_TIMEOUT_MS = envInt(process.env.CINEMAOS_TIMEOUT_MS, 15000, { min: 1, max: 60000 });
 const CINEMAOS_READER_BASE = process.env.CINEMAOS_READER_BASE || '';
 const JINA_API_KEY = process.env.JINA_API_KEY || '';
 // Deadline global de /stream (ver resolve.js); sin variable manda el defecto.
-const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
+const STREAM_DEADLINE_MS = envIntOrUndefined(process.env.STREAM_DEADLINE_MS, { min: 1, max: 120000 });
 // Corte por proveedor (ver resolve.js): 0 lo desactiva, por eso se conserva
 // el 0 explícito en vez del patrón `|| undefined` de arriba.
-const STREAM_PROVIDER_MAX_MS = process.env.STREAM_PROVIDER_MAX_MS === undefined ? undefined : Number(process.env.STREAM_PROVIDER_MAX_MS);
-const STREAM_PRIMARY_CAP_MS = Number(process.env.STREAM_PRIMARY_CAP_MS) || undefined;
+const STREAM_PROVIDER_MAX_MS = envIntOrUndefined(process.env.STREAM_PROVIDER_MAX_MS, { min: 0, max: 120000 });
+const STREAM_PROVIDER_BUDGET_MS = envIntOrUndefined(process.env.STREAM_PROVIDER_BUDGET_MS, { min: 1, max: 30000 });
+const STREAM_PRIMARY_CAP_MS = envIntOrUndefined(process.env.STREAM_PRIMARY_CAP_MS, { min: 1, max: 30000 });
 // Circuit breakers de proveedores extra (ver resolve.js).
-const PROVIDER_BREAKER_THRESHOLD = Number(process.env.PROVIDER_BREAKER_THRESHOLD) || undefined;
-const PROVIDER_BREAKER_COOLDOWN_MS = Number(process.env.PROVIDER_BREAKER_COOLDOWN_MS) || undefined;
+const PROVIDER_BREAKER_THRESHOLD = envIntOrUndefined(process.env.PROVIDER_BREAKER_THRESHOLD, { min: 1, max: 1000 });
+const PROVIDER_BREAKER_COOLDOWN_MS = envIntOrUndefined(process.env.PROVIDER_BREAKER_COOLDOWN_MS, { min: 0, max: 600000 });
 // Caché de streams: resoluciones simultáneas máximas y ventana SWR (ver cache.js).
-const CACHE_MAX_CONCURRENT = Number(process.env.CACHE_MAX_CONCURRENT) || undefined;
-const CACHE_STALE_MS = Number(process.env.CACHE_STALE_MS) || undefined;
+const CACHE_MAX_CONCURRENT = envIntOrUndefined(process.env.CACHE_MAX_CONCURRENT, { min: 1, max: 10000 });
+const CACHE_STALE_MS = envIntOrUndefined(process.env.CACHE_STALE_MS, { min: 0, max: 3600000 });
+// Observabilidad: nivel de log de acceso (error|warn|info|off) y umbral de
+// petición lenta que se avisa aunque el acceso normal esté silenciado.
+const LOG_LEVEL = parseLogLevel(process.env.LOG_LEVEL);
+const SLOW_REQUEST_MS = envInt(process.env.SLOW_REQUEST_MS, 5000, { min: 0, max: 600000 });
+// Timeouts del socket HTTP y del apagado (ver main()); todos configurables
+// por si el proxy del PaaS corta antes o acepta conexiones más largas.
+const SERVER_KEEP_ALIVE_TIMEOUT_MS = envInt(process.env.SERVER_KEEP_ALIVE_TIMEOUT_MS, 65_000, { min: 1000, max: 300000 });
+const SERVER_HEADERS_TIMEOUT_MS = envInt(process.env.SERVER_HEADERS_TIMEOUT_MS, 66_000, { min: 1000, max: 300000 });
+const SERVER_REQUEST_TIMEOUT_MS = envInt(process.env.SERVER_REQUEST_TIMEOUT_MS, 120_000, { min: 1000, max: 600000 });
+const SHUTDOWN_TIMEOUT_MS = envInt(process.env.SHUTDOWN_TIMEOUT_MS, 10_000, { min: 1000, max: 60000 });
+const SERVER_MAX_CONNECTIONS = envIntOrUndefined(process.env.SERVER_MAX_CONNECTIONS, { min: 1, max: 100000 });
 const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
 // Idiomas de audio (ver src/languages.js): STREAM_LANGUAGES ordena primero
 // los preferidos («es,en», «latino,english,hindi,tamil»…); con
@@ -55,9 +68,9 @@ const CONFIGURE_URL = process.env.CONFIGURE_URL || '';
 const STREAM_LANGUAGES = parseLanguageConfig(process.env.STREAM_LANGUAGES || '');
 const STREAM_ONLY_LANGUAGES = parseLanguageConfig(process.env.STREAM_ONLY_LANGUAGES || '');
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || '';
-const SVSTREAM_TIMEOUT_MS = Number(process.env.SVSTREAM_TIMEOUT_MS) || 7000;
-const CYNEVA_TIMEOUT_MS = Number(process.env.CYNEVA_TIMEOUT_MS) || 9000;
-const UNIQUE_STREAM_TIMEOUT_MS = Number(process.env.UNIQUE_STREAM_TIMEOUT_MS) || 8000;
+const SVSTREAM_TIMEOUT_MS = envInt(process.env.SVSTREAM_TIMEOUT_MS, 7000, { min: 1, max: 60000 });
+const CYNEVA_TIMEOUT_MS = envInt(process.env.CYNEVA_TIMEOUT_MS, 9000, { min: 1, max: 60000 });
+const UNIQUE_STREAM_TIMEOUT_MS = envInt(process.env.UNIQUE_STREAM_TIMEOUT_MS, 8000, { min: 1, max: 60000 });
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const HLS_VENDOR_FILE = fileURLToPath(new URL('../node_modules/hls.js/dist/hls.min.js', import.meta.url));
 const WEB_PAGE = fileURLToPath(new URL('../public/index.html', import.meta.url));
@@ -73,7 +86,7 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -91,6 +104,7 @@ const runtimeOpts = {
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   deadlineMs: STREAM_DEADLINE_MS,
   providerMaxMs: STREAM_PROVIDER_MAX_MS,
+  providerBudgetMs: STREAM_PROVIDER_BUDGET_MS,
   primaryCapMs: STREAM_PRIMARY_CAP_MS,
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
@@ -127,6 +141,14 @@ const SECURITY_HEADERS = {
   // Sin includeSubDomains: baby-beamup.club es un dominio compartido.
   'Strict-Transport-Security': 'max-age=15552000',
 };
+
+// X-Request-Id entrante solo si es un identificador simple y corto: el del
+// cliente/proxy se respeta para correlacionar trazas de punta a punta, pero
+// jamás se refleja en logs una cadena arbitraria del cliente.
+function safeRequestId(value) {
+  const text = String(value || '').trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(text) ? text : '';
+}
 
 function tokenMatches(expected, provided) {
   const a = Buffer.from(String(expected));
@@ -195,21 +217,29 @@ function mountWeb(app) {
 // bajo el que Beamup la sirve es siempre baby-beamup.club.
 const BEAMUP_APP_LABEL = /^[a-f0-9]{12}-[a-z0-9][a-z0-9-]*$/i;
 
-function requestOrigin(req) {
+export function requestOrigin(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, '');
+  // X-Forwarded-Host/Proto solo se honran si el socket viene de un proxy de
+  // confianza (bucle interior o red privada, como el nginx de Beamup): en
+  // conexión directa esas cabeceras las dicta el cliente, y aceptarlas
+  // permitiría envenenar el manifiesto (logo/fondo de otro dominio) y las
+  // URL del proxy de UniqueStream con un Host falso. Sin proxy de
+  // confianza manda la cabecera Host de la propia conexión.
+  const socketIp = String(req.socket?.remoteAddress || '').replace(/^::ffff:/i, '').toLowerCase();
+  const viaTrustedProxy = socketIp ? isTrustedProxyAddress(socketIp) : false;
   // Candidatos a host público, en orden: proxies delante suelen mandar el
   // dominio real en X-Forwarded-Host y dejar Host como nombre interno de la
   // app (sin puntos), que produce URLs rotas. Se prefiere siempre el que
   // parezca un dominio (contiene punto).
   const candidates = [
-    req.get('x-forwarded-host'),
-    req.get('x-original-host'),
+    ...(viaTrustedProxy ? [req.get('x-forwarded-host'), req.get('x-original-host')] : []),
     req.get('host'),
   ].flatMap((value) => String(value || '').split(','))
     .map((value) => value.trim())
     .filter(Boolean);
   const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
-  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+  const protoRaw = viaTrustedProxy ? (req.get('x-forwarded-proto') || req.protocol || 'http') : (req.protocol || 'http');
+  const proto = String(protoRaw).split(',')[0].trim();
   if (!host || !/^https?$/.test(proto)) return '';
   try {
     const url = new URL(`${proto}://${host}`);
@@ -235,12 +265,13 @@ export async function serveUniqueHls(req, res, opts = {}) {
   if (req.get('if-range')) headers['If-Range'] = String(req.get('if-range')).slice(0, 300);
   headers.Accept = /\.m3u8?$/i.test(target.pathname) ? 'application/vnd.apple.mpegurl' : '*/*';
   try {
-    const response = await (opts.fetchImpl || globalThis.fetch)(target.href, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', redirect: 'follow', signal: controller.signal, headers });
+    const response = await fetchGuarded(target.href, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', signal: controller.signal, headers }, { fetchImpl: opts.fetchImpl || globalThis.fetch });
     if (!response || !response.ok && !(response.status >= 200 && response.status < 300)) return res.status(response?.status || 502).end();
     const type = response.headers?.get?.('content-type') || '';
     if (target.pathname.endsWith('/key.bin')) {
       if (req.method === 'HEAD') return res.status(response.status).end();
-      const raw = Buffer.from(await response.arrayBuffer());
+      const raw = await readBytesCapped(response, 65536);
+      if (!raw) return res.status(502).end();
       const key = unwrapUniqueKey(raw, mediaId);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Length', key.length);
@@ -249,7 +280,8 @@ export async function serveUniqueHls(req, res, opts = {}) {
     }
     if (/\.m3u8?$/i.test(target.pathname)) {
       if (req.method === 'HEAD') return res.status(response.status).end();
-      const body = await response.text();
+      const body = await readTextCapped(response);
+      if (body === null) return res.status(502).end();
       if (!cleanUniquePlaylist(body)) return res.status(502).end();
       const text = rewriteUniquePlaylist(body, target.href, mediaId, opts.publicBase || requestOrigin(req));
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
@@ -288,6 +320,10 @@ export function createApp(options = {}) {
   // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
   const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
   const promoStream = discordPromoStream(options);
+  // Drenaje para despliegues: main() lo activa al recibir SIGTERM/SIGINT y
+  // /ready empieza a responder 503 mientras las respuestas en vuelo
+  // terminan (el balanceador deja de mandar tráfico nuevo a este proceso).
+  let draining = false;
 
   app.disable('x-powered-by');
   // La API no recibe cuerpos con significado (todo son GET): el límite es
@@ -325,12 +361,23 @@ export function createApp(options = {}) {
     const startedAt = Date.now();
     // ID por petición: el mismo valor va en la cabecera de respuesta y en la
     // línea de log, para correlacionar una queja de usuario con su traza.
-    const requestId = randomUUID();
+    const requestId = safeRequestId(req.get('x-request-id')) || randomUUID();
     req.id = requestId;
     res.setHeader('X-Request-Id', requestId);
     res.on('finish', () => {
       metrics.countResponse(res.statusCode);
-      if (process.env.ACCESS_LOG === '0') return;
+      const ms = Date.now() - startedAt;
+      const safePath = sanitizePathForLog(req.path);
+      // Petición lenta: aviso propio (aunque el acceso normal no se loguee),
+      // sin el ruido de los segmentos de media.
+      if (SLOW_REQUEST_MS > 0 && ms >= SLOW_REQUEST_MS && LOG_LEVEL !== 'off' && LOG_LEVEL !== 'error'
+        && !safePath.startsWith('/media/')) {
+        console.warn(JSON.stringify({
+          t: new Date().toISOString(), msg: 'slow http', id: requestId,
+          method: req.method, path: safePath, status: res.statusCode, ms,
+        }));
+      }
+      if (process.env.ACCESS_LOG === '0' || LOG_LEVEL === 'error' || LOG_LEVEL === 'off') return;
       const path = req.path;
       const quiet = res.statusCode < 400 && (
         path === '/health'
@@ -346,10 +393,11 @@ export function createApp(options = {}) {
         msg: 'http',
         id: requestId,
         method: req.method,
-        // Acotada: un id de miles de caracteres no debe volcarse entero al log.
-        path: path.slice(0, 300),
+        // Saneada: sin query, sin el segmento {config} (claves del usuario)
+        // y acotada a 300 caracteres (ver sanitizePathForLog en config.js).
+        path: safePath,
         status: res.statusCode,
-        ms: Date.now() - startedAt,
+        ms,
       }));
     });
     next();
@@ -434,22 +482,29 @@ export function createApp(options = {}) {
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
       // Selector de proveedores: la config del usuario manda sobre el
-      // servidor; ?providers= de la web manda sobre ambas. Se intersecta
-      // con la lista efectiva del servidor (nunca se habilitan los
-      // apagados por entorno); sin selección válida manda la lista del servidor.
+      // servidor; ?providers= de la web manda sobre ambas. La selección se
+      // valida contra el universo del servidor (extras activos + primarios)
+      // y es estricta: también descarta el primario si no se pidió. Sin
+      // selección válida manda la lista del servidor (extras + primario).
       const queryProviders = parseProvidersValue(req.query?.providers || '');
       const wantedProviders = queryProviders.length ? queryProviders
         : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
       if (Array.isArray(wantedProviders) && wantedProviders.length) {
-        const picked = wantedProviders.filter((name) => providerList.includes(name));
-        if (picked.length) opts.providers = picked;
+        const universe = [...providerList, ...PRIMARY_PROVIDER_IDS];
+        const validWanted = wantedProviders.filter((name) => universe.includes(name));
+        if (validWanted.length) {
+          opts.providers = providerList.filter((name) => validWanted.includes(name));
+          opts.strictProviders = validWanted;
+        }
       }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}`;
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
+      const resolveStartedAt = Date.now();
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);
+      metrics.countResolveDuration?.(Date.now() - resolveStartedAt);
       const streams = Array.isArray(resolved) ? resolved : [];
       metrics.countStream(!streams.length);
       // Corto para el cliente, un poco mayor para el borde: el resultado ya
@@ -468,7 +523,7 @@ export function createApp(options = {}) {
         // título y la ráfaga no tumba el proceso.
         metrics.countShed();
         metrics.countStream(true);
-        console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream shed', id: req.id || '', path: String(req.path || '').slice(0, 300) }));
+        console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'stream shed', id: req.id || '', path: sanitizePathForLog(req.path || '') }));
       } else {
         metrics.countResolveError();
         // Igual que en el SDK: el mensaje de error no sale al cliente (puede
@@ -494,6 +549,15 @@ export function createApp(options = {}) {
   app.get('/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
+  });
+
+  // Readiness para balanceadores/probes: 200 mientras el proceso acepta
+  // tráfico; 503 durante el drenaje del apagado (SIGTERM) para que dejen de
+  // llegar peticiones nuevas mientras terminan las que están en vuelo.
+  app.get('/ready', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (draining) return res.status(503).json({ ok: false });
+    return res.json({ ok: true });
   });
 
   // Métricas: desactivadas (404) salvo que exista METRICS_TOKEN; el acceso es
@@ -561,16 +625,18 @@ export function createApp(options = {}) {
   // parámetro, que Express convierte en URIError al decodificarlo, o un JSON
   // inválido en el cuerpo): sin esto responde el handler por defecto con
   // HTML y la pila/rutas del servidor. Aquí: JSON limpio y detalle solo al log.
-  app.use((err, _req, res, _next) => {
+  app.use((err, req, res, _next) => {
     const rawStatus = Number.isInteger(err?.status) ? err.status : err?.statusCode;
     const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
-    console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'unhandled error', status, error: String(err?.message || err) }));
+    console.error(JSON.stringify({ t: new Date().toISOString(), msg: 'unhandled error', id: req?.id || '', status, error: String(err?.message || err) }));
     if (res.headersSent) return;
     res.setHeader('Cache-Control', 'no-store');
     const message = status === 400 ? 'bad request' : status === 404 ? 'not found' : status < 500 ? 'error' : 'internal error';
     return res.status(status).json({ error: message });
   });
 
+  app.locals.markDraining = () => { draining = true; };
+  app.locals.isDraining = () => draining;
   app.locals.limiter = limiter;
   app.locals.streamCache = streamCache;
   app.locals.metrics = metrics;
@@ -617,15 +683,21 @@ async function main() {
   const server = app.listen(PORT, HOST, () => {
     console.log(`[addon] sirviendo en http://${HOST}:${PORT}`);
   });
+  console.log(JSON.stringify({
+    t: new Date().toISOString(), msg: 'startup', port: PORT, host: HOST,
+    node: process.version, env: process.env.NODE_ENV || 'development',
+    providers: DEFAULT_PROVIDERS.length, logLevel: LOG_LEVEL,
+  }));
   // Detrás del proxy de Beamup/Render el keep-alive corto corta conexiones
   // vivas:65 s mantiene por encima del timeout por defecto de nginx (60 s).
-  server.keepAliveTimeout = 65_000;
-  server.headersTimeout = 66_000;
+  server.keepAliveTimeout = SERVER_KEEP_ALIVE_TIMEOUT_MS;
+  server.headersTimeout = SERVER_HEADERS_TIMEOUT_MS;
   // Cortafuegos anti-goteo: una petición completa no puede tardar más de
   // 2 min (de sobra sobre el cap del primario,30 s, y el proxy de media,
   //15 s); detrás de nginx manda su propio timeout, aquí se es estricto en
   // conexiones directas.
-  server.requestTimeout = 120_000;
+  server.requestTimeout = SERVER_REQUEST_TIMEOUT_MS;
+  if (SERVER_MAX_CONNECTIONS) server.maxConnections = SERVER_MAX_CONNECTIONS;
 
   // normalizeBanner puede devolver la ruta relativa del manifiesto
   // («/assets/hero.jpg»): fetch exige URL absoluta y solo haría ruido.
@@ -645,12 +717,13 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(JSON.stringify({ t: new Date().toISOString(), msg: 'shutdown', signal }));
+    app.locals.markDraining?.();
     server.close(() => process.exit(0));
     server.closeIdleConnections?.();
     const force = setTimeout(() => {
       server.closeAllConnections?.();
       process.exit(0);
-    }, 10_000);
+    }, SHUTDOWN_TIMEOUT_MS);
     force.unref();
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));

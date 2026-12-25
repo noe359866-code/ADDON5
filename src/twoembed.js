@@ -3,9 +3,7 @@
 //
 // Es una SPA de cliente: el HTML del servidor casi nunca trae el medio, así
 // que el flujo es intentar una extracción directa del markup (algunos
-// espejos sí lo sirven) y, si no, servir el embed como enlace externo —
-// el mismo criterio que CineSrc. El espejo .skin se usa solo como respaldo
-// de la URL externa cuando la petición al .cc falla del todo.
+// espejos sí lo sirven) y, si no, devolver [] (embeds prohibidos).
 import { fetchText } from './http.js';
 import { parsePrefixedId } from './genericids.js';
 
@@ -83,5 +81,5 @@ export async function resolveTwoEmbed(type, rawId, opts = {}) {
     }];
   }
 
-  return [{ name: '2Embed', title, externalUrl: embedUrl }];
+  return [];
 }

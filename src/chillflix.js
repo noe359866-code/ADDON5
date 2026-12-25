@@ -9,8 +9,9 @@
 // responde un par de fuentes «advertise» (playbackToken con scope
 // advertise); eso se descarta siempre — sin fuentes reales no se entrega
 // nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?chillflix\.(?:lol|pw)\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -79,10 +80,10 @@ async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000,
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { method, headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { method, headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     let cookies = '';
@@ -112,19 +113,7 @@ function cleanHeaders(value) {
 function payloadStreams(payload, target, base) {
   if (!payload || isAdvertisePayload(payload)) return [];
   const sources = Array.isArray(payload.sources) ? payload.sources : [];
-  const subtitles = [];
-  const subSeen = new Set();
-  for (const sub of Array.isArray(payload.subtitles) ? payload.subtitles : []) {
-    const raw = typeof sub === 'string' ? sub : (sub?.file || sub?.url || '');
-    const url = publicUrl(String(raw), base);
-    if (!url || subSeen.has(url.href)) continue;
-    subSeen.add(url.href);
-    subtitles.push({
-      url: url.href,
-      language: String((typeof sub === 'object' && (sub.language || sub.label)) || 'Subtítulos'),
-    });
-    if (subtitles.length >= 6) break;
-  }
+  const subtitles = subtitleList(payload.subtitles, 'chillflix', base, 6);
 
   const streams = [];
   const seen = new Set();

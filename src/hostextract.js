@@ -1,5 +1,6 @@
 // Extractores de hosts de vídeo (Fastream, FileMoon, DoodStream, StreamTape,
-// Uqload, VOE) portados de latam_scrapper (TMaldonado460): la misma lógica de
+// Uqload, VOE y la familia JWPlayer empaquetado StreamWish/VidHide/Vimeos/
+// EarnVids/GoodStream/Lacloud) portados de latam_scrapper (TMaldonado460): la misma lógica de
 // desempaquetado P.A.C.K.E.R. y de decodificación VOE, adaptada a
 // `fetchText` (topes de cuerpo, trace) y a la convención de opts del repo.
 //
@@ -299,6 +300,98 @@ async function extractUqload(url, referer, opts) {
   return { url: match[1], label: 'Uqload' };
 }
 
+/* --------------------- StreamWish y familia JWPlayer --------------------- */
+// StreamWish, VidHide, EarnVids, GoodStream, Lacloud y Vimeos comparten
+// salida: reproductor JWPlayer con `file:` plano o empaquetado P.A.C.K.E.R.
+// con `var links = {"hls4": "…", …}` (PeliApi streamwish.resolver, Master-HLS
+// extractStreamWish/extractVidHide y esencial lib/resolvers). Se extrae el
+// candidato con evidencia (links hls*, file:, const src) del cuerpo crudo o
+// del desempaquetado —nunca ejecutando JS— y, si es un máster, se resuelve
+// su mejor variante como en Fastream/FileMoon. Sin candidato se prueba la
+// ruta /dl de DooPlay (hash de 32 hex impreso en la página).
+
+const STREAMWISH_HOST_RE =
+  /(streamwish|hlswish|embedwish|wishembed|wishfast|awish|sfastwish|streamhg|swishsrv|dhcplay|audinifer|dwish|strwish|hanerix|vibuxer|hglink|vidhide|filelions|luluvdo|morencius|minochinos|dintezuvio|dramiyos|vedonm|masukestin|earnvids|streamfort|vidnova|goodstream|gs\.one|lacloud|vimeos)/i;
+
+export function isStreamWishHost(host) {
+  return STREAMWISH_HOST_RE.test(String(host || ''));
+}
+
+const SW_AD_RE = /doubleclick|googlesyndication|adsystem|advert|popunder|\/ads?\//i;
+
+function swCandidate(corpus) {
+  if (!corpus) return null;
+  const linksBlock = corpus.match(/\blinks\s*=\s*\{([^}]*)\}/i)?.[1] || corpus;
+  for (const key of ['hls4', 'hls3', 'hls1', 'hls2']) {
+    const m = linksBlock.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`));
+    if (m && !SW_AD_RE.test(m[1])) return m[1];
+  }
+  const file = corpus.match(/\bfile\s*:\s*["']([^"']+)["']/)?.[1];
+  if (file && !SW_AD_RE.test(file)) return file;
+  const src = corpus.match(/\bconst\s+src\s*=\s*["']([^"']+)["']/)?.[1];
+  if (src && !SW_AD_RE.test(src)) return src;
+  return null;
+}
+
+function swQuotedMedia(corpus) {
+  if (!corpus) return null;
+  for (const m of corpus.matchAll(/["']((?:https?:)?\/\/[^"'\\\s]+\.(?:m3u8|mp4)(?:\?[^"'\\\s]*)?)["']/gi)) {
+    if (!SW_AD_RE.test(m[1])) return m[1];
+  }
+  return null;
+}
+
+async function extractStreamWish(url, referer, opts) {
+  // hglink.to es un redirector: el backend responde en vibuxer.com (esencial).
+  const target = new URL(url.href.replace('hglink.to', 'vibuxer.com'));
+  const ref = referer || target.origin;
+  const res = await getText(target.href, ref, opts);
+  if (!res) return null;
+  const baseForResolve = res.url || target.href;
+  const unpacked = unpackEval(res.text);
+
+  let raw = swCandidate(res.text) || swCandidate(unpacked);
+  if (!raw) raw = swQuotedMedia(unpacked);
+  if (!raw) {
+    const fileCode = target.pathname.match(/\/(?:e|d)\/([\w-]+)/)?.[1] || '';
+    const pageHash = res.text.match(/[0-9a-f]{32}/i)?.[0] || '';
+    if (fileCode && pageHash) {
+      const dl = await fetchText(
+        `${target.origin}/dl?op=view&file_code=${encodeURIComponent(fileCode)}&hash=${pageHash}&embed=1&referer=&adb=1&hls4=1`,
+        {
+          referer: target.href,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          timeoutMs: pageTimeout(opts),
+          fetchImpl: opts.fetchImpl,
+          trace: opts.trace,
+        },
+      );
+      if (dl) raw = dl.text.match(/https?:\/\/[^\s"'<]+\.m3u8[^\s"'<]*/i)?.[0] || null;
+    }
+  }
+  if (!raw) raw = swQuotedMedia(res.text);
+  if (!raw || SW_AD_RE.test(raw)) return null;
+
+  let media;
+  try {
+    media = new URL(raw.replace(/\\\//g, '/'), baseForResolve);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(media.protocol)) return null;
+  let origin = target.origin;
+  try { origin = new URL(baseForResolve).origin; } catch { /* se conserva el del embed */ }
+
+  let best = media.href;
+  let height;
+  if (/\.m3u8(?:$|[?#])/i.test(media.href)) {
+    const resolved = await resolveHlsMaster(media.href, `${origin}/`, opts);
+    best = resolved.url;
+    height = resolved.height;
+  }
+  return { url: best, label: hostLabelOf(url.href), height, referer: `${origin}/` };
+}
+
 /* ----------------------------------- VOE --------------------------------- */
 
 const VOE_EXTRA_DOMAINS = new Set([
@@ -426,6 +519,44 @@ async function extractVoe(url, referer, opts) {
   return null;
 }
 
+
+/* -------------------------------- Nupload -------------------------------- */
+// El .m3u8 se arma con una lista de números ofuscados (base64 → solo dígitos
+// → charCode = valor - 4495353) más una sesión `sesz`; el prefijo resuelto
+// redirige al CDN (portado de esencial-providers seriesflix).
+export function isNuploadHost(host) {
+  return String(host || '').includes('nupload');
+}
+
+async function extractNupload(url, referer, opts) {
+  const ref = 'https://nupload.my/';
+  const res = await getText(url.href, ref, opts);
+  if (!res) return null;
+  const html = res.text;
+  const loop = html.match(/var\s+([A-Za-z_$][\w$]*)\s*=\s*""\s*;\s*\1\.forEach/);
+  if (!loop) return null;
+  const arr = html.match(new RegExp(`${loop[1]}\\s*=\\s*\\[([^\\]]*)\\]`));
+  if (!arr) return null;
+  const values = arr[1].match(/"[^"]*"/g);
+  if (!values || !values.length) return null;
+  let prefix = '';
+  for (const value of values) {
+    const digits = b64Decode(value.slice(1, -1)).replace(/\D/g, '');
+    if (!digits) return null;
+    const code = parseInt(digits, 10) - 4495353;
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return null;
+    prefix += String.fromCharCode(code);
+  }
+  if (!/^https?:\/\//i.test(prefix)) return null;
+  const session = (html.match(/sesz\s*=\s*"([^"]+)"/) || [])[1] || '';
+  const target = session ? `${prefix}?s=${session}` : prefix;
+  const landed = await getText(target, ref, opts);
+  const finalUrl = landed && landed.url ? landed.url : target;
+  if (!landed && !/\.(?:m3u8|mp4)(?:[?#]|$)/i.test(target)) return null;
+  if (!/^https?:\/\//i.test(finalUrl)) return null;
+  return { url: finalUrl, label: 'Nupload', referer: ref };
+}
+
 /* ------------------------------ Dispatcher ------------------------------- */
 
 const HOST_EXTRACTORS = [
@@ -435,6 +566,8 @@ const HOST_EXTRACTORS = [
   { label: 'Uqload', test: isUqloadHost, fn: extractUqload },
   { label: 'Fastream', test: isFastreamHost, fn: extractFastream },
   { label: 'VOE', test: isVoeHost, fn: extractVoe },
+  { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
+  { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
 ];
 
 const HOST_LABELS = [
@@ -444,7 +577,13 @@ const HOST_LABELS = [
   [/streamtape|strtape|tape/i, 'Streamtape'],
   [/uqload/i, 'Uqload'],
   [/voe|smoki/i, 'VOE'],
-  [/streamwish|filemoon/i, 'Streamwish'],
+  [/vimeos/i, 'Vimeos'],
+  [/goodstream|gs\.one/i, 'GoodStream'],
+  [/vidhide|minochinos|dintezuvio|dramiyos/i, 'VidHide'],
+  [/lacloud/i, 'Lacloud'],
+  [/earnvids/i, 'EarnVids'],
+  [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
+  [/nupload/i, 'Nupload'],
 ];
 
 /** Etiqueta legible del host para nombrar el stream (o el hostname). */

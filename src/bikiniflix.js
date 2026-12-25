@@ -13,7 +13,7 @@
 // no lo lee): en ese caso se reintenta con la forma llana una sola vez.
 // Si ninguna de las dos da un directo utilizable se devuelve []: nunca se
 // entrega el embed ni una URL dudosa.
-import { fetchJson, fetchPage, mediaFormat, publicUrl, streamOf, streamDisplayName, knownHeightLabel } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, fetchPage, leftMs, mediaFormat, providerDeadlineAt, publicUrl, streamOf, streamDisplayName, knownHeightLabel, normalizeSubtitles } from './provider-common.js';
 import { parsePrefixedId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
@@ -50,7 +50,7 @@ async function identityFromTmdb(tmdbId, kind, opts) {
     if (token.startsWith('ey')) headers.Authorization = `Bearer ${token}`;
     else url.searchParams.set('api_key', token);
     const details = await fetchJson(url.href, {
-      headers, timeoutMs: opts.bikiniflixTimeoutMs || 6000, fetchImpl: opts.fetchImpl, trace: opts.trace,
+      headers, timeoutMs: cappedTimeoutMs(opts.bikiniflixTimeoutMs || 6000, providerDeadlineAt(opts, 10000)), fetchImpl: opts.fetchImpl, trace: opts.trace,
     }).catch(() => null);
     if (details && typeof details === 'object') {
       const english = String(details.title || details.name || '').trim();
@@ -100,15 +100,7 @@ export function extractBikiniflix(data) {
   if (!raw) return null;
   const url = publicUrl(raw, BIKINIFLIX_MEDIA);
   if (!url || !/^https?:$/.test(url.protocol)) return null;
-  const subtitles = [];
-  for (const caption of Array.isArray(data.captions) ? data.captions : []) {
-    if (!caption || typeof caption.url !== 'string') continue;
-    const subUrl = publicUrl(caption.url.trim(), BIKINIFLIX_MEDIA);
-    if (!subUrl) continue;
-    const lang = String(caption.language || caption.lang || 'und').trim() || 'und';
-    subtitles.push({ url: subUrl.href, lang, label: lang });
-    if (subtitles.length >= 16) break;
-  }
+  const subtitles = normalizeSubtitles(data.captions, 'bikiniflix', BIKINIFLIX_MEDIA, 16);
   return { url: url.href, subtitles };
 }
 
@@ -119,7 +111,7 @@ async function masterQuality(url, headers, opts) {
   try {
     const text = await fetchPage(url, {
       headers,
-      timeoutMs: Math.min(Number(opts.bikiniflixTimeoutMs) || 3000, 3000),
+      timeoutMs: cappedTimeoutMs(Math.min(Number(opts.bikiniflixTimeoutMs) || 3000, 3000), providerDeadlineAt(opts, 10000)),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
     });
@@ -136,10 +128,13 @@ async function masterQuality(url, headers, opts) {
 
 /** Extractor directo de Bikiniflix; sin directo utilizable devuelve []. */
 export async function resolveBikiniflix(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const generic = parseBikiniflixId(rawId, type);
   if (!generic || generic.slug) return [];
-  const identity = await identityOf(generic, opts);
+  const identity = await identityOf(generic, scoped);
   if (!identity?.tmdbId || !identity.title || !/^tt\d{6,12}$/.test(identity.imdbId || '')) return [];
+  if (leftMs(deadlineAt) <= 0) return [];
   const headers = { 'User-Agent': UA, Referer: `${BIKINIFLIX_SITE}/`, Origin: BIKINIFLIX_SITE };
   const timeoutMs = opts.bikiniflixTimeoutMs || 6000;
   const base = generic.kind === 'series'
@@ -150,15 +145,15 @@ export async function resolveBikiniflix(type, rawId, opts = {}) {
   if (identity.year) query.set('year', String(identity.year));
   query.set('imdb', identity.imdbId);
   const ask = async (qs) => fetchJson(`${base}?${qs}`, {
-    headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace,
+    headers, timeoutMs: cappedTimeoutMs(timeoutMs, deadlineAt), fetchImpl: opts.fetchImpl, trace: opts.trace,
   }).catch(() => null);
   // Como el reproductor (format=png); si viene codificado en imágenes, la
   // forma llana una vez. Cualquier otra respuesta inútil → [].
   let found = extractBikiniflix(await ask(`format=png&${query}`));
-  if (!found) found = extractBikiniflix(await ask(`${query}`));
+  if (!found && leftMs(deadlineAt) > 0) found = extractBikiniflix(await ask(`${query}`));
   if (!found) return [];
   const format = mediaFormat(found.url)?.format || '';
-  const quality = format === 'HLS' ? await masterQuality(found.url, headers, opts) : '';
+  const quality = format === 'HLS' && leftMs(deadlineAt) > 200 ? await masterQuality(found.url, headers, scoped) : '';
   const stream = streamOf({
     site: 'bikiniflix', url: found.url, format, quality,
     kind: generic.kind, season: generic.season, episode: generic.episode,

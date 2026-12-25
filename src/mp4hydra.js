@@ -1,4 +1,4 @@
-import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { heightLabel, mediaFormat, publicUrl, streamDisplayName } from './provider-common.js';
 // MP4Hydra (mp4hydra.org / mp4hydra.top) — buscador de películas por título.
 // Port del sourcerer de sussy-code/providers: /search?q= → slug → POST
 // /info2 con [{s,t:'movie'}] → {playlist, servers}. Solo películas (el sitio
@@ -27,7 +27,9 @@ export function parseMp4HydraId(rawId, type) {
   const watch = raw.match(WATCH_URL);
   if (watch) {
     const host = /^https?:\/\/(?:www\.)?(mp4hydra\.(?:org|top))/i.exec(raw);
-    return { slug: decodeURIComponent(watch[1]), base: `https://${host[1]}` };
+    let slug;
+    try { slug = decodeURIComponent(watch[1]); } catch { slug = watch[1]; }
+    return { slug, base: `https://${host[1]}` };
   }
   const alias = raw.match(/^mp4hydra:(.+)$/i);
   if (alias) {
@@ -104,10 +106,15 @@ function collectStreams(info, base, opts) {
   const seen = new Set();
   const label = typeof entry.label === 'string' && entry.label ? (heightLabel(entry.label) || entry.label) : '';
   for (const server of ordered) {
-    const url = /^https?:\/\//.test(entry.src) ? entry.src : `${server}${entry.src}`;
+    const parsed = publicUrl(entry.src, server);
+    if (!parsed) continue;
+    const url = parsed.href;
     if (seen.has(url)) continue;
     seen.add(url);
     const fmt = mediaFormat(url)?.format || '';
+    // Sin evidencia de formato ni etiqueta declarada no se entrega: sería
+    // anunciar un medio del que no sabemos nada.
+    if (!fmt && !label) continue;
     streams.push({
       name: streamDisplayName(['MP4Hydra', label || fmt]),
       title: streamDisplayName(['Película', label || fmt]),

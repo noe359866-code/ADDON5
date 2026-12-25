@@ -15,8 +15,9 @@
 // «citadel»), con doblajes Hindi/Tamil/Kannada etiquetados en la calidad
 // («720p | Hindi») — se conservan con su idioma para el filtro de idiomas.
 // Sin pase solo responde Levi; sin fuentes no se entrega nada (sin embeds).
+import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?moanatv\.live\/(?:beta\/)?(?:movie|tv|title)\/(\d{1,10})(?:[-/?#]|$)/i;
@@ -142,10 +143,10 @@ async function fetchMoana(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
   try {
-    const res = await doFetch(String(url), { headers, signal: controller.signal });
+    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
     if (!res || typeof res.status !== 'number') return null;
     let text = '';
-    if (typeof res.text === 'function') text = (await res.text()).slice(0, 4194304);
+    text = await readTextTruncated(res, 4194304);
     let payload = null;
     try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
     return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
@@ -158,22 +159,14 @@ async function fetchMoana(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
 }
 
 function cleanSubtitles(list, site) {
-  const out = [];
-  const seen = new Set();
-  for (const sub of list || []) {
-    if (!sub || typeof sub !== 'object') continue;
+  const filtered = (Array.isArray(list) ? list : []).filter((sub) => {
+    if (!sub || typeof sub !== 'object') return false;
     const raw = String(sub.url || sub.file || '').trim();
-    if (!/^https?:\/\//i.test(raw)) continue;
+    if (!/^https?:\/\//i.test(raw)) return false;
     // qqqcdn.cloud (subtítulos de Armin) está tras un desafío de Cloudflare.
-    if (/qqqcdn\.cloud/i.test(raw)) continue;
-    const url = publicUrl(raw, site);
-    if (!url || seen.has(url.href)) continue;
-    seen.add(url.href);
-    const language = String(sub.language || sub.lang || sub.label || 'Subtítulos').trim() || 'Subtítulos';
-    out.push({ url: url.href, language });
-    if (out.length >= 6) break;
-  }
-  return out;
+    return !/qqqcdn\.cloud/i.test(raw);
+  });
+  return subtitleList(filtered, 'moanatv', site, 6);
 }
 
 function sourceCandidates(source) {
