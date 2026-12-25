@@ -13,7 +13,7 @@ import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
 import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
-import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
+import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, resolutionLabel, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -232,7 +232,7 @@ function moanaFetch() {
       return json({ sources: [{ url: 'https://kaembed.net/embed-ab12cd.html', type: 'hls', quality: '720p' }], subtitles: [] });
     }
     if (url.pathname === '/embed-ab12cd.html') {
-      return textResponse('<script>var src="https://cdn.moana.example/armin/pl.m3u8?tok=9"</script>');
+      return textResponse('<script>var cfg="https:\\/\\/cdn.moana.example\\/armin\\/pl.m3u8?tok=9\\u0026x=1";</script>');
     }
     if (url.pathname === '/api/provider') {
       return json({
@@ -258,7 +258,7 @@ test('MoanaTV directo: tokens por servidor, señuelo filtrado, Armin y Levi con 
   assert.ok(out.length >= 3, `salidas: ${out.length}`);
   assert.ok(out.some((s) => s.name.includes('Mikasa') && s.url.endsWith('/mikasa/master.m3u8')));
   assert.ok(!out.some((s) => s.url.includes('watch-on-moanatv')), 'el señuelo nunca se entrega');
-  assert.ok(out.some((s) => s.name.includes('Armin') && s.url.includes('/armin/pl.m3u8')));
+  assert.ok(out.some((s) => s.name.includes('Armin') && s.url.includes('/armin/pl.m3u8?tok=9&x=1')), 'Armin: firmada escapada en JSON se extrae y se limpia');
   const hindi = out.filter((s) => s.audioLanguage === 'hi');
   assert.equal(hindi.length, 1, 'un solo Hindi (el mejor)');
   assert.ok(hindi[0].url.endsWith('/levi/hi.mp4'));
@@ -703,4 +703,46 @@ test('ZXCStream responde por la vía del resolver (registrado)', async () => {
   });
   assert.ok(out.length, 'ZXCStream registrado en el resolver');
   assert.ok(out.every((s) => s.url && !s.externalUrl));
+});
+
+
+// ——— Formato/calidad bien formados: sin evidencia no se afirma HLS ———
+
+test('resolutionLabel: un año o texto arbitrario no se convierte en calidad', () => {
+  assert.equal(resolutionLabel(2), '720p');
+  assert.equal(resolutionLabel('2'), '720p');
+  assert.equal(resolutionLabel(1080), '1080p');
+  assert.equal(resolutionLabel('720'), '720p');
+  assert.equal(resolutionLabel('720p'), '720p');
+  assert.equal(resolutionLabel('2024'), '');
+  assert.equal(resolutionLabel('movie 2024'), '');
+  assert.equal(resolutionLabel('movie 2024 720p'), '720p');
+  assert.equal(resolutionLabel('server-12345'), '');
+  assert.equal(resolutionLabel(5), '');
+  assert.equal(resolutionLabel('default'), '');
+});
+
+test('ZXCStream: enlace opaco sin tipo no se etiqueta HLS; con tipo hls sí', async () => {
+  const inner = zxcFetch('r1.zxcstream.xyz');
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/backend_/servers/athena')) {
+      return json({
+        success: true,
+        links: [
+          { link: 'https://cdn.zxc.example/opaque-a', type: '', resolution: '2024' },
+          { link: 'https://cdn.zxc.example/opaque-b', type: 'hls', resolution: 2 },
+        ],
+      });
+    }
+    return inner.fetchImpl(input, init);
+  };
+  const out = await resolveZxcStream('movie', 'zxcstream:278', { fetchImpl, zxcBase: 'https://r1.zxcstream.xyz' });
+  const opaque = out.find((s) => s.url.endsWith('opaque-a'));
+  assert.ok(opaque, 'el enlace opaco se entrega');
+  assert.ok(!opaque.name.includes('HLS'), 'sin evidencia no se afirma HLS');
+  assert.ok(!opaque.name.includes('2024'), 'el año no se convierte en calidad');
+  const typed = out.find((s) => s.url.endsWith('opaque-b'));
+  assert.ok(typed && typed.name.includes('HLS'), 'el tipo declarado hls sí etiqueta HLS');
+  assert.ok(typed.name.includes('720p'));
 });
