@@ -1,0 +1,98 @@
+name: Diagnosticar Beamup
+
+# Diagnóstico puntual: registra la clave efímera (igual que el despliegue),
+# la autoriza con sync-github-keys y vuelca por anotación el estado de la app
+# en Beamup (ps, config, dominios, logs) y las respuestas del borde. Se borra
+# en cuanto se termina de diagnosticar; no despliega nada.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagnose-beamup-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    name: Diagnóstico Beamup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.BEAMUP_GH_TOKEN }}
+      PUBLIC_HOST: a.baby-beamup.club
+      BEAMUP_GITHUB_USER: ${{ github.repository_owner }}
+      BEAMUP_PROJECT: addon5
+      APP_NAME: 7e2a912be9c9-addon5
+      APP_URL: https://7e2a912be9c9-addon5.baby-beamup.club
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instalar beamup-cli
+        run: npm install -g beamup-cli --no-audit --no-fund --silent
+
+      - name: Crear clave SSH efímera
+        id: key
+        run: node scripts/beamup-deploy.js register
+
+      - name: Autorizar la clave en Beamup
+        run: node scripts/beamup-sync-keys.js
+
+      - name: Volcar estado de Beamup
+        env:
+          SSH_OPTS: -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20
+        run: |
+          set +e
+          {
+            echo "### fecha (UTC): $(date -u)"
+            echo
+            echo "### ps:list"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" ps:list 2>&1
+            echo
+            echo "### ps:report $APP_NAME"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" ps:report "$APP_NAME" 2>&1
+            echo
+            echo "### report $APP_NAME"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" report "$APP_NAME" 2>&1
+            echo
+            echo "### config $APP_NAME"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" config "$APP_NAME" 2>&1
+            echo
+            echo "### domains:report $APP_NAME"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" domains:report "$APP_NAME" 2>&1
+            echo
+            echo "### events:list $APP_NAME"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" events:list "$APP_NAME" 2>&1
+            echo
+            echo "### logs $APP_NAME (ultimas 300 lineas)"
+            ssh $SSH_OPTS "dokku@$PUBLIC_HOST" logs "$APP_NAME" -n 300 2>&1
+            echo
+            echo "### curl manifest desde el runner"
+            curl -sS -D - --max-time 25 "$APP_URL/manifest.json" 2>&1 | head -n 40
+            echo
+            echo "### curl /health desde el runner"
+            curl -sS -D - --max-time 25 "$APP_URL/health" 2>&1 | head -n 40
+            echo
+            echo "### curl borde base baby-beamup.club"
+            curl -sS -D - --max-time 25 "https://baby-beamup.club" 2>&1 | head -n 20
+          } > /tmp/diag.txt 2>&1
+          cat /tmp/diag.txt
+          echo
+          echo "=== ANOTACIÓN (tail) ==="
+          tail -n 90 /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-tail.txt
+          msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-tail.txt)
+          echo "::error::DIAGNOSTICO BEAMUP (tail): $msg"
+
+      - name: Revocar la clave efímera
+        if: always()
+        env:
+          BEAMUP_KEY_ID: ${{ steps.key.outputs.key_id }}
+        run: node scripts/beamup-deploy.js revoke
