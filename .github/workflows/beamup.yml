@@ -121,8 +121,11 @@ jobs:
         id: deploy
         env:
           # Clave efímera para el push; identidades y keepalive fijos para no
-          # cortar el canal SSH mientras Dokku construye la imagen.
-          GIT_SSH_COMMAND: ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+          # cortar el canal SSH mientras Dokku construye la imagen. El build
+          # puede pasar minutos sin emitir salida (caché fría): con
+          # ServerAliveCountMax=4 el runner colgaba a los ~60 s de silencio y
+          # el push moría a mitad de build; se toleran ~5 min de silencio.
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o TCPKeepAlive=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=20
         run: |
           git remote add beamup "${{ steps.key.outputs.remote_url }}"
           # -f porque Beamup espera `HEAD:master` y el runner hace checkout
@@ -138,7 +141,10 @@ jobs:
               echo "pushed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            if grep -q "Permission denied (publickey)" "$ultimo"; then
+            # "Permission denied" a secas: el listado de métodos entre
+            # paréntesis varía (publickey,password,…) y el patrón exacto
+            # anterior dejaba pasar ese caso sin re-sincronizar la clave.
+            if grep -qi "permission denied" "$ultimo"; then
               echo "::warning::Beamup aún no autoriza la clave: se vuelve a pedir sync-github-keys antes de reintentar."
               node scripts/beamup-sync-keys.js || true
             fi
@@ -154,13 +160,21 @@ jobs:
             tail -n 40 "$ultimo"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # La misma cola como anotación: queda visible en la vista del run
+          # (y vía API) sin tener que descargar el log completo del job.
+          cola=$(tail -n 15 "$ultimo" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{ printf "%s%s", sep, $0; sep = "%0A" }')
+          echo "::error::El push a Beamup falló tras 3 intentos. Última salida: $cola"
           exit 1
 
       - name: Comprobar manifiesto publicado
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
         run: |
-          curl --retry 12 --retry-delay 5 --retry-all-errors --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
+          # Tras un push con build en frío la app puede tardar minutos en
+          # responder (502 mientras Dokku construye/levanta): la ventana
+          # anterior (~60 s) se agotaba con el despliegue aún en curso y el
+          # job salía en rojo aunque hubiera entrado bien. ~5 min de margen.
+          curl --retry 30 --retry-delay 10 --retry-all-errors --max-time 20 --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
           node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); if (!/^https:\/\/[^/]+\.[^/]+\/assets\/logo\.png$/.test(m.logo||"")) { console.error("logo absoluto inválido (host interno):", m.logo); process.exit(1); } if (!/^https:\/\/[^/]+\.[^/]+\/assets\/hero\.jpg$/.test(m.background||"")) { console.error("fondo absoluto inválido:", m.background); process.exit(1); } console.log(m.id, m.version, m.logo);'
 
       - name: Revocar la clave efímera
