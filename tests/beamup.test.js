@@ -13,7 +13,9 @@ test('Beamup usa el proceso web, Node 22 y el puerto del entorno', () => {
   assert.equal(lock.packages[''].engines.node, '22.x');
   const server = read('../src/index.js');
   assert.match(server, /process\.env\.PORT/);
-  assert.match(server, /process\.env\.HOST \|\| '0\.0\.0\.0'/);
+  // Bind validado: un HOST loopback/hostname en el contenedor dejaría la app
+  // inalcanzable tras el proxy (504); bindHostOr solo honra IPs literales.
+  assert.match(server, /bindHostOr\(process\.env\.HOST, '0\.0\.0\.0'\)/);
 });
 
 test('el manifiesto de Beamup conserva solo el recurso stream', () => {

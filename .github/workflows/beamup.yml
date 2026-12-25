@@ -29,7 +29,7 @@ jobs:
   deploy:
     name: Publicar add-on
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.BEAMUP_GH_TOKEN }}
       # Sin variables que configurar: valores fijos (los mismos defaults de
@@ -174,7 +174,23 @@ jobs:
           # responder (502 mientras Dokku construye/levanta): la ventana
           # anterior (~60 s) se agotaba con el despliegue aún en curso y el
           # job salía en rojo aunque hubiera entrado bien. ~5 min de margen.
-          curl --retry 30 --retry-delay 10 --retry-all-errors --max-time 20 --fail --silent --show-error "$BEAMUP_URL/manifest.json" -o /tmp/beamup-manifest.json
+          # Diagnóstico por intento (sin --fail: que se lea el código): un 504
+          # sostenido es el proxy sin respuesta del contenedor (app caída, en
+          # bucle de arranque o aún sin desplegar); la cabecera Server dice
+          # quién responde (nginx de Dokku vs. borde de Beamup).
+          codigo="000"; servidor=""
+          for intento in $(seq 1 30); do
+            codigo=$(curl --silent --max-time 15 -D /tmp/beamup-headers.txt -o /tmp/beamup-manifest.json -w '%{http_code}' "$BEAMUP_URL/manifest.json" || true)
+            servidor=$(grep -i '^server:' /tmp/beamup-headers.txt 2>/dev/null | tr -d '\r' | head -n 1 || true)
+            echo "manifiesto intento $intento/30: HTTP $codigo ${servidor}"
+            if [ "$codigo" = "200" ]; then break; fi
+            sleep 10
+          done
+          if [ "$codigo" != "200" ]; then
+            salud=$(curl --silent --max-time 15 -o /dev/null -w '%{http_code}' "$BEAMUP_URL/health" || true)
+            echo "::error::El manifiesto no dio 200 tras 30 intentos ($BEAMUP_URL): ultimo HTTP $codigo, ${servidor:-sin cabecera Server}, /health=$salud. Si el push entró, la app no responde tras el proxy de Beamup (revisa logs: ssh dokku@$PUBLIC_HOST logs <app> — confirmado si falta la linea 'sirviendo en')."
+            exit 1
+          fi
           node -e 'const m=require("/tmp/beamup-manifest.json"); if (!m.resources.includes("stream") || m.catalogs.length) process.exit(1); if (!/^https:\/\/[^/]+\.[^/]+\/assets\/logo\.png$/.test(m.logo||"")) { console.error("logo absoluto inválido (host interno):", m.logo); process.exit(1); } if (!/^https:\/\/[^/]+\.[^/]+\/assets\/hero\.jpg$/.test(m.background||"")) { console.error("fondo absoluto inválido:", m.background); process.exit(1); } console.log(m.id, m.version, m.logo);'
 
       - name: Revocar la clave efímera

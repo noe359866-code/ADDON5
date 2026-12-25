@@ -26,10 +26,12 @@ import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
 import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment } from './languages.js';
-import { envInt, envIntOrUndefined, httpBaseOr, parseLogLevel, sanitizePathForLog } from './config.js';
+import { bindHostOr, envInt, envIntOrUndefined, httpBaseOr, parseLogLevel, sanitizePathForLog } from './config.js';
 
 const PORT = envInt(process.env.PORT, 7000, { min: 1, max: 65535 });
-const HOST = process.env.HOST || '0.0.0.0';
+// Bind seguro en PaaS: un HOST loopback/hostname inalcanzable dejaría el
+// proceso vivo pero inalcanzable tras el proxy (504 sostenido); ver config.js.
+const HOST = bindHostOr(process.env.HOST, '0.0.0.0');
 const GNULAHD_BASE = httpBaseOr(process.env.GNULAHD_BASE, 'https://ww3.gnulahd.nu');
 const GNULAHD_TIMEOUT_MS = envInt(process.env.GNULAHD_TIMEOUT_MS, 8000, { min: 1, max: 60000 });
 const FOURMOVIE_BASE = httpBaseOr(process.env.FOURMOVIE_BASE, 'https://4movie.in');
