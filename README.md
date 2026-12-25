@@ -267,6 +267,7 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
 | Película/serie Pelis182 | `pelis182:tt0137523` / `pelis182:tt0944947:1:1` (búsqueda por título) |
 | Película/serie SeriesFlix | `seriesflix:tt0137523` / `seriesflix:tt0944947:1:1` (sondeo por slug) |
+| Película/serie Hackstore | `hackstore:tt0137523` / `hackstore:tt0944947:1:1` (API `wp-api/v1` por título TMDB) |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -571,6 +572,8 @@ de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
 (blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
 `single/episodes/list`, embeds Latino/Castellano a directo). Base con `CINECALIDAD_BASE`.
 
+**Hackstore** (`hackstore.mx`): WordPress con la misma API `/wp-api/v1` (verificada: `search?postType=any&q=` y `player?postId=&demo=0`). Los embeds de idioma «latino» (incluido «latino - inglés» dual) se resuelven a directo con el motor compartido; los servidores vimeos/voe/videoapp los extrae hostextract. Base con `HACKSTORE_BASE`.
+
 **Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
 `article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
 los reproductores de la ficha como botones `data-iframe` (con salto a la tarjeta
@@ -705,7 +708,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -743,6 +746,7 @@ proxy no conserva ningún host reconocible.
 | `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
 | `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
 | `SERIESFLIX_BASE` | `https://seriesflixhd.casa` | Base de SeriesFlix |
+| `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |
 | `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (página de la que se extrae el medio directo) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |

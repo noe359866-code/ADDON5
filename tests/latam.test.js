@@ -115,7 +115,7 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
 });
 
 test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
-  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie', 'entrepeliculas', 'megadede', 'sololatino', 'cinecalidad', 'pelis182', 'seriesflix']) {
+  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie', 'entrepeliculas', 'megadede', 'sololatino', 'cinecalidad', 'pelis182', 'seriesflix', 'hackstore']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -606,6 +606,71 @@ test('CineCalidad: misma API wp-api que LaMovie (search + player Latino)', async
   assert.equal(mine[0].name, 'CineCalidad · Latino · 1080p · HLS');
   assert.equal(mine[0].url, 'https://cdncc.example/hls/high.m3u8');
   assert.ok(!calls.some((c) => String(c.url).includes('ccSub')), 'el subtitulado ni se pide');
+});
+
+test('Hackstore película: API wp-api de hackstore.mx, solo embed Latino (dual) a directo', async () => {
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'hackstore.mx/wp-api/v1/search': () => json({
+      data: { posts: [{ _id: '151421', type: 'movies', title: 'Fight Club (1999)', slug: 'fight-club-1999' }] },
+    }),
+    'hackstore.mx/wp-api/v1/player': (url) => (url.searchParams.get('postId') === '151421'
+      ? json({
+        data: {
+          embeds: [
+            { url: 'https://hlswish.com/e/hsDual', language: 'Latino - Inglés', lang: 'latino - inglés', quality: 'Dual 1080p' },
+            { url: 'https://hlswish.com/e/hsSub', language: 'Subtitulado', lang: 'subtitulado', quality: '720p' },
+          ],
+        },
+      })
+      : json({ data: { embeds: [] } })),
+    'hlswish.com/e/hsDual': packEval('var links={"hls4":"https://cdnhs.example/hls/master.m3u8"};', ['https://cdnhs.example/hls/master.m3u8', 'hls4']),
+    'hlswish.com/e/hsSub': packEval('file:"https://cdnhs.example/sub.mp4";', ['https://cdnhs.example/sub.mp4', 'file']),
+    'cdnhs.example/hls/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['hackstore'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Hackstore'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.match(mine[0].name, /Latino/);
+  assert.equal(mine[0].url, 'https://cdnhs.example/hls/high.m3u8');
+  assert.ok(!calls.some((c) => String(c.url).includes('hsSub')), 'el subtitulado ni se pide');
+});
+
+test('Hackstore serie: episodes/list elige S01E01 y sale a directo', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'hackstore.mx/wp-api/v1/search': () => json({
+      data: { posts: [{ _id: '880', type: 'tvshows', title: 'Game of Thrones (2011)', slug: 'game-of-thrones-2011' }] },
+    }),
+    'hackstore.mx/wp-api/v1/single/episodes/list': () => json({
+      data: { posts: [
+        { _id: '881', season_number: 1, episode_number: 1 },
+        { _id: '882', season_number: 1, episode_number: 2 },
+      ] },
+    }),
+    'hackstore.mx/wp-api/v1/player': (url) => (url.searchParams.get('postId') === '881'
+      ? json({ data: { embeds: [{ url: 'https://hlswish.com/e/hsEp1', lang: 'latino', quality: '720p' }] } })
+      : json({ data: { embeds: [] } })),
+    'hlswish.com/e/hsEp1': packEval('var links={"hls4":"https://cdnhs.example/ep1/master.m3u8"};', ['https://cdnhs.example/ep1/master.m3u8', 'hls4']),
+    'cdnhs.example/ep1/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['hackstore'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Hackstore'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.match(mine[0].url, /cdnhs\.example\/ep1\//);
+});
+
+test('Hackstore: título sin coincidencia (score bajo el umbral) no entrega nada', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'hackstore.mx/wp-api/v1/search': () => json({
+      data: { posts: [{ _id: '999', type: 'movies', title: 'Otra Película (2005)', slug: 'otra-pelicula-2005' }] },
+    }),
+    'hackstore.mx/wp-api/v1/player': () => json({ data: { embeds: [{ url: 'https://hlswish.com/e/hsBad', lang: 'latino', quality: '1080p' }] } }),
+    'hlswish.com/e/hsBad': packEval('var links={"hls4":"https://cdnbad.example/master.m3u8"};', ['https://cdnbad.example/master.m3u8', 'hls4']),
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['hackstore'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('Hackstore')).length, 0);
 });
 
 test('Pelis182 película: tarjeta por score + botones data-iframe Latino', async () => {
