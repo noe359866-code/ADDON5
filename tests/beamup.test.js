@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -61,6 +61,15 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   // post-push moría en el despliegue real.
   assert.doesNotMatch(workflow, /\[A-Za-z0-9\.-\]\+/);
   assert.match(workflow, /\[A-Za-z0-9-\]\+\)\\\.\./);
+});
+
+test('no hay Dockerfile en la raíz: Beamup/Dokku lo prioriza sobre el buildpack', () => {
+  // Un `Dockerfile` en la raíz hace que Dokku buildee por Docker en vez de usar
+  // el buildpack de Node (herokuish): el contenedor no encuentra `/start` y
+  // cae en bucle, y el borde de Beamup responde 504 sostenido. El de este
+  // repositorio es solo un ejemplo para otros PaaS.
+  assert.equal(existsSync(new URL('../Dockerfile', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../Dockerfile.example', import.meta.url)), true);
 });
 
 test('los scripts de Beamup registran y revocan la clave efímera vía la API de GitHub', () => {

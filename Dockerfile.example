@@ -1,0 +1,32 @@
+# Imagen mínimal para PaaS con Docker (Fly.io, Railway, Cloud Run, Render con
+# runtime Docker…). Es un EJEMPLO: no debe estar en la raíz del repositorio.
+#
+# Beamup/Dokku detecta cualquier `Dockerfile` en la raíz y lo prioriza sobre el
+# buildpack automático de Node (herokuish). El contenedor resultante no encuentra
+# el arranque del buildpack y cae en bucle con `Cannot find module '/start'`,
+# que se ve como 504 sostenido en el borde de Beamup. Para desplegar en Beamup
+# usa el buildpack (Procfile) y deja este archivo fuera de la raíz; para otros
+# PaaS: `docker build -f Dockerfile.example -t raptor .`
+#
+# Solo dependencias de producción: la web sirve hls.js desde node_modules, así
+# que el paquete debe venir completo.
+FROM node:22-alpine
+
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY src ./src
+COPY public ./public
+COPY manifest.json ./
+COPY scripts/healthcheck.js ./scripts/healthcheck.js
+
+USER node
+EXPOSE 7000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "scripts/healthcheck.js"]
+
+CMD ["node", "src/index.js"]

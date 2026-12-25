@@ -22,7 +22,7 @@ jobs:
   diagnose:
     name: Diagnóstico Beamup
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ secrets.BEAMUP_GH_TOKEN }}
       PUBLIC_HOST: a.baby-beamup.club
@@ -93,6 +93,34 @@ jobs:
           tail -n 90 /tmp/diag.txt | sed -e 's/%/%25/g' -e 's/\r//g' > /tmp/diag-tail.txt
           msg=$(awk '{ printf "%s%s", sep, $0; sep = "%0A" }' /tmp/diag-tail.txt)
           echo "::error::DIAGNOSTICO BEAMUP (tail): $msg"
+
+      - name: Desplegar de prueba a Beamup
+        env:
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o TCPKeepAlive=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=20
+          SSH_OPTS: -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20
+        run: |
+          # Push de prueba con el mismo mecanismo que el despliegue real:
+          # buildpack de Node (ya sin Dockerfile en la raíz) y cabecera de
+          # keepalive para no cortar el canal durante el build.
+          set +e
+          git remote add beamup "${{ steps.key.outputs.remote_url }}"
+          echo "### git push HEAD:master"
+          git push --force --progress beamup HEAD:master 2>&1 | tail -n 40
+          estado=${PIPESTATUS[0]}
+          echo "push exit=$estado"
+          codigo="000"
+          for intento in $(seq 1 24); do
+            codigo=$(curl --silent --max-time 15 -D /tmp/h.txt -o /tmp/manifest-prueba.json -w '%{http_code}' "$APP_URL/manifest.json" || true)
+            servidor=$(grep -i '^server:' /tmp/h.txt 2>/dev/null | tr -d '\r' | head -n 1 || true)
+            echo "manifiesto intento $intento/24: HTTP $codigo ${servidor}"
+            [ "$codigo" = "200" ] && break
+            sleep 10
+          done
+          echo
+          echo "### logs tras el push (tail)"
+          ssh $SSH_OPTS "dokku@$PUBLIC_HOST" logs "$APP_NAME" -n 60 2>&1
+          echo
+          echo "::error::DESPLIEGUE PRUEBA: push=$estado ultimo HTTP=$codigo ${servidor}"
 
       - name: Revocar la clave efímera
         if: always()

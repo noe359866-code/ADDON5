@@ -117,10 +117,16 @@ En Stremio, instala `https://<tu-dominio>/manifest.json`. `render.yaml` sigue
 preparado para Render con health check en `/health`. Los enlaces de reproducción
 se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
 
-Con Docker (Fly.io, Railway, Cloud Run…): `docker build -t raptor .` y
-`docker run --rm -p 7000:7000 -e PORT=7000 raptor`. La imagen es
+Con Docker (Fly.io, Railway, Cloud Run…): `docker build -f Dockerfile.example -t raptor .`
+y `docker run --rm -p 7000:7000 -e PORT=7000 raptor`. La imagen es
 `node:22-alpine`, corre como usuario `node` y trae healthcheck contra
 `/ready` (`node scripts/healthcheck.js`).
+
+**No subas un `Dockerfile` a la raíz** (por eso el de este repositorio es
+`Dockerfile.example`): Beamup/Dokku lo detecta y lo prioriza sobre el buildpack
+automático de Node, y el contenedor arranca con `Cannot find module '/start'`,
+que en el borde se ve como **504 sostenido**. Beamup usa el `Procfile`
+(`web: npm start`); Render sigue el `runtime: node` del `render.yaml`.
 
 ### Interfaz web
 
