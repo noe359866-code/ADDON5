@@ -8,6 +8,8 @@
 // penalizando secuelas y años distintos) y solo se acepta por encima del
 // umbral: sin coincidencia clara no se entrega nada. De los embeds solo se
 // resuelven Latino/Castellano, extraídos a directo con hostextract.
+// El motor es genérico (resolveWpApiProvider): CineCalidad usa la misma API
+// sobre otro origen (ver cinecalidad.js).
 import { extractHostStream } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
@@ -72,29 +74,29 @@ function apiHeaders(api) {
   return { Referer: `${origin}/`, Accept: 'application/json' };
 }
 
-async function apiJson(api, path, opts) {
+async function apiJson(api, path, opts, timeoutOpt = 'lamovieTimeoutMs') {
   return fetchJson(`${api}${path}`, {
     headers: apiHeaders(api),
-    timeoutMs: cappedTimeoutMs(opts.lamovieTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
+    timeoutMs: cappedTimeoutMs(opts[timeoutOpt] || 6000, providerDeadlineAt(opts, 10000)),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   }).catch(() => null);
 }
 
-async function searchPosts(api, keyword, opts) {
+async function searchPosts(api, keyword, opts, timeoutOpt) {
   const q = String(keyword || '').slice(0, LAMOVIE_MAX_KEYWORD);
   if (!q.trim()) return [];
-  const resp = await apiJson(api, `/search?postType=any&q=${encodeURIComponent(q)}&postsPerPage=20`, opts);
+  const resp = await apiJson(api, `/search?postType=any&q=${encodeURIComponent(q)}&postsPerPage=20`, opts, timeoutOpt);
   const posts = resp?.data?.posts;
   return Array.isArray(posts) ? posts : [];
 }
 
-async function findPostId(api, info, kind, opts) {
+async function findPostId(api, info, kind, opts, timeoutOpt) {
   const wanted = kind === 'series' ? 'tvshows' : 'movies';
   const names = [...new Set((info.names || []).filter(Boolean))];
   for (const keyword of names) {
     if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
-    const posts = await searchPosts(api, keyword, opts);
+    const posts = await searchPosts(api, keyword, opts, timeoutOpt);
     let best = null;
     for (const post of posts) {
       if (!post || post.type !== wanted || post._id == null) continue;
@@ -106,11 +108,12 @@ async function findPostId(api, info, kind, opts) {
   return null;
 }
 
-async function findEpisodeId(api, showId, season, episode, opts) {
+async function findEpisodeId(api, showId, season, episode, opts, timeoutOpt) {
   const resp = await apiJson(
     api,
     `/single/episodes/list?_id=${encodeURIComponent(showId)}&season=${season}&page=1&postsPerPage=50`,
     opts,
+    timeoutOpt,
   );
   const posts = resp?.data?.posts;
   if (!Array.isArray(posts)) return null;
@@ -125,9 +128,9 @@ function embedHeight(quality) {
   return m ? heightLabel(Number(m[1])) : '';
 }
 
-function directStream(lang, quality, extracted, kind, season, episode) {
+function directStream(lang, quality, extracted, kind, season, episode, brand = 'LaMovie') {
   const stream = {
-    name: streamDisplayName(['LaMovie', lang, heightLabel(extracted.height) || embedHeight(quality), formatOf(extracted.url)]),
+    name: streamDisplayName([brand, lang, heightLabel(extracted.height) || embedHeight(quality), formatOf(extracted.url)]),
     title: [lang, extracted.label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
       .filter(Boolean)
       .join(' · '),
@@ -142,11 +145,14 @@ function directStream(lang, quality, extracted, kind, season, episode) {
   return stream;
 }
 
-export async function resolveLaMovie(type, rawId, opts = {}) {
+/** Motor wp-api/v1 compartido (LaMovie y CineCalidad): cfg = {prefix, brand, api, timeoutOpt}. */
+export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
   const deadlineAt = providerDeadlineAt(opts, 10000);
   const scoped = { ...opts, deadlineAt };
-  const api = lamovieBase(opts);
-  const parsed = parsePrefixedId(String(rawId ?? '').trim(), type, 'lamovie');
+  const api = cfg.api || lamovieBase(opts);
+  const timeoutOpt = cfg.timeoutOpt || 'lamovieTimeoutMs';
+  const brand = cfg.brand || 'LaMovie';
+  const parsed = parsePrefixedId(String(rawId ?? '').trim(), type, cfg.prefix || 'lamovie');
   if (!parsed) return [];
   const { kind, season, episode } = parsed;
   if (kind === 'series' && (season == null || episode == null)) return [];
@@ -167,16 +173,16 @@ export async function resolveLaMovie(type, rawId, opts = {}) {
   let origin = api;
   try { origin = new URL(api).origin; } catch { origin = api; }
 
-  const showId = await findPostId(api, info, kind, scoped);
+  const showId = await findPostId(api, info, kind, scoped, timeoutOpt);
   if (!showId || leftMs(deadlineAt) <= 0) return [];
 
   let postId = showId;
   if (kind === 'series') {
-    postId = await findEpisodeId(api, showId, season, episode, scoped);
+    postId = await findEpisodeId(api, showId, season, episode, scoped, timeoutOpt);
     if (!postId) return [];
   }
 
-  const player = await apiJson(api, `/player?postId=${encodeURIComponent(postId)}&demo=0`, scoped);
+  const player = await apiJson(api, `/player?postId=${encodeURIComponent(postId)}&demo=0`, scoped, timeoutOpt);
   const embeds = Array.isArray(player?.data?.embeds) ? player.data.embeds : [];
   const usable = [];
   for (const embed of embeds) {
@@ -201,7 +207,16 @@ export async function resolveLaMovie(type, rawId, opts = {}) {
     if (!result?.url || seen.has(result.url) || streams.length >= MAX_STREAMS) continue;
     if (!publicUrl(result.url)) continue;
     seen.add(result.url);
-    streams.push(directStream(embed.lang, embed.quality, result, kind, season, episode));
+    streams.push(directStream(embed.lang, embed.quality, result, kind, season, episode, brand));
   }
   return streams;
+}
+
+export async function resolveLaMovie(type, rawId, opts = {}) {
+  return resolveWpApiProvider(type, rawId, opts, {
+    prefix: 'lamovie',
+    brand: 'LaMovie',
+    api: lamovieBase(opts),
+    timeoutOpt: 'lamovieTimeoutMs',
+  });
 }

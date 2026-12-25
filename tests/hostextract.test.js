@@ -225,3 +225,15 @@ test('VidHide: file: empaquetado se etiqueta VidHide', async () => {
   assert.equal(out.label, 'VidHide');
   assert.equal(out.url, 'https://cdnsw.example/vh/high.m3u8');
 });
+
+test('Nupload: prefijo por dígitos ofuscados + sesión sesz', async () => {
+  const target = 'https://cdnnu.example/v.mp4';
+  const values = [...target].map((ch) => `"${Buffer.from(String(ch.charCodeAt(0) + 4495353), 'utf8').toString('base64')}"`);
+  const { fetchImpl } = mock({
+    'nupload.my/e/nu1': `<script>var q=""; q.forEach(function(){}); var q=[${values.join(',')}]; var sesz="tok1";</script>`,
+    'cdnnu.example/v.mp4': 'ok',
+  });
+  const out = await extractHostStream('https://nupload.my/e/nu1', 'https://seriesflixhd.casa/pelicula/x', { fetchImpl });
+  assert.equal(out.label, 'Nupload');
+  assert.equal(out.url, 'https://cdnnu.example/v.mp4?s=tok1');
+});

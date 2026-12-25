@@ -256,6 +256,11 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio PelisPlus | `pelisplus:tt0944947:1:2` |
 | Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
+| Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
+| Película/serie SoloLatino | `sololatino:tt0137523` (catálogo propio + embed69.org) |
+| Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
+| Película/serie Pelis182 | `pelis182:tt0137523` / `pelis182:tt0944947:1:1` (búsqueda por título) |
+| Película/serie SeriesFlix | `seriesflix:tt0137523` / `seriesflix:tt0944947:1:1` (sondeo por slug) |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -546,6 +551,33 @@ proveedor original, umbral 45: sin coincidencia clara no entrega nada),
 `single/episodes/list` para el `_id` del episodio y `player?postId=…&demo=0` para los
 embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BASE`.
 
+**EntrePeliculas, MegaDede y SoloLatino** (familia embed69): port de esencial-providers.
+EntrePeliculas y MegaDede resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`;
+SoloLatino casa la tarjeta en su propio buscador y resuelve en `embed69.org/f/<imdb>…`.
+El payload `dataLink` trae los enlaces cifrados con AES-256-CBC (clave derivada del
+HTML: `SHA-256(LINK_CHALLENGE+LINK_SALT)` en el layout actual o PoW SHA-256 acotado en
+el legado; algunos enlaces llegan como JWT-like con `{link}`). Solo se aceptan
+`LAT`/`ESP`, se descartan los enlaces de descarga y el directo sale de los extractores
+de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
+`EMBED69_BASE`.
+
+**CineCalidad**: la misma API `/wp-api/v1` que LaMovie sobre `cinecalidad.org`
+(blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
+`single/episodes/list`, embeds Latino/Castellano a directo). Base con `CINECALIDAD_BASE`.
+
+**Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
+`article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
+los reproductores de la ficha como botones `data-iframe` (con salto a la tarjeta
+hermana de la temporada pedida). Se descartan las etiquetas Subtitulado/Inglés
+explícitas. Base con `PELIS182_BASE`.
+
+**SeriesFlix**: port de esencial-providers. Sondea `/pelicula/<slug>/` o
+`/episodio/<slug>-<s>x<e>` con los slugs de los títulos TMDB aceptando la primera
+página cuyo año de ficha no contradiga el buscado; los servidores vienen en bloques
+por idioma con `data-url` en base64 (a veces envuelto en `/iframe/?url=…`) y se
+resuelven a directo, incluido el host Nupload (prefijo por dígitos ofuscados +
+sesión). Base con `SERIESFLIX_BASE`.
+
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
 la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
@@ -562,7 +594,8 @@ proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
 de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
 su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
 y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
-(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus y LaMovie
+(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus, LaMovie,
+EntrePeliculas, MegaDede, SoloLatino, CineCalidad y SeriesFlix
 son de español doblado (latino/castellano);
 el resto no se presupone).
 
@@ -693,6 +726,13 @@ proxy no conserva ningún host reconocible.
 | `POSEIDONHD_BASE` | `https://www.poseidonhd2.co` | Base de PoseidonHD |
 | `PELISPLUS_BASE` | `https://www.pelisplushd.la` | Base de PelisPlus (redirige a la vigente) |
 | `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
+| `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | Base de EntrePeliculas |
+| `MEGADEDE_BASE` | `https://megadede.mobi` | Base de MegaDede |
+| `SOLOLATINO_BASE` | `https://sololatino.net` | Buscador de SoloLatino |
+| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de SoloLatino |
+| `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
+| `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
+| `SERIESFLIX_BASE` | `https://seriesflixhd.casa` | Base de SeriesFlix |
 | `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (página de la que se extrae el medio directo) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |

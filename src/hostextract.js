@@ -519,6 +519,44 @@ async function extractVoe(url, referer, opts) {
   return null;
 }
 
+
+/* -------------------------------- Nupload -------------------------------- */
+// El .m3u8 se arma con una lista de números ofuscados (base64 → solo dígitos
+// → charCode = valor - 4495353) más una sesión `sesz`; el prefijo resuelto
+// redirige al CDN (portado de esencial-providers seriesflix).
+export function isNuploadHost(host) {
+  return String(host || '').includes('nupload');
+}
+
+async function extractNupload(url, referer, opts) {
+  const ref = 'https://nupload.my/';
+  const res = await getText(url.href, ref, opts);
+  if (!res) return null;
+  const html = res.text;
+  const loop = html.match(/var\s+([A-Za-z_$][\w$]*)\s*=\s*""\s*;\s*\1\.forEach/);
+  if (!loop) return null;
+  const arr = html.match(new RegExp(`${loop[1]}\\s*=\\s*\\[([^\\]]*)\\]`));
+  if (!arr) return null;
+  const values = arr[1].match(/"[^"]*"/g);
+  if (!values || !values.length) return null;
+  let prefix = '';
+  for (const value of values) {
+    const digits = b64Decode(value.slice(1, -1)).replace(/\D/g, '');
+    if (!digits) return null;
+    const code = parseInt(digits, 10) - 4495353;
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return null;
+    prefix += String.fromCharCode(code);
+  }
+  if (!/^https?:\/\//i.test(prefix)) return null;
+  const session = (html.match(/sesz\s*=\s*"([^"]+)"/) || [])[1] || '';
+  const target = session ? `${prefix}?s=${session}` : prefix;
+  const landed = await getText(target, ref, opts);
+  const finalUrl = landed && landed.url ? landed.url : target;
+  if (!landed && !/\.(?:m3u8|mp4)(?:[?#]|$)/i.test(target)) return null;
+  if (!/^https?:\/\//i.test(finalUrl)) return null;
+  return { url: finalUrl, label: 'Nupload', referer: ref };
+}
+
 /* ------------------------------ Dispatcher ------------------------------- */
 
 const HOST_EXTRACTORS = [
@@ -529,6 +567,7 @@ const HOST_EXTRACTORS = [
   { label: 'Fastream', test: isFastreamHost, fn: extractFastream },
   { label: 'VOE', test: isVoeHost, fn: extractVoe },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
+  { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
 ];
 
 const HOST_LABELS = [
@@ -544,6 +583,7 @@ const HOST_LABELS = [
   [/lacloud/i, 'Lacloud'],
   [/earnvids/i, 'EarnVids'],
   [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
+  [/nupload/i, 'Nupload'],
 ];
 
 /** Etiqueta legible del host para nombrar el stream (o el hostname). */

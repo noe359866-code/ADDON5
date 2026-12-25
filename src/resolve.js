@@ -26,6 +26,10 @@ import { resolveVidnest } from './vidnest.js';
 import { resolvePoseidonHD } from './poseidonhd.js';
 import { resolvePelisPlus } from './pelisplus.js';
 import { resolveLaMovie } from './lamovie.js';
+import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
+import { resolveCineCalidad } from './cinecalidad.js';
+import { resolvePelis182 } from './pelis182.js';
+import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -117,6 +121,12 @@ export const EXTRA_PROVIDERS = {
   poseidonhd: resolvePoseidonHD,
   pelisplus: resolvePelisPlus,
   lamovie: resolveLaMovie,
+  entrepeliculas: resolveEntrePeliculas,
+  megadede: resolveMegaDede,
+  sololatino: resolveSoloLatino,
+  cinecalidad: resolveCineCalidad,
+  pelis182: resolvePelis182,
+  seriesflix: resolveSeriesFlix,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
