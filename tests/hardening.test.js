@@ -117,13 +117,35 @@ test('requestOrigin ignora X-Forwarded-Host en conexión directa y lo honra tras
     headers: { host: 'real.example', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'https' },
     protocol: 'http',
   });
-  assert.equal(requestOrigin(direct), 'http://real.example');
+  // El host lo dicta Host (X-Forwarded-Host ignorado); el esquema sí sube
+  // a https si el proxy real lo avisó (ver caso Beamup abajo).
+  assert.equal(requestOrigin(direct), 'https://real.example');
   const proxied = fakeReq({
     socketIp: '172.17.0.1',
     headers: { host: 'internal-label', 'x-forwarded-host': 'public.example', 'x-forwarded-proto': 'https' },
     protocol: 'http',
   });
   assert.equal(requestOrigin(proxied), 'https://public.example');
+});
+
+test('requestOrigin tras proxy externo publica https (logo de Beamup válido)', () => {
+  // Socket de IP pública (el proxy de Beamup no siempre es red privada):
+  // con X-Forwarded-Proto https el origen debe salir https aunque Host
+  // sea el dominio público; si no, el manifiesto publica logos http://
+  // y la verificación del despliegue en Beamup los rechaza.
+  const beamup = fakeReq({
+    socketIp: '203.0.113.9',
+    headers: { host: '0123abcd5678-addon5.baby-beamup.club', 'x-forwarded-proto': 'https' },
+    protocol: 'http',
+  });
+  assert.equal(requestOrigin(beamup), 'https://0123abcd5678-addon5.baby-beamup.club');
+  // Sin aviso https se mantiene el protocolo real de la conexión.
+  const plain = fakeReq({
+    socketIp: '203.0.113.9',
+    headers: { host: '0123abcd5678-addon5.baby-beamup.club' },
+    protocol: 'http',
+  });
+  assert.equal(requestOrigin(plain), 'http://0123abcd5678-addon5.baby-beamup.club');
 });
 
 const MEDIA_PLAYLIST = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
