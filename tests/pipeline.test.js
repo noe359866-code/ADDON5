@@ -248,7 +248,9 @@ test('corte por proveedor: un extra que se pasa de providerMaxMs se descarta aun
   const fetchImpl = async (url) => {
     const u = String(url);
     if (u.includes('enc-dec.app')) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Lento de sobra (1000 ms): la respuesta debe salir al corte (~100 ms),
+      // con margen para que un CI cargado no convierta el límite en flaky.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       return { ok: true, status: 200, url: u, text: async () => JSON.stringify({ result: 'H' }) };
     }
     if (u.includes('vidlink.pro/api/b/movie/H')) {
@@ -262,7 +264,7 @@ test('corte por proveedor: un extra que se pasa de providerMaxMs se descarta aun
     providers: ['sevenmovies'], fetchImpl, trace, metrics,
     deadlineMs: 4000, providerMaxMs: 100, validateMs: 0,
   });
-  assert.ok(Date.now() - started < 250, 'la respuesta sale al corte, no espera al proveedor lento');
+  assert.ok(Date.now() - started < 600, 'la respuesta sale al corte, no espera al proveedor lento');
   assert.ok(!streams.some((s) => s.url === 'https://slow.example/late.mp4'), 'el stream tardío no se entrega');
   assert.equal(streams.truncated, true, 'el resultado parcial lleva la marca de TTL corto');
   assert.ok(trace.some((line) => line.includes('proveedor lento descartado: sevenmovies (>100 ms)')), JSON.stringify(trace));
@@ -283,7 +285,8 @@ test('corte por proveedor: un primario lento se descarta aunque el cap le daría
       return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ p: xorEncode(JSON.stringify(payload)) }) };
     }
     if (value === 'https://vidara.to/api/stream') {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Lento de sobra (1000 ms vs corte de 120 ms): margen anti-flaky en CI.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       return { ok: true, status: 200, url: value, text: async () => JSON.stringify({ streaming_url: VIDARA_HLS }) };
     }
     throw new Error('No se debe consultar ' + value);
@@ -294,7 +297,7 @@ test('corte por proveedor: un primario lento se descarta aunque el cap le daría
     fetchImpl, gnulahdTimeoutMs: 2000, deadlineMs: 4000, primaryCapMs: 5000,
     providerMaxMs: 120, validateMs: 0, trace,
   });
-  assert.ok(Date.now() - started < 250, 'no se espera ni al cap ni al proveedor entero');
+  assert.ok(Date.now() - started < 600, 'no se espera ni al cap ni al proveedor entero');
   assert.deepEqual(streams.map((s) => s.url), [], 'el stream del primario lento no se entrega');
   assert.equal(streams.truncated, true);
   assert.ok(trace.some((line) => line.includes('proveedor lento descartado: gnulahd (>120 ms)')), JSON.stringify(trace));
@@ -338,7 +341,13 @@ test('circuit breaker: un extra que agota su presupuesto deja de llamarse hasta 
   const opts = {
     fetchImpl: hangingFetch,
     providers: ['sevenmovies'],
-    deadlineMs: 60,
+    // Presupuesto del proveedor (60 ms vía providerMaxMs) muy por debajo del
+    // deadline global: cada llamada vuelve cuando el corte liquida al extra
+    // (onFailure ya contabilizó el fallo y el breaker ya abrió), sin competir
+    // con el timer del deadline — con ambos a 60 ms la prueba era una carrera
+    // flaky que tumbaba el `npm test` de CI y con él el despliegue.
+    providerMaxMs: 60,
+    deadlineMs: 2000,
     breakerThreshold: 2,
     breakerCooldownMs: 300,
   };

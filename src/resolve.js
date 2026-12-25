@@ -485,8 +485,15 @@ export async function resolveStreams(type, rawId, opts = {}) {
         );
         // Si la señal abortó, el resultado es de un proveedor cortado (vacío
         // por aborto o tardío): se trata como el error de presupuesto de
-        // siempre para que métricas y breaker lo cuenten igual.
-        if (controller.signal.aborted) throw new Error('provider budget exceeded');
+        // siempre para que métricas y breaker lo cuenten igual. La segunda
+        // condición cubre al proveedor que devuelve [] justo al vencer su
+        // timeout interno (acotado al mismo deadline): llega en el instante
+        // del presupuesto, antes de que el timer de aborto haya corrido,
+        // pero es un proveedor cortado, no un éxito — sin esto ese [] como
+        // "éxito" reiniciaba el contador del breaker y nunca abría.
+        if (controller.signal.aborted || Date.now() - jobStartedAt >= budget) {
+          throw new Error('provider budget exceeded');
+        }
         return result;
       } finally {
         if (abortTimer) clearTimeout(abortTimer);
