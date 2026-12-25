@@ -7,7 +7,13 @@
 // defecto válido si el valor no sirve; `index.js` los usa para todo el
 // entorno numérico y de URLs del servidor.
 
+import { isIP } from 'node:net';
+
 export function envInt(value, fallback, { min = null, max = null } = {}) {
+  // Vacío/blancos = «sin configurar»: Number('') es 0, y con min=1 eso
+  // clampeaba un PORT vacío al puerto 1 (la app escuchando donde el proxy
+  // del PaaS no mira: 504 sostenido). Mismo criterio que envIntOrUndefined.
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   let out = Math.trunc(n);
@@ -28,6 +34,20 @@ export function envIntOrUndefined(value, { min = null, max = null } = {}) {
   if (min !== null && out < min) return undefined;
   if (max !== null && out > max) return undefined;
   return out;
+}
+
+// Host de bind para el servidor: en un contenedor/PaaS solo tiene sentido
+// escuchar en una IP literal no-loopback (0.0.0.0, ::, la IP del contenedor).
+// Un HOST=localhost, un hostname que no resuelve dentro del contenedor o un
+// valor raro harían que listen() fallara (EADDRNOTAVAIL, bucle de crash) o
+// que el proxy no alcanzara el proceso (504): se cae al defecto 0.0.0.0.
+export function bindHostOr(value, fallback = '0.0.0.0') {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return fallback;
+  if (text === '0.0.0.0' || text === '::') return text;
+  if (!isIP(text)) return fallback;
+  const loopback = text === '::1' || text.startsWith('127.');
+  return loopback ? fallback : text;
 }
 
 export function envBool(value, fallback = false) {

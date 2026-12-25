@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createApp } from '../src/index.js';
 import {
-  envInt, envIntOrUndefined, httpBaseOr, sanitizePathForLog,
+  bindHostOr, envInt, envIntOrUndefined, httpBaseOr, sanitizePathForLog,
 } from '../src/config.js';
 import { fetchGuarded, fetchText, providerRequestContext } from '../src/http.js';
 import { createMetrics } from '../src/metrics.js';
@@ -35,11 +35,26 @@ test('config: enteros acotados, undefined si no sirve y 0 explícito conservado'
   assert.equal(envInt('999999', 7000, { min: 1, max: 65535 }), 65535);
   assert.equal(envInt('-4', 7000, { min: 1, max: 65535 }), 1);
   assert.equal(envInt('1234.9', 7000, {}), 1234);
+  // Vacío/blancos = sin configurar (antes: Number('')=0 → puerto 1 clampado).
+  assert.equal(envInt('', 7000, { min: 1, max: 65535 }), 7000);
+  assert.equal(envInt('   ', 7000, { min: 1, max: 65535 }), 7000);
   assert.equal(envIntOrUndefined(undefined, { min: 0 }), undefined);
   assert.equal(envIntOrUndefined('abc', { min: 0 }), undefined);
   assert.equal(envIntOrUndefined('0', { min: 0, max: 120000 }), 0, 'el 0 desactiva STREAM_PROVIDER_MAX_MS');
   assert.equal(envIntOrUndefined('-1', { min: 0 }), undefined);
   assert.equal(envIntOrUndefined('999999', { min: 0, max: 120000 }), undefined);
+});
+
+test('config: bind solo en IP literal no-loopback (si no, 0.0.0.0)', () => {
+  assert.equal(bindHostOr(undefined), '0.0.0.0');
+  assert.equal(bindHostOr(''), '0.0.0.0');
+  assert.equal(bindHostOr('0.0.0.0'), '0.0.0.0');
+  assert.equal(bindHostOr('::'), '::');
+  assert.equal(bindHostOr('192.168.1.5'), '192.168.1.5');
+  assert.equal(bindHostOr('localhost'), '0.0.0.0', 'loopback por nombre inalcanzable tras el proxy');
+  assert.equal(bindHostOr('127.0.0.1'), '0.0.0.0');
+  assert.equal(bindHostOr('::1'), '0.0.0.0');
+  assert.equal(bindHostOr('no-es-una-ip'), '0.0.0.0');
 });
 
 test('config: bases http(s) sin credenciales o el defecto', () => {
