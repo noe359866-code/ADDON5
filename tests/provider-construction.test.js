@@ -26,6 +26,7 @@ import { resolveCineCalidad } from '../src/cinecalidad.js';
 import { resolvePelis182 } from '../src/pelis182.js';
 import { resolveSeriesFlix } from '../src/seriesflix.js';
 import { resolveHackstore } from '../src/hackstore.js';
+import { resolveVimeus } from '../src/vimeus.js';
 
 const sinRed = async () => { throw new Error('sin red'); };
 
@@ -46,6 +47,7 @@ test('extractores directos devuelven [] sin red (nunca el embed externo)', async
   assert.deepEqual(await resolvePelis182('movie', 'tt0137523', { fetchImpl: sinRed }), []);
   assert.deepEqual(await resolveSeriesFlix('movie', 'tt0137523', { fetchImpl: sinRed }), []);
   assert.deepEqual(await resolveHackstore('movie', 'tt0137523', { fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolveVimeus('movie', 'tt0137523', { fetchImpl: sinRed }), []);
 });
 
 test('Cuevana3K con solo servidor externo (?v=): no lo entrega', async () => {

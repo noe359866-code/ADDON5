@@ -147,7 +147,9 @@
     "seriesflix:",
     "https://seriesflixhd.casa/",
     "hackstore:",
-    "https://hackstore.mx/"
+    "https://hackstore.mx/",
+    "vimeus:",
+    "https://vimeus.net/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",

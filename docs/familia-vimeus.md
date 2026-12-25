@@ -79,3 +79,12 @@ Se descartaron resultados de búsqueda ajenos (texto OCR, tipografías y el lice
   que `view_key` es un parámetro público de embed, pero las claves de listado (`X-API-Key`)
   no deben publicarse.
 - Varios proyectos son réplicas del mismo código. El estado real de cada uno no se probó.
+
+## Integración en Raptor (proveedor `vimeus`)
+
+- Módulo: `src/vimeus.js`, id `vimeus:` (`vimeus:tt…` o `vimeus:tmdb…`), registrado en `EXTRA_PROVIDERS` y en `STREAM_PROVIDERS` por defecto.
+- Flujo: `/e/movie|serie` → bloque `text/json id=data` → `embeds` Latino/Castellano → `extractHostStream` (vimeos/StreamWish, VOE, FileMoon…).
+- **Solo entrega medios compatibles con Stremio:** HLS, MP4, MKV, WEBM y M4V. Se descartan DASH (`.mpd`), TS, páginas y enlaces sin extensión. El filtro se aplica al URL final del extractor.
+- Variables: `VIMEUS_VIEW_KEY` (por defecto, la clave de embed de vimeus-streamer) y `VIMEUS_BASE`.
+- Excluido: `vod-json` (47 enlaces, todos rumble.com, no reproducibles como HLS/MP4/MKV).
+- Verificado con tests simulados (7 casos, incluido el rechazo de DASH). No probado en vivo: el sandbox no tiene salida a vimeus.net.

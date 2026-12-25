@@ -9,6 +9,7 @@ import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
 import { resolveTwoEmbed } from '../src/twoembed.js';
 import { resolveUnlimplay } from '../src/unlimplay.js';
+import { resolveVimeus, vimeusEmbedUrl, parseVimeusData, vimeusSpanishEmbeds, isStremioCompatibleUrl } from '../src/vimeus.js';
 import { createHash, createCipheriv } from 'node:crypto';
 
 function json(data, status = 200) {
@@ -115,7 +116,7 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
 });
 
 test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
-  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie', 'entrepeliculas', 'megadede', 'sololatino', 'cinecalidad', 'pelis182', 'seriesflix', 'hackstore']) {
+  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie', 'entrepeliculas', 'megadede', 'sololatino', 'cinecalidad', 'pelis182', 'seriesflix', 'hackstore', 'vimeus']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -671,6 +672,110 @@ test('Hackstore: título sin coincidencia (score bajo el umbral) no entrega nada
   });
   const streams = await resolveStreams('movie', 'tt0137523', { providers: ['hackstore'], fetchImpl });
   assert.equal(streams.filter((s) => s.name.startsWith('Hackstore')).length, 0);
+});
+
+const VIMEUS_PAGE = (embeds) => `<!doctype html><html><head><script>var x=1;</script></head><body><script type="text/json" id="data">${JSON.stringify({ embeds })}</script></body></html>`;
+
+test('Vimeus: URL de página (movie/serie, IMDb o TMDB) y bloque text/json id=data', () => {
+  assert.equal(
+    vimeusEmbedUrl('https://vimeus.net', { imdbId: 'tt0137523' }, 'movie', undefined, undefined, 'KEY'),
+    'https://vimeus.net/e/movie?imdb=tt0137523&view_key=KEY',
+  );
+  assert.equal(
+    vimeusEmbedUrl('https://vimeus.net', { tmdbId: '1399' }, 'series', 2, 5, 'KEY'),
+    'https://vimeus.net/e/serie?tmdb=1399&se=2&ep=5&view_key=KEY',
+  );
+  const payload = parseVimeusData(VIMEUS_PAGE([{ url: '//vimeos.net/embed-a.html', lang: 'Latino - Ingles', server: 'vimeos' }]));
+  assert.equal(payload.embeds.length, 1);
+  assert.equal(parseVimeusData('<html>sin datos</html>'), null);
+  assert.equal(parseVimeusData('<script id="data" type="application/json">{}</script>'), null);
+});
+
+test('Vimeus: solo embeds Latino/Castellano con URL absoluta, Latino primero', () => {
+  const list = vimeusSpanishEmbeds({ embeds: [
+    { url: 'https://vimeos.net/embed-sub.html', lang: 'Subtitulado', quality: '720p' },
+    { url: 'https://voe.sx/e/cas', lang: 'Castellano', quality: '1080p' },
+    { url: '//vimeos.net/embed-lat.html', lang: 'Latino - Ingles - Portugues', quality: 'Dual 1080p' },
+    { url: 'javascript:alert(1)', lang: 'Latino' },
+    { url: 'https://vimeos.net/embed-noidea.html' },
+  ] });
+  assert.deepEqual(list.map((e) => e.lang), ['Latino', 'Castellano']);
+  assert.equal(list[0].url, 'https://vimeos.net/embed-lat.html');
+});
+
+test('Vimeus: solo entrega HLS, MP4, MKV, WEBM o M4V (DASH, TS y sin extensión fuera)', () => {
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/a/master.m3u8'), true);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/v.mp4?token=1'), true);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/v.mkv'), true);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/v.webm'), true);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/v.m4v'), true);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/manifest.mpd'), false);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/seg.ts'), false);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/file.zip'), false);
+  assert.equal(isStremioCompatibleUrl('https://vimeos.net/embed-abc.html'), false);
+  assert.equal(isStremioCompatibleUrl('https://cdn.example/stream'), false);
+});
+
+test('Vimeus película: embed vimeos Latino a HLS directo; subtitulado no se pide', async () => {
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'vimeus.net/e/movie': (url) => (url.searchParams.get('view_key') ? html(VIMEUS_PAGE([
+      { url: 'https://vimeos.net/embed-vmlat.html', lang: 'Latino - Ingles', quality: 'Dual 1080p', server: 'vimeos' },
+      { url: 'https://vimeos.net/embed-vmsub.html', lang: 'Subtitulado', quality: '720p', server: 'vimeos' },
+      { url: 'https://ok.ru/videoembed/1', lang: 'Latino', quality: '720p', server: 'okru' },
+    ])) : html('', 404)),
+    'vimeos.net/embed-vmlat.html': packEval('var links={"hls4":"https://cdnvm.example/hls/master.m3u8"};', ['https://cdnvm.example/hls/master.m3u8', 'hls4']),
+    'vimeos.net/embed-vmsub.html': packEval('file:"https://cdnvm.example/sub.m3u8";', ['https://cdnvm.example/sub.m3u8', 'file']),
+    'cdnvm.example/hls/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['vimeus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Vimeus'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, 'https://cdnvm.example/hls/high.m3u8');
+  assert.match(mine[0].name, /Latino/);
+  const pageCall = calls.find((c) => c.url.pathname === '/e/movie');
+  assert.equal(pageCall.url.searchParams.get('imdb'), 'tt0137523');
+  assert.ok(!calls.some((c) => String(c.url).includes('vmsub')), 'el subtitulado ni se pide');
+  assert.ok(!calls.some((c) => String(c.url).includes('ok.ru')), 'host sin extractor no se consulta');
+});
+
+test('Vimeus: un embed que entrega DASH (.mpd) no se entrega aunque el host resuelva', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'vimeus.net/e/movie': html(VIMEUS_PAGE([
+      { url: 'https://vimeos.net/embed-dash.html', lang: 'Latino', quality: '1080p', server: 'vimeos' },
+    ])),
+    'vimeos.net/embed-dash.html': packEval('file:"https://cdndash.example/dash/manifest.mpd";', ['https://cdndash.example/dash/manifest.mpd', 'file']),
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['vimeus'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('Vimeus')).length, 0, JSON.stringify(streams));
+});
+
+test('Vimeus serie: /e/serie con se/ep y view_key; S01E01 a directo', async () => {
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'vimeus.net/e/serie': html(VIMEUS_PAGE([
+      { url: 'https://vimeos.net/embed-ep1.html', lang: 'Castellano', quality: '1080p', server: 'vimeos' },
+    ])),
+    'vimeos.net/embed-ep1.html': packEval('var links={"hls4":"https://cdnvm.example/ep1/master.m3u8"};', ['https://cdnvm.example/ep1/master.m3u8', 'hls4']),
+    'cdnvm.example/ep1/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['vimeus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Vimeus'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.match(mine[0].url, /cdnvm\.example\/ep1\//);
+  const pageCall = calls.find((c) => c.url.pathname === '/e/serie');
+  assert.equal(pageCall.url.searchParams.get('se'), '1');
+  assert.equal(pageCall.url.searchParams.get('ep'), '1');
+  assert.ok(pageCall.url.searchParams.get('view_key'));
+});
+
+test('Vimeus: sin clave de embed en la respuesta o sin página → no entrega nada', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'vimeus.net/e/movie': html('<html>sin bloque de datos</html>'),
+  });
+  assert.deepEqual(await resolveVimeus('movie', 'tt0137523', { fetchImpl }), []);
 });
 
 test('Pelis182 película: tarjeta por score + botones data-iframe Latino', async () => {
