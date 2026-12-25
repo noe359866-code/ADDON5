@@ -118,6 +118,15 @@
       chip.append(input, el('span', '', provider.name));
       box.append(chip);
     }
+    updateCfgSummary();
+  }
+
+  function updateCfgSummary() {
+    const node = $('cfg-selected-count');
+    if (!node) return;
+    const total = selectableProviders().length;
+    const picked = activeProviderSelection().length;
+    node.textContent = t('cfgInLink', { n: picked || total, total });
   }
 
   function applySettings() {
@@ -169,7 +178,7 @@
     $('show-all').hidden = visible.length <= 4 && !state.showAll;
     for (const title of state.showAll ? visible : visible.slice(0, 4)) {
       const card = el('article', 'title-card');
-      const image = el('img'); image.src = `/assets/${title.image}.jpg`; image.alt = title.title; image.loading = 'lazy'; image.style.objectPosition = title.position;
+      const image = el('img'); image.src = `/assets/${title.image}.jpg`; image.alt = title.title; image.loading = 'lazy'; image.decoding = 'async'; image.style.objectPosition = title.position;
       card.append(image);
       const top = el('div', 'title-card-top');
       const favorite = button('', `favorite-button${favorites.has(title.id) ? ' saved' : ''}`, 'heart');
@@ -446,8 +455,29 @@
   }
 
   let activeHls = null;
+  let playerSeq = 0;
+  let hlsLoadPromise = null;
+
+  // hls.js (cientos de KB) se precarga con prioridad mínima (prefetch) pero
+  // solo se ejecuta para el primer HLS que el navegador no sabe leer de
+  // forma nativa: la carga inicial no paga su análisis ni su ejecución. Si
+  // la descarga falla no se cachea el fallo; el siguiente play lo reintenta.
+  function loadHlsLibrary() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!hlsLoadPromise) {
+      hlsLoadPromise = new Promise((resolvePromise) => {
+        const script = document.createElement('script');
+        script.src = '/vendor/hls.min.js';
+        script.onload = () => resolvePromise(window.Hls || null);
+        script.onerror = () => resolvePromise(null);
+        document.head.append(script);
+      }).then((lib) => { if (!lib) hlsLoadPromise = null; return lib; });
+    }
+    return hlsLoadPromise;
+  }
 
   function closePlayer() {
+    playerSeq += 1;
     if (activeHls) { activeHls.destroy(); activeHls = null; }
     const video = $('player-video');
     video.querySelectorAll('track').forEach((track) => track.remove());
@@ -456,9 +486,10 @@
     video.load();
   }
 
-  function openPlayer(stream) {
+  async function openPlayer(stream) {
     if (!stream.url) return;
     closePlayer();
+    const seq = playerSeq;
     $('player-title').textContent = stream.name || 'Stream';
     $('player-open').href = stream.url;
     $('player-copy').onclick = () => copyText(stream.url, t('linkCopied'));
@@ -466,23 +497,26 @@
     note.textContent = ''; note.hidden = true;
     const video = $('player-video');
     const isHls = streamFormat(stream) === 'HLS';
-    if (isHls && window.Hls && window.Hls.isSupported()) {
-      activeHls = new window.Hls({ enableWorker: false });
-      activeHls.loadSource(stream.url);
-      activeHls.attachMedia(video);
-      activeHls.on(window.Hls.Events.ERROR, (_event, data) => {
-        if (data && data.fatal) {
-          note.textContent = t('playerNoteHlsFail');
-          note.hidden = false;
-        }
-      });
-    } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = stream.url;
-    } else if (!isHls) {
-      video.src = stream.url;
+    if (isHls && !video.canPlayType('application/vnd.apple.mpegurl')) {
+      const HlsLib = await loadHlsLibrary();
+      if (seq !== playerSeq) return; // cerrado o sustituido mientras cargaba
+      if (HlsLib && HlsLib.isSupported()) {
+        activeHls = new HlsLib({ enableWorker: false });
+        activeHls.loadSource(stream.url);
+        activeHls.attachMedia(video);
+        activeHls.on(HlsLib.Events.ERROR, (_event, data) => {
+          if (data && data.fatal) {
+            note.textContent = t('playerNoteHlsFail');
+            note.hidden = false;
+          }
+        });
+      } else {
+        note.textContent = t('playerNoteNoHls');
+        note.hidden = false;
+      }
     } else {
-      note.textContent = t('playerNoteNoHls');
-      note.hidden = false;
+      // HLS nativo (Safari) o formato directo que el <video> sabe leer.
+      video.src = stream.url;
     }
     // Subtítulos externos del proveedor como <track> (los incrustados en el
     // HLS los gestiona hls.js). Se limpian los del stream anterior.
@@ -507,13 +541,42 @@
   }
   $('player-dialog').addEventListener('close', closePlayer);
 
+  const FORMAT_RANK = { HLS: 0, MP4: 1, WebM: 2, MOV: 3, DASH: 4, MKV: 5, AVI: 6 };
+  function qualityRank(stream) {
+    const q = quality(stream);
+    if (!q) return 0;
+    if (q === '4K') return 2160;
+    const n = parseInt(q, 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+  // Orden estable para la web: directos antes que externos, reproducibles
+  // en el navegador antes que MKV/AVI/DASH, HLS antes que archivos sueltos
+  // y, a igualdad, mayor calidad primero (la promo de Discord queda última).
+  function sortStreams(streams) {
+    const rankOf = (entry) => [
+      entry.stream.url ? 0 : 1,
+      playableInWeb(entry.stream) ? 0 : 1,
+      FORMAT_RANK[streamFormat(entry.stream)] ?? 7,
+      -qualityRank(entry.stream),
+      entry.index,
+    ];
+    return streams
+      .map((stream, index) => ({ stream, index }))
+      .sort((a, b) => {
+        const ra = rankOf(a); const rb = rankOf(b);
+        for (let i = 0; i < ra.length; i += 1) { if (ra[i] !== rb[i]) return ra[i] - rb[i]; }
+        return 0;
+      })
+      .map((entry) => entry.stream);
+  }
+
   function renderResult(data, target) {
     state.lastResult = data;
     const box = $('resolver-results'); box.replaceChildren();
     // CineSrc solo trae externalUrl (sin url): el filtro anterior por
     // stream.url lo descartaba y la web decía «sin streams» aunque el
     // servidor sí había resuelto uno. Se aceptan ambos enlaces.
-    const streams = (Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream));
+    const streams = sortStreams((Array.isArray(data.streams) ? data.streams : []).filter((stream) => streamHref(stream)));
     if (!streams.length) {
       box.append(emptyResult(t('noStreamsTitle'), t('noStreamsDesc'), 'search'));
     } else {
@@ -635,6 +698,7 @@
     const url = new URL(manifestPath(), location.origin).href;
     $('manifest-url').value = url;
     $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://');
+    updateCfgSummary();
   }
   function install() {
     refreshInstallFields();
@@ -661,6 +725,7 @@
     });
     $('cfg-providers-all')?.addEventListener('click', () => { providerSelection = selectableProviders(); save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
     $('cfg-providers-clear')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
+    $('cfg-reset')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); $('cfg-languages').value = 'es,en'; $('cfg-only-languages').value = 'none'; installCustom = false; renderProviderChips(); refreshInstallFields(); });
     renderProviderChips();
     if (location.pathname.endsWith('/configure')) install();
   })();
@@ -672,13 +737,16 @@
   function renderSearch() {
     const query = normalize($('global-search').value.trim()); const box = $('search-results'); box.replaceChildren(); state.searchIndex = -1;
     if (!query) { hideSearch(); return; }
-    // Sin resultados de proveedores: la sección está oculta y no se listan.
-    const found = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${title.year}`, type: 'title', item: title })).slice(0, 6);
+    // Títulos locales primero; después, proveedores cuyo nombre o ID
+    // coincide con la búsqueda (su acción de prueba ya estaba cableada).
+    const byTitle = titles.filter((title) => normalize(`${title.title} ${title.search} ${title.imdb} ${title.tmdb}`).includes(query)).map((title) => ({ title: title.title, detail: `${title.type === 'series' ? t('typeSeries') : t('typeMovie')} · ${title.year}`, type: 'title', item: title }));
+    const byProvider = providers.filter((provider) => normalize(`${provider.name} ${provider.id}`).includes(query)).slice(0, 2).map((provider) => ({ title: provider.name, detail: provider.id, type: 'provider', item: provider }));
+    const found = [...byTitle, ...byProvider].slice(0, 6);
     if (/^(?:tt\d+|\d+|[a-z]+:|https?:)/i.test(query)) found.unshift({ title: t('searchResolveFor', { q: $('global-search').value.trim() }), detail: t('searchOpenResolver'), type: 'id', item: $('global-search').value.trim() });
     if (!found.length) { box.append(el('div', 'search-empty', t('searchNoMatch'))); box.hidden = false; return; }
     found.forEach((result) => {
       const item = button('', 'search-result', result.type === 'provider' ? 'layers' : result.type === 'id' ? 'terminal' : 'film'); const copy = el('span'); copy.append(el('strong', '', result.title), el('small', '', result.detail)); item.append(copy);
-      item.addEventListener('click', () => { hideSearch(); $('global-search').value = ''; if (result.type === 'title') loadTitle(result.item); else if (result.type === 'provider') { if (result.item.example) loadExample(result.item.example, result.item.id === 'uniquestream' ? 'series' : 'movie'); else { state.providerFilter = 'disabled'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); scrollToSection('proveedores'); } } else loadExample(result.item); }); box.append(item);
+      item.addEventListener('click', () => { hideSearch(); $('global-search').value = ''; if (result.type === 'title') loadTitle(result.item); else if (result.type === 'provider') { if (result.item.example) loadExample(result.item.example, result.item.id === 'uniquestream' ? 'series' : 'movie', result.item.id); else { state.providerFilter = 'disabled'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); renderProviders(); scrollToSection('proveedores'); } } else loadExample(result.item); }); box.append(item);
     }); box.hidden = false;
   }
 
@@ -741,6 +809,7 @@
   document.addEventListener('keydown', (event) => {
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     if ((event.key === '/' && !typing) || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k')) { event.preventDefault(); $('global-search').focus(); }
+    if (!typing && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'i') install();
     if (event.key === 'Escape') { closeMenu(); hideSearch(); }
   });
 
@@ -756,7 +825,7 @@
     });
     $('lang-select').value = lang;
     applySettings();
-    renderTitles(); renderProviders(); renderHistory();
+    renderTitles(); renderProviders(); renderHistory(); updateCfgSummary();
     if (state.lastResult && state.lastTarget) renderResult(state.lastResult, state.lastTarget); else resetResult();
     const activeNav = document.querySelector('[data-nav].active');
     setNav(activeNav ? activeNav.dataset.nav : 'inicio');
