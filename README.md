@@ -117,6 +117,11 @@ En Stremio, instala `https://<tu-dominio>/manifest.json`. `render.yaml` sigue
 preparado para Render con health check en `/health`. Los enlaces de reproducción
 se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
 
+Con Docker (Fly.io, Railway, Cloud Run…): `docker build -t raptor .` y
+`docker run --rm -p 7000:7000 -e PORT=7000 raptor`. La imagen es
+`node:22-alpine`, corre como usuario `node` y trae healthcheck contra
+`/ready` (`node scripts/healthcheck.js`).
+
 ### Interfaz web
 
 Abre la raíz del servidor (`/`) o `/configure` en el navegador. Incluye búsqueda,
@@ -659,6 +664,13 @@ proxy no conserva ningún host reconocible.
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
 | `DEBUG_TOKEN` | *(vacío)* | Si existe, habilita `GET /debug/:type/:id` (Bearer o `?token=`) y no rota; sin él, `createApp` responde404 y `npm start` genera un token temporal por arranque impreso en el log (el caso Beamup, sin panel de variables; ver «Variables en Beamup») |
 | `ACCESS_LOG` | *(encendido)* | `0` silencia el acceso en JSON estructurado |
+| `LOG_LEVEL` | `info` | Nivel del log de acceso: `error` solo errores, `warn` añade peticiones lentas, `info` todo, `off` nada |
+| `SLOW_REQUEST_MS` | `5000` | Peticiones por encima de este tiempo se avisan como `slow http` (0 lo desactiva) |
+| `SERVER_KEEP_ALIVE_TIMEOUT_MS` | `65000` | Keep-alive del socket HTTP del proceso |
+| `SERVER_HEADERS_TIMEOUT_MS` | `66000` | Tiempo para recibir las cabeceras completas de una petición |
+| `SERVER_REQUEST_TIMEOUT_MS` | `120000` | Tiempo máximo de una petición completa (red de seguridad tras el proxy) |
+| `SHUTDOWN_TIMEOUT_MS` | `10000` | Espera máxima al apagar antes de cerrar conexiones a la fuerza |
+| `SERVER_MAX_CONNECTIONS` | *(sin tope)* | Tope opcional de conexiones simultáneas del proceso |
 
 ## Operación a escala
 
@@ -719,14 +731,17 @@ El servidor está preparado para servir a muchos clientes a la vez:
   de un proxy de confianza (bucle interior o red privada).
 - **`GET /health`** devuelve solo `{ ok: true }` sin caché; `app.json`
   declara el healthcheck de arranque que Dokku/Beamup usa para no aceptar un
-  despliegue con la app caída.
+  despliegue con la app caída. **`GET /ready`** es la readiness para
+  balanceadores: 200 aceptando tráfico y 503 durante el drenaje del apagado
+  por SIGTERM/SIGINT, mientras terminan las respuestas en vuelo.
 - **`GET /debug/:type/:id`** expone `fetches` y `trace` del pipeline
   (endpoints internos de cada proveedor), así que está cerrado salvo token:
   sin `DEBUG_TOKEN` fijo responde404, y `npm start` genera uno temporal por
   arranque (impreso en el log; es la vía de Beamup, que no tiene panel de
   variables). La web pública resuelve con `/stream`, como Stremio.
 - **`GET /api/metrics`** (opcional): contadores de peticiones por estado,
-  resoluciones, caché, límites, RSS y latencia del event loop (el primer
+  resoluciones, latencia de resolución por cubos (<1 s, <3 s, <9 s, >9 s),
+  caché, límites, RSS, runtime y latencia del event loop (el primer
   síntoma de saturación). Desactivado (404) salvo que exista
   `METRICS_TOKEN`; acceso con `Authorization: Bearer` o `?token=` y comparación
   a tiempo constante. En clúster, cada worker reporta lo suyo.
@@ -741,16 +756,25 @@ El servidor está preparado para servir a muchos clientes a la vez:
 - **Compresión gzip** para JSON/HTML/CSS/JS con umbral de256 B; nunca se
   comprime `/media/...` ni una petición con `Range`.
 - **Acceso en JSON estructurado** (una línea por petición, sin IP del
-  cliente; se silencian
-  estáticos, `/health` y segmentos HLS) y **apagado ordenado** con SIGTERM:
-  keep-alive de65 s detrás del proxy y cierre forzado a los10 s.
+  cliente; la ruta va saneada —sin query ni el segmento `{config}` con
+  claves del usuario—, se silencian estáticos, `/health` y segmentos HLS,
+  y las peticiones sobre `SLOW_REQUEST_MS` se avisan aparte) y **apagado
+  ordenado** con SIGTERM: drenaje con `/ready` en 503, keep-alive de65 s
+  detrás del proxy y cierre forzado a los10 s (configurables).
+- **Cancelación real por presupuesto**: cada proveedor extra corre con su
+  `AbortSignal` (el resolver lo crea por presupuesto y lo propaga a todos
+  sus fetches vía `opts.signal` y el contexto implícito de `src/http.js`):
+  al vencer su corte, las peticiones en vuelo mueren al instante en vez de
+  seguir en segundo plano consumiendo red y huecos del semáforo.
 - **CI**: el workflow `Pruebas` ejecuta la suite en cada push a `main` y en
   cada pull request.
 
 ## Pruebas
 
 ```bash
-npm test
+npm run check   # sintaxis de todos los módulos de src/
+npm test        # suite completa
+npm run verify  # ambas, como en CI
 ```
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,

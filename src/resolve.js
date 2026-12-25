@@ -33,6 +33,7 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
+import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
@@ -408,14 +409,32 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const budget = Math.min(opts.providerBudgetMs || 10000, deadlineMs, providerMaxMs > 0 ? providerMaxMs : Infinity);
     const slotLimit = providerConcurrencyOf(opts);
     const jobStartedAt = Date.now();
+    // Cancelación real, no solo el descarte de la carrera: al vencer el
+    // presupuesto se aborta la señal del proveedor y sus fetches en vuelo
+    // (fetchGuarded/fetchText/fetchJson vía el contexto ALS de http.js, o
+    // vía opts.signal si el proveedor la pasa) mueren al instante en vez de
+    // seguir consumiendo red y huecos del semáforo en segundo plano.
+    const controller = new AbortController();
+    const abortTimer = Number.isFinite(budget) ? setTimeout(() => controller.abort(), budget) : null;
+    if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
+    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal };
     const runExtra = async () => {
       await acquireProviderSlot(slotLimit);
       try {
         if (slotLimit > 0 && Date.now() - jobStartedAt > budget) return [];
         // El presupuesto derivado baja al proveedor: así corta sus propias
         // rondas en vez de seguir pidiendo en segundo plano tras el corte.
-        return await fn(type, rawId, { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget });
+        const result = await providerRequestContext.run(
+          { signal: controller.signal, deadlineAt: jobStartedAt + budget },
+          () => fn(type, rawId, scopedOpts),
+        );
+        // Si la señal abortó, el resultado es de un proveedor cortado (vacío
+        // por aborto o tardío): se trata como el error de presupuesto de
+        // siempre para que métricas y breaker lo cuenten igual.
+        if (controller.signal.aborted) throw new Error('provider budget exceeded');
+        return result;
       } finally {
+        if (abortTimer) clearTimeout(abortTimer);
         if (slotLimit > 0) releaseProviderSlot();
       }
     };

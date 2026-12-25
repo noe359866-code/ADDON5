@@ -27,6 +27,11 @@ export function createMetrics() {
   // Descartados por pasarse del corte por proveedor, desglosados por nombre.
   const slowProviders = {};
 
+  // Latencia de la resolución de streams (del cacheo/resolver completo) en
+  // cubos fijos: sin histogramas complicados, los umbrales útiles aquí son
+  // el deadline habitual (9 s) y el corte por proveedor (7 s).
+  const resolveLatency = { le1s: 0, le3s: 0, le9s: 0, gt9s: 0 };
+
   // Latencia del event loop (deriva de un temporizador de 1 s): si el proceso
   // se satura, este número crece antes de que las peticiones empiecen a
   // fallar. Sin ref: nunca retiene la salida del proceso.
@@ -59,6 +64,8 @@ export function createMetrics() {
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       counters: { ...counters },
+      resolveLatency: { ...resolveLatency },
+      runtime: { node: process.version, env: process.env.NODE_ENV || 'development' },
       ...(Object.keys(slowProviders).length ? { slowProviders: { ...slowProviders } } : {}),
       eventLoop: { lagMs, maxLagMs },
       ...(extra.cache ? { cache: extra.cache } : {}),
@@ -79,6 +86,14 @@ export function createMetrics() {
       counters.providerSlowDiscarded += 1;
       const key = String(name || 'desconocido');
       slowProviders[key] = (slowProviders[key] || 0) + 1;
+    },
+    countResolveDuration: (ms) => {
+      const n = Number(ms);
+      if (!Number.isFinite(n) || n < 0) return;
+      if (n < 1000) resolveLatency.le1s += 1;
+      else if (n < 3000) resolveLatency.le3s += 1;
+      else if (n < 9000) resolveLatency.le9s += 1;
+      else resolveLatency.gt9s += 1;
     },
     countValidated: (stats) => {
       counters.streamValidated += Number(stats?.ok) || 0;

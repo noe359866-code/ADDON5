@@ -1,4 +1,4 @@
-import { decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
+import { currentProviderSignal, decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
 import { normalizeLanguage } from './languages.js';
 
 export const PROVIDER_SITES = {
@@ -286,12 +286,16 @@ export function budgetOf(value, fallback) {
 }
 
 async function fetchResource(url, { headers = {}, timeoutMs = 6000, fetchImpl = globalThis.fetch, signal, trace, accept } = {}) {
-  if (typeof fetchImpl !== 'function' || signal?.aborted) return null;
+  // Sin señal explícita manda la del contexto del resolver (si la hay): el
+  // fetch se corta en cuanto vence el presupuesto aunque el llamante no la
+  // pase (la mayoría de proveedores usa fetchJson/fetchPage sin signal).
+  const externalSignal = signal || currentProviderSignal();
+  if (typeof fetchImpl !== 'function' || externalSignal?.aborted) return null;
   const controller = new AbortController();
   let onAbort;
   const canceled = new Promise((resolve) => { onAbort = resolve; });
   const relay = () => { controller.abort(); onAbort(null); };
-  if (signal) signal.addEventListener('abort', relay, { once: true });
+  if (externalSignal) externalSignal.addEventListener('abort', relay, { once: true });
   const timer = setTimeout(relay, Math.max(1, timeoutMs));
   const work = (async () => {
     // Guarda SSRF (http.js): cada salto de redirección se revalida, y el
@@ -315,7 +319,7 @@ async function fetchResource(url, { headers = {}, timeoutMs = 6000, fetchImpl = 
     return null;
   } finally {
     clearTimeout(timer);
-    if (signal) signal.removeEventListener('abort', relay);
+    if (externalSignal) externalSignal.removeEventListener('abort', relay);
   }
 }
 

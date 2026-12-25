@@ -1,4 +1,30 @@
 // Cliente HTTP mínimo sobre el fetch global, con User-Agent y referer propios.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// Contexto implícito del proveedor en curso (lo fija el resolver al invocar
+// cada extra, con su AbortController y deadline). Permite que cualquier
+// fetcher — fetchGuarded, fetchText/postJson/postForm y los wrappers
+// manuales de cada proveedor — cancele su trabajo en cuanto vence el
+// presupuesto, sin que cada llamada tenga que pasar la señal a mano. Fuera
+// del fan-out (primario, rutas web, pruebas directas) no hay contexto y el
+// comportamiento es el de siempre.
+export const providerRequestContext = new AsyncLocalStorage();
+
+export function currentProviderSignal() {
+  return providerRequestContext.getStore()?.signal || undefined;
+}
+
+// Puente entre una señal externa (la del resolver, la del timeout propio o
+// la del llamante) y el AbortController de una petición: devuelve la función
+// para retirar el listener y no dejar fugas. Nunca lanza.
+function relayAbortSignal(signal, controller) {
+  if (!signal || typeof signal.addEventListener !== 'function' || !controller) return () => {};
+  if (signal.aborted) { controller.abort(); return () => {}; }
+  const onAbort = () => { try { controller.abort(); } catch { /* ya abortado */ } };
+  signal.addEventListener('abort', onAbort, { once: true });
+  return () => { try { signal.removeEventListener?.('abort', onAbort); } catch { /* noop */ } };
+}
+
 export const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 
 export function defaultHeaders() {
@@ -108,28 +134,46 @@ function locationOf(res) {
  */
 export async function fetchGuarded(url, init = {}, { fetchImpl = globalThis.fetch, maxRedirects = 5 } = {}) {
   if (typeof fetchImpl !== 'function') return null;
-  let current = String(url);
-  let method = String(init.method || 'GET').toUpperCase();
-  let { body } = init;
-  for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    if (!isPublicFetchUrl(current)) return null;
-    const res = await fetchImpl(current, { ...init, method, body, redirect: 'manual' });
-    if (!res || typeof res.status !== 'number') return res ?? null;
-    const location = locationOf(res);
-    if (res.status < 300 || res.status >= 400 || !location) return res;
-    if (hop === maxRedirects) return res;
-    // Hay que consumir o cancelar el cuerpo del salto antes de seguirlo:
-    // en fetch real libera la conexión en vez de dejarla colgada.
-    try { await res.body?.cancel?.(); } catch { /* ya terminado */ }
-    let next;
-    try { next = new URL(location, current).href; } catch { return res; }
-    if (res.status === 301 || res.status === 302 || res.status === 303) {
-      method = 'GET';
-      body = undefined;
-    }
-    current = next;
+  // Se combinan las dos señales posibles: la del llamante (su timeout
+  // propio, en los wrappers manuales) y la del contexto del resolver (el
+  // presupuesto del proveedor). Basta que una aborte para cortar el fetch;
+  // sin contexto del resolver no se toca la señal del llamante.
+  const contextSignal = currentProviderSignal();
+  let cleanupAbort = () => {};
+  let effectiveInit = init;
+  if (contextSignal && contextSignal !== init.signal) {
+    const relayController = new AbortController();
+    const cleanupCaller = relayAbortSignal(init.signal, relayController);
+    const cleanupContext = relayAbortSignal(contextSignal, relayController);
+    cleanupAbort = () => { cleanupCaller(); cleanupContext(); };
+    effectiveInit = { ...init, signal: relayController.signal };
   }
-  return null;
+  try {
+    let current = String(url);
+    let method = String(effectiveInit.method || 'GET').toUpperCase();
+    let { body } = effectiveInit;
+    for (let hop = 0; hop <= maxRedirects; hop += 1) {
+      if (!isPublicFetchUrl(current)) return null;
+      const res = await fetchImpl(current, { ...effectiveInit, method, body, redirect: 'manual' });
+      if (!res || typeof res.status !== 'number') return res ?? null;
+      const location = locationOf(res);
+      if (res.status < 300 || res.status >= 400 || !location) return res;
+      if (hop === maxRedirects) return res;
+      // Hay que consumir o cancelar el cuerpo del salto antes de seguirlo:
+      // en fetch real libera la conexión en vez de dejarla colgada.
+      try { await res.body?.cancel?.(); } catch { /* ya terminado */ }
+      let next;
+      try { next = new URL(location, current).href; } catch { return res; }
+      if (res.status === 301 || res.status === 302 || res.status === 303) {
+        method = 'GET';
+        body = undefined;
+      }
+      current = next;
+    }
+    return null;
+  } finally {
+    cleanupAbort();
+  }
 }
 
 // Lee el cuerpo con tope: Buffer, o null si supera el máximo o la lectura
@@ -225,9 +269,11 @@ export async function fetchText(url, opts = {}) {
     headers = {},
     timeoutMs = 12000,
     fetchImpl = globalThis.fetch,
+    signal,
   } = opts;
   if (typeof fetchImpl !== 'function') return null;
   const controller = new AbortController();
+  const cleanupAbort = relayAbortSignal(signal || currentProviderSignal(), controller);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchGuarded(url, {
@@ -249,6 +295,7 @@ export async function fetchText(url, opts = {}) {
     if (opts.trace) opts.trace.push(`fetch error ${url} ${String(err && err.message ? err.message : err)}`);
     return null;
   } finally {
+    cleanupAbort();
     clearTimeout(timer);
   }
 }
@@ -259,9 +306,11 @@ export async function postJson(url, body, {
   headers = {},
   timeoutMs = 12000,
   fetchImpl = globalThis.fetch,
+  signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') return null;
   const controller = new AbortController();
+  const cleanupAbort = relayAbortSignal(signal || currentProviderSignal(), controller);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchGuarded(url, {
@@ -282,6 +331,7 @@ export async function postJson(url, body, {
   } catch {
     return null;
   } finally {
+    cleanupAbort();
     clearTimeout(timer);
   }
 }
@@ -292,9 +342,11 @@ export async function postForm(url, body, {
   headers = {},
   timeoutMs = 12000,
   fetchImpl = globalThis.fetch,
+  signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') return null;
   const controller = new AbortController();
+  const cleanupAbort = relayAbortSignal(signal || currentProviderSignal(), controller);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchGuarded(url, {
@@ -315,6 +367,7 @@ export async function postForm(url, body, {
   } catch {
     return null;
   } finally {
+    cleanupAbort();
     clearTimeout(timer);
   }
 }
