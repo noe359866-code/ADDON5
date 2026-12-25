@@ -412,7 +412,9 @@ export async function resolveStreams(type, rawId, opts = {}) {
       await acquireProviderSlot(slotLimit);
       try {
         if (slotLimit > 0 && Date.now() - jobStartedAt > budget) return [];
-        return await fn(type, rawId, opts);
+        // El presupuesto derivado baja al proveedor: así corta sus propias
+        // rondas en vez de seguir pidiendo en segundo plano tras el corte.
+        return await fn(type, rawId, { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget });
       } finally {
         if (slotLimit > 0) releaseProviderSlot();
       }

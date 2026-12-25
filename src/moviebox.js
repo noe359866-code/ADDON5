@@ -216,10 +216,11 @@ function pickItem(items, kind, year, title) {
 function normalizeEntry(entry) {
   if (!entry || typeof entry.url !== 'string' || !/^https:\/\//.test(entry.url)) return null;
   if (entry.vipLocked) return null;
-  if (!/\.(?:mp4|m3u8)(?:[?#]|$)/i.test(entry.url)) return null;
+  const media = mediaFormat(entry.url);
+  if (!media || !/^(?:MP4|HLS)$/.test(media.format)) return null;
   const resolution = Number.parseInt(entry.resolutions ?? entry.resolution, 10);
   return {
-    url: entry.url,
+    url: media.url,
     resolution: Number.isFinite(resolution) ? resolution : 0,
     size: Number(entry.size) || 0,
   };

@@ -6,7 +6,8 @@ export const SVSTREAM_API = 'https://streamstart.cfd';
 const DEFAULT_TIMEOUT = 7000;
 
 function apiUrl(target, base) {
-  const origin = new URL(base || SVSTREAM_API);
+  let origin;
+  try { origin = new URL(base || SVSTREAM_API); } catch { origin = new URL(SVSTREAM_API); }
   const path = target.kind === 'series' ? `/Zelos/tv/${target.tmdbId}/${target.season}/${target.episode}` : `/Zelos/movie/${target.tmdbId}`;
   const url = new URL(path, origin);
   url.searchParams.set('verify', 'false');

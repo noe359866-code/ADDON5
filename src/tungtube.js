@@ -1,11 +1,10 @@
-import { mediaFormat, streamDisplayName } from './provider-common.js';
+import { mediaFormat, publicUrl, streamDisplayName } from './provider-common.js';
 // TungTube (media.tung.download) — API de tipo debrid detrás de Cloudflare.
 // Flujo (contrato de las implementaciones públicas justiesel-84 y
 // nuvio-tr-mega, providers/tungtube.js):
 // 1. GET {base}/api/streams/{movie|tv}/{tmdb}?hevc=1[&season&episode]
 //    → { items: [{ info_hash, magnet, title, quality, cached, owned, size… }] }
-// 2. GET {base}/api/title/{movie|tv}/{tmdb} → { title, year, runtime } (opcional)
-// 3. POST {base}/api/play { info_hash, magnet, label, direct, tmdb, media,
+// 2. POST {base}/api/play { info_hash, magnet, label, direct, tmdb, media,
 //    hevc, [season, episode] } → { state: 'ready', url, file } o
 //    { state: 'preparing', progress } → se sondea cada1.8 s.
 // IDs: Stremio envía tt… → TMDb con Cinemeta; los IDs TMDb van directos.
@@ -21,7 +20,6 @@ const MAX_CANDIDATES = 3;
 const MAX_MISMATCH = 2;
 const POLL_MS = 1800;
 const LIST_TIMEOUT_MS = 5000;
-const TITLE_TIMEOUT_MS = 3500;
 const PLAY_TIMEOUT_MS = 7000;
 const DEFAULT_BUDGET_MS = 10000;
 const HINT_KEYS = ['notWebReady', 'bingeGroup', 'videoSize', 'filename'];
@@ -172,17 +170,6 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     return [];
   }
 
-  // Info del título en paralelo con la selección de candidatos (mejor esfuerzo).
-  const titlePromise = fetchText(`${base}/api/title/${media}/${encodeURIComponent(tmdbId)}`, {
-    headers: headers(base),
-    timeoutMs: Math.min(TITLE_TIMEOUT_MS, Math.max(800, left())),
-    fetchImpl: opts.fetchImpl,
-    trace: opts.trace,
-  }).then((res) => {
-    if (!res) return null;
-    try { return JSON.parse(res.text); } catch { return null; }
-  }).catch(() => null);
-
   const ranked = sortCandidates(items);
   const cached = ranked.filter((item) => item.cached === true || item.owned === true);
   const pool = (cached.length ? cached : ranked).slice(0, MAX_CANDIDATES);
@@ -226,15 +213,16 @@ export async function resolveTungTube(type, rawId, opts = {}) {
           await sleep(POLL_MS);
           continue; // el servidor devolvió otro episodio: se reintenta
         }
-        if (seen.has(played.url)) break;
-        seen.add(played.url);
+        const parsed = publicUrl(played.url);
+        if (!parsed || seen.has(parsed.href)) break;
+        seen.add(parsed.href);
         const file = cleanText(played.file || item.title || '', 140);
         const quality = qualityOf(item.quality, item.title, played.file) || '';
-        const displayName = streamDisplayName(['TungTube', quality || (mediaFormat(played.url)?.format || '')]);
+        const displayName = streamDisplayName(['TungTube', quality || (mediaFormat(parsed.href)?.format || '')]);
         const stream = {
           name: displayName,
           title: file || displayName,
-          url: played.url,
+          url: parsed.href,
           behaviorHints: buildHints({
             bingeGroup: 'tungtube',
             videoSize: Number(played.size ?? item.size) || undefined,
@@ -253,8 +241,6 @@ export async function resolveTungTube(type, rawId, opts = {}) {
     }
     if (attempts >= MAX_CANDIDATES) break;
   }
-
-  await titlePromise; // solo para no dejar peticiones volando
 
   if (opts.trace) {
     opts.trace.push(streams.length

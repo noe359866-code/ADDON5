@@ -339,7 +339,7 @@ export async function resolveMapple(type, rawId, opts = {}) {
   }
   if (!tmdbId) return [];
 
-  // Primero los directos de sus hosters; si no sale ninguno, el externo.
+  // Primero los directos de sus hosters; si no sale ninguno, nada.
   if (opts.mappleDirect !== false) {
     try {
       const direct = await tryMappleDirect({ tmdbId, kind, season, episode }, opts);
@@ -349,13 +349,5 @@ export async function resolveMapple(type, rawId, opts = {}) {
     }
   }
 
-  const title = kind === 'series'
-    ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`
-    : `Película · TMDb ${tmdbId}`;
-
-  return [{
-    name: 'Mapple',
-    title,
-    externalUrl: mappleUrl(mappleBase(opts), tmdbId, kind, season, episode),
-  }];
+  return [];
 }

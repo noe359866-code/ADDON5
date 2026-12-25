@@ -11,7 +11,7 @@
 // nada (sin embeds).
 import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?chillflix\.(?:lol|pw)\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -113,19 +113,7 @@ function cleanHeaders(value) {
 function payloadStreams(payload, target, base) {
   if (!payload || isAdvertisePayload(payload)) return [];
   const sources = Array.isArray(payload.sources) ? payload.sources : [];
-  const subtitles = [];
-  const subSeen = new Set();
-  for (const sub of Array.isArray(payload.subtitles) ? payload.subtitles : []) {
-    const raw = typeof sub === 'string' ? sub : (sub?.file || sub?.url || '');
-    const url = publicUrl(String(raw), base);
-    if (!url || subSeen.has(url.href)) continue;
-    subSeen.add(url.href);
-    subtitles.push({
-      url: url.href,
-      language: String((typeof sub === 'object' && (sub.language || sub.label)) || 'Subtítulos'),
-    });
-    if (subtitles.length >= 6) break;
-  }
+  const subtitles = subtitleList(payload.subtitles, 'chillflix', base, 6);
 
   const streams = [];
   const seen = new Set();

@@ -9,7 +9,7 @@
 import { fetchGuarded, readTextTruncated } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { publicUrl, streamOf, subtitleLanguage } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?zoryva\.me\/embed\/(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
@@ -117,7 +117,11 @@ export function parseZoryvaExtract(raw, base = '') {
     const url = publicUrl(String(rawUrl || ''), base || undefined);
     if (!url || subSeen.has(url.href)) return;
     subSeen.add(url.href);
-    subtitles.push({ url: url.href, label: String(label || 'Subtítulos') });
+    const text = String(label || '').trim();
+    const lang = subtitleLanguage('', text) || subtitleLanguage(text, '') || 'und';
+    const sub = { id: `zoryva-${lang}-${subtitles.length + 1}`, url: url.href, lang };
+    if (text && text !== 'Subtítulos') sub.label = text;
+    subtitles.push(sub);
   };
 
   const pushEntry = (urlRaw, { type, quality, provider, headers = {}, referer, origin, language } = {}) => {
@@ -278,9 +282,7 @@ async function tryZoryvaDirect(target, opts) {
     if (byUrl.size) break; // la consulta exacta manda; no gastamos más
   }
 
-  const subtitles = [...subtitleMap.values()].slice(0, 6).map((sub) => ({
-    url: sub.url, language: sub.label,
-  }));
+  const subtitles = [...subtitleMap.values()].slice(0, 6);
   for (const stream of byUrl.values()) {
     if (subtitles.length && !stream.subtitles?.length) stream.subtitles = subtitles;
   }

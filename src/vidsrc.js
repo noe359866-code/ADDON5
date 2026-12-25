@@ -4,14 +4,13 @@
 // seguir sin navegador: la página /embed/{movie|tv}/… referencia un script
 // /rcp/{hash} cuyo JS (empaquetado P.A.C.K.E.R.) contiene el m3u8. Se
 // desempaqueta con hostextract.unpackEval y se extrae la URL; si ningún
-// espejo responde así, el embed canónico se sirve como enlace externo
-// (mismo criterio que CineSrc: el cliente lo abre en su navegador).
+// espejo responde así, se devuelve [] (embeds prohibidos).
 import { fetchText } from './http.js';
 import { unpackEval } from './hostextract.js';
 import { unpackPacker } from './packer.js';
 import { tmdbIdFor } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { normalizeSubtitles, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, leftMs, normalizeSubtitles, mediaFormat, providerDeadlineAt, streamDisplayName } from './provider-common.js';
 
 const DEFAULT_MIRRORS = ['vidsrcme.ru', 'vidsrc.to', 'vidsrc.pm'];
 const SITE_RE = /^https?:\/\/(?:www\.)?(?:vidsrc[\w.-]*\.(?:to|pm|me|ru|su|io|xyz|cc|top|in|nl)|vid-src\.top)\/(?:embed\/)?(movie|tv|series)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?/i;
@@ -52,7 +51,7 @@ function timeoutOf(opts) {
 async function getText(url, referer, opts) {
   const res = await fetchText(url, {
     referer,
-    timeoutMs: timeoutOf(opts),
+    timeoutMs: cappedTimeoutMs(timeoutOf(opts), providerDeadlineAt(opts, 10000)),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -88,6 +87,7 @@ function findSubtitles(...texts) {
  * Devuelve { url, subtitles } o null.
  */
 async function scrapeMirror(mirror, tmdbId, kind, season, episode, opts) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
   const embedUrl = vidSrcEmbedUrl(mirror, tmdbId, kind, season, episode);
   const embed = await getText(embedUrl, undefined, opts);
   if (!embed) return null;
@@ -105,6 +105,7 @@ async function scrapeMirror(mirror, tmdbId, kind, season, episode, opts) {
   } catch {
     return null;
   }
+  if (leftMs(deadlineAt) <= 0) return null;
   const rcp = await getText(rcpUrl, embed.url, opts);
   if (!rcp) return null;
 
@@ -115,6 +116,8 @@ async function scrapeMirror(mirror, tmdbId, kind, season, episode, opts) {
 }
 
 export async function resolveVidSrc(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
   let tmdbId = '';
   let kind = type === 'series' ? 'series' : 'movie';
@@ -134,7 +137,7 @@ export async function resolveVidSrc(type, rawId, opts = {}) {
     season = parsed.season;
     episode = parsed.episode;
     if (parsed.tmdbId) tmdbId = parsed.tmdbId;
-    else if (parsed.imdbId) tmdbId = await tmdbIdFor(kind, parsed.imdbId, opts);
+    else if (parsed.imdbId) tmdbId = await tmdbIdFor(kind, parsed.imdbId, scoped);
   }
   if (!tmdbId) return [];
 
@@ -144,7 +147,8 @@ export async function resolveVidSrc(type, rawId, opts = {}) {
 
   const mirrors = vidSrcMirrors(opts);
   for (const mirror of mirrors) {
-    const found = await scrapeMirror(mirror, tmdbId, kind, season, episode, opts);
+    if (leftMs(deadlineAt) <= 0) break;
+    const found = await scrapeMirror(mirror, tmdbId, kind, season, episode, scoped);
     if (found) {
       const stream = {
         name: streamDisplayName(['VidSrc', mediaFormat(found.url)?.format || '']),
@@ -160,9 +164,5 @@ export async function resolveVidSrc(type, rawId, opts = {}) {
     }
   }
 
-  return [{
-    name: 'VidSrc',
-    title,
-    externalUrl: vidSrcEmbedUrl(mirrors[0], tmdbId, kind, season, episode),
-  }];
+  return [];
 }

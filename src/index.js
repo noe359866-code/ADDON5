@@ -41,6 +41,7 @@ const STREAM_DEADLINE_MS = Number(process.env.STREAM_DEADLINE_MS) || undefined;
 // Corte por proveedor (ver resolve.js): 0 lo desactiva, por eso se conserva
 // el 0 explícito en vez del patrón `|| undefined` de arriba.
 const STREAM_PROVIDER_MAX_MS = process.env.STREAM_PROVIDER_MAX_MS === undefined ? undefined : Number(process.env.STREAM_PROVIDER_MAX_MS);
+const STREAM_PROVIDER_BUDGET_MS = Number(process.env.STREAM_PROVIDER_BUDGET_MS) || undefined;
 const STREAM_PRIMARY_CAP_MS = Number(process.env.STREAM_PRIMARY_CAP_MS) || undefined;
 // Circuit breakers de proveedores extra (ver resolve.js).
 const PROVIDER_BREAKER_THRESHOLD = Number(process.env.PROVIDER_BREAKER_THRESHOLD) || undefined;
@@ -91,6 +92,7 @@ const runtimeOpts = {
   uniqueStreamTimeoutMs: UNIQUE_STREAM_TIMEOUT_MS,
   deadlineMs: STREAM_DEADLINE_MS,
   providerMaxMs: STREAM_PROVIDER_MAX_MS,
+  providerBudgetMs: STREAM_PROVIDER_BUDGET_MS,
   primaryCapMs: STREAM_PRIMARY_CAP_MS,
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,

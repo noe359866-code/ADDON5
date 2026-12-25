@@ -15,7 +15,7 @@
 // entrega nada (sin embeds).
 import { fetchGuarded, readTextTruncated } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
@@ -116,18 +116,7 @@ async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trac
 }
 
 function cleanSubtitles(list, base) {
-  const out = [];
-  const seen = new Set();
-  for (const sub of list || []) {
-    if (!sub || typeof sub !== 'object') continue;
-    const url = publicUrl(String(sub.url || sub.file || ''), base);
-    if (!url || seen.has(url.href)) continue;
-    seen.add(url.href);
-    const language = String(sub.language || sub.label || 'Subtítulos').trim() || 'Subtítulos';
-    out.push({ url: url.href, language });
-    if (out.length >= 8) break;
-  }
-  return out;
+  return subtitleList(list, 'bingebox', base, 8);
 }
 
 // Etiqueta de calidad desde la master cuando el sitio no la declara.

@@ -14,7 +14,7 @@
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { USER_AGENT } from './http.js';
-import { fetchJson, normalizeSubtitles, publicUrl, streamOf } from './provider-common.js';
+import { fetchJson, mediaFormat, normalizeSubtitles, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?framextv\.app\/(watch|movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const FRAMEX_FALLBACK = ['sparky', 'bowler', 'titan', 'giant', 'super_barbarian', 'executioner', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
@@ -58,13 +58,6 @@ export function framextvUrl(base, tmdbId, kind, season, episode) {
     : `${base}/watch/${tmdbId}`;
 }
 
-function framexQuality(value) {
-  const match = String(value ?? '').match(/(\d{3,4})\s*p/i);
-  if (match) return `${match[1]}p`;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 100 ? `${Math.round(n)}p` : '';
-}
-
 /** Formato de una fuente: manda la extensión; si no, el `type` declarado. */
 function sourceFormat(url, type) {
   const path = url.pathname.toLowerCase();
@@ -103,12 +96,17 @@ async function tryFramextvDirect(target, opts) {
   const apiBase = framextvApiBase(opts);
   const siteBase = framextvSiteBase(opts);
   const timeoutMs = opts.framextvTimeoutMs || 2500;
+  const budgetMs = opts.framextvBudgetMs || 6500;
+  const startedAt = Date.now();
+  const remainingMs = () => budgetMs - (Date.now() - startedAt);
   const headers = { 'User-Agent': USER_AGENT, Referer: `${siteBase}/`, Origin: siteBase };
   const request = {
     headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
   };
 
-  const providersPayload = await fetchJson(`${apiBase}/api/providers`, request);
+  if (remainingMs() <= 0) throw new Error('FrameXTV: presupuesto agotado');
+  const cappedRequest = () => ({ ...request, timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs())) });
+  const providersPayload = await fetchJson(`${apiBase}/api/providers`, cappedRequest());
   let ids = ((providersPayload?.providers) || [])
     .filter((p) => p && typeof p.id === 'string' && p.id && p.status === 'available')
     .map((p) => p.id);
@@ -116,6 +114,7 @@ async function tryFramextvDirect(target, opts) {
   ids = [...new Set(ids)].slice(0, 12);
 
   const perProvider = await mapLimit(ids, 4, async (pid) => {
+    if (remainingMs() <= 0) return [];
     const params = new URLSearchParams({
       type: target.kind === 'series' ? 'tv' : 'movie',
       id: String(target.tmdbId),
@@ -125,7 +124,7 @@ async function tryFramextvDirect(target, opts) {
       params.set('season', String(target.season ?? 1));
       params.set('episode', String(target.episode ?? 1));
     }
-    const payload = await fetchJson(`${apiBase}/api/stream?${params}`, request);
+    const payload = await fetchJson(`${apiBase}/api/stream?${params}`, cappedRequest());
     if (!payload || payload.success !== true || !Array.isArray(payload.sources)) return [];
     const subtitles = normalizeSubtitles(payload.subtitles || [], 'framextv', apiBase);
     const streams = [];
@@ -133,8 +132,8 @@ async function tryFramextvDirect(target, opts) {
       if (!source || typeof source.url !== 'string') continue;
       const url = publicUrl(source.url.trim(), apiBase);
       if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
-      const format = sourceFormat(url, source.type);
-      const quality = framexQuality(source.quality);
+      const format = mediaFormat(url.href, source.type)?.format || sourceFormat(url, source.type);
+      const quality = qualityOf(source.quality);
       const serverLabel = String(source.server || payload.provider || pid)
         + (source.skipProxy === true ? ' · Direct' : '');
       const stream = streamOf({
@@ -198,13 +197,5 @@ export async function resolveFrameXTV(type, rawId, opts = {}) {
     }
   }
 
-  const title = kind === 'series'
-    ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`
-    : `Película · TMDb ${tmdbId}`;
-
-  return [{
-    name: 'FrameXTV',
-    title,
-    externalUrl: framextvUrl(framextvBase(opts), tmdbId, kind, season, episode),
-  }];
+  return [];
 }

@@ -11,7 +11,7 @@
 import { fetchGuarded, readBytesTruncated } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { streamOf, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, leftMs, providerDeadlineAt, streamOf, mediaFormat, streamDisplayName } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?cinejoy\.pk\/(?:watch\/)?(movie|tv|series)\/(\d{1,10})(?:-[^/?#]*)?(?:\/(\d{1,4})(?:\/(\d{1,4}))?)?(?:[/?#]|$)/i;
 // Mismo UA con el que el reproductor habla con la puerta wing.
@@ -79,7 +79,7 @@ async function loadWasm(opts, apiBase, base) {
   if (opts.cinejoyWasm && typeof opts.cinejoyWasm === 'object') return opts.cinejoyWasm;
   if (!cachedWasm) {
     cachedWasm = (async () => {
-      const timeoutMs = opts.cinejoyTimeoutMs || 5000;
+      const timeoutMs = cappedTimeoutMs(opts.cinejoyTimeoutMs || 5000, providerDeadlineAt(opts, 8000));
       const got = await fetchWing(`${apiBase}/crush.wasm`, {
         headers: { 'User-Agent': WING_UA, Referer: `${base}/` },
         timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, capBytes: 4 * 1048576,
@@ -180,13 +180,15 @@ function sanitizeCinejoySubtitles(entry) {
 }
 
 async function tryWingDirect(target, opts) {
+  const deadlineAt = providerDeadlineAt(opts, opts.cinejoyBudgetMs || 8000);
   const apiBase = wingApiBase(opts);
   const base = cinejoyBase(opts);
   const timeoutMs = opts.cinejoyTimeoutMs || 5000;
+  const capped = () => cappedTimeoutMs(timeoutMs, deadlineAt);
   const headers = { 'User-Agent': WING_UA, Referer: `${base}/`, Origin: base };
 
   const serversGot = await fetchWing(`${apiBase}/servers`, {
-    headers, timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace,
+    headers, timeoutMs: capped(), fetchImpl: opts.fetchImpl, trace: opts.trace,
   });
   if (!serversGot?.ok) throw new Error(`wing /servers HTTP ${serversGot?.status ?? 'sin respuesta'}`);
   let payload;
@@ -213,10 +215,8 @@ async function tryWingDirect(target, opts) {
     : { tmdb: Number(target.tmdbId), season: String(target.season ?? 1), episode: String(target.episode ?? 1) };
 
   let lastError = null;
-  const startedAt = Date.now();
-  const budgetMs = opts.cinejoyBudgetMs || 8000;
   for (const server of candidates) {
-    if (Date.now() - startedAt > budgetMs) {
+    if (leftMs(deadlineAt) <= 0) {
       lastError = new Error('Cinejoy wing: presupuesto agotado');
       break;
     }
@@ -226,7 +226,7 @@ async function tryWingDirect(target, opts) {
         method: 'POST',
         body: sealed.body,
         headers: { ...headers, 'Content-Type': 'text/plain;charset=UTF-8' },
-        timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace,
+        timeoutMs: capped(), fetchImpl: opts.fetchImpl, trace: opts.trace,
       });
       if (!got?.ok) throw new Error(`puerta wing HTTP ${got?.status ?? 'sin respuesta'}`);
       const data = await openCinejoyResponse(got.bytes, sealed);
@@ -239,7 +239,7 @@ async function tryWingDirect(target, opts) {
       // responder 2xx. La validación completa la hace la sonda de entrega.
       const strictHost = playlistUrl.includes('cheaptruckrepairs.cc');
       const check = await fetchWing(playlistUrl, {
-        headers, timeoutMs: Math.min(timeoutMs, 3000), fetchImpl: opts.fetchImpl, trace: opts.trace, capBytes: 4096,
+        headers, timeoutMs: cappedTimeoutMs(Math.min(timeoutMs, 3000), deadlineAt), fetchImpl: opts.fetchImpl, trace: opts.trace, capBytes: 4096,
       });
       const status = check?.status ?? 0;
       if (status === 404 || status === 410 || (strictHost && (!check || status < 200 || status >= 300))) {
@@ -262,18 +262,9 @@ async function tryWingDirect(target, opts) {
   throw lastError || new Error('Cinejoy wing sin resultado');
 }
 
-function externalStream(base, tmdbId, kind, season, episode) {
-  const title = kind === 'series'
-    ? `Serie · TMDb ${tmdbId} · S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}`
-    : `Película · TMDb ${tmdbId}`;
-  return [{
-    name: 'Cinejoy',
-    title,
-    externalUrl: cinejoyUrl(base, tmdbId, kind, season, episode),
-  }];
-}
-
 export async function resolveCinejoy(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, opts.cinejoyBudgetMs || 8000);
+  const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
   let tmdbId = '';
   let kind = type === 'series' ? 'series' : 'movie';
@@ -294,19 +285,19 @@ export async function resolveCinejoy(type, rawId, opts = {}) {
     episode = parsed.episode;
     tmdbId = parsed.tmdbId || '';
     if (!tmdbId && parsed.imdbId) {
-      const meta = await cinemetaMeta(kind, parsed.imdbId, opts);
+      const meta = await cinemetaMeta(kind, parsed.imdbId, scoped);
       tmdbId = meta ? meta.tmdbId : '';
     }
   }
   if (!tmdbId) return [];
 
-  // Primero el directo (HLS de la puerta wing); si no sale, el externo.
+  // Primero el directo (HLS de la puerta wing); si no sale, nada.
   try {
-    const direct = await tryWingDirect({ tmdbId, kind, season, episode }, opts);
+    const direct = await tryWingDirect({ tmdbId, kind, season, episode }, scoped);
     if (direct) return [direct];
   } catch (error) {
     if (Array.isArray(opts.trace)) opts.trace.push(`cinejoy wing: sin directo (${error?.message || error}); sin directo (embeds prohibidos)`);
   }
-  return externalStream(cinejoyBase(opts), tmdbId, kind, season, episode);
+  return [];
 }
 

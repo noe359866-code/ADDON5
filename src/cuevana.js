@@ -12,7 +12,7 @@ import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { plain, publicUrl, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3\.is(?:[/?#]|$)/i;
@@ -32,7 +32,7 @@ async function getPage(url, opts) {
   try { origin = new URL(String(url)).origin; } catch { origin = undefined; }
   const res = await fetchText(String(url), {
     referer: origin,
-    timeoutMs: timeoutOf(opts),
+    timeoutMs: cappedTimeoutMs(timeoutOf(opts), providerDeadlineAt(opts, 10000)),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -103,10 +103,6 @@ async function decodeGoto(url, opts) {
   }
 }
 
-function formatOf(url) {
-  return mediaFormat(url)?.format || '';
-}
-
 function detailOf(lang, label, kind, season, episode) {
   return [lang, label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
     .filter(Boolean)
@@ -128,15 +124,9 @@ function directStream(lang, extracted, kind, season, episode) {
   return stream;
 }
 
-function externalStream(lang, url, kind, season, episode) {
-  return {
-    name: 'Cuevana3',
-    title: detailOf(lang, hostLabelOf(url), kind, season, episode),
-    externalUrl: url,
-  };
-}
-
 export async function resolveCuevana(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
   const base = cuevanaBase(opts);
   let pageUrl = null;
@@ -157,26 +147,28 @@ export async function resolveCuevana(type, rawId, opts = {}) {
       pageUrl = `${base}/${parsed.slug.replace(/^\/+/, '')}`;
     } else {
       let info = null;
-      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, opts);
-      else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, opts);
+      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, scoped);
+      else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped);
       if (!info) return [];
 
       for (const name of info.names) {
-        pageUrl = await fetchPageUrl(name, info.year, opts);
+        if (leftMs(deadlineAt) <= 0) break;
+        pageUrl = await fetchPageUrl(name, info.year, scoped);
         if (pageUrl) break;
       }
       if (!pageUrl) return [];
     }
   }
 
-  let page = await getPage(pageUrl, opts);
+  if (leftMs(deadlineAt) <= 0) return [];
+  let page = await getPage(pageUrl, scoped);
   if (!page) return [];
 
   if (kind === 'series') {
     if (season == null || episode == null) return [];
     const episodeUrl = fetchEpisodeUrl(page.html, season, episode, page.url);
     if (episodeUrl) {
-      page = await getPage(episodeUrl, opts);
+      page = await getPage(episodeUrl, scoped);
       if (!page) return [];
     } else if (!/data-tr|data-video/i.test(page.html)) {
       return [];
@@ -187,14 +179,14 @@ export async function resolveCuevana(type, rawId, opts = {}) {
 
   const decoded = [];
   for (const server of parseServers(page.html, page.url)) {
-    decoded.push({ ...server, url: await decodeGoto(server.url, opts) });
+    decoded.push({ ...server, url: leftMs(deadlineAt) > 0 ? await decodeGoto(server.url, scoped) : server.url });
   }
   if (!decoded.length) return [];
 
   const streams = [];
   const seen = new Set();
   const push = (stream) => {
-    const key = stream.url || stream.externalUrl;
+    const key = stream.url;
     if (!key || seen.has(key) || streams.length >= MAX_STREAMS) return;
     seen.add(key);
     streams.push(stream);
@@ -203,14 +195,12 @@ export async function resolveCuevana(type, rawId, opts = {}) {
   const extracted = await Promise.all(
     decoded.slice(0, MAX_EXTRACTS).map(async (server) => ({
       server,
-      result: await extractHostStream(server.url, page.url, opts),
+      result: await extractHostStream(server.url, page.url, scoped),
     })),
   );
   for (const { server, result } of extracted) {
     if (result && publicUrl(result.url)) {
       push(directStream(server.lang, result, kind, season, episode));
-    } else {
-      push(externalStream(server.lang, server.url, kind, season, episode));
     }
   }
   return streams;

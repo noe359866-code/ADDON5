@@ -9,7 +9,7 @@
 //
 // La página de reproducción del sitio es 100 % JavaScript: no se puede
 // scrapear el HTML, por eso se usa la cadena de APIs del proveedor.
-import { fetchJson, normalizeSubtitles, heightLabel, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, leftMs, normalizeSubtitles, heightLabel, knownHeightLabel, mediaFormat, providerDeadlineAt, publicUrl, streamDisplayName } from './provider-common.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
@@ -70,19 +70,21 @@ function playbackHeaders(data, qualityData) {
 
 async function fromVidLink(tmdbId, kind, season, episode, opts) {
   const timeoutMs = opts.sevenmoviesTimeoutMs || 8000;
+  const deadlineAt = providerDeadlineAt(opts, 10000);
   const enc = await fetchJson(`${ENC_API}?text=${encodeURIComponent(tmdbId)}`, {
     headers: { 'User-Agent': UA },
-    timeoutMs: Math.min(timeoutMs, 5000),
+    timeoutMs: cappedTimeoutMs(Math.min(timeoutMs, 5000), deadlineAt),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
   if (!enc || !enc.result || typeof enc.result !== 'string') return null;
+  if (leftMs(deadlineAt) <= 0) return null;
   const path = kind === 'series'
     ? `/tv/${enc.result}/${season ?? 1}/${episode ?? 1}`
     : `/movie/${enc.result}`;
   const data = await fetchJson(`${VIDLINK_API}${path}`, {
     headers: VIDLINK_HEADERS,
-    timeoutMs,
+    timeoutMs: cappedTimeoutMs(timeoutMs, deadlineAt),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -104,14 +106,16 @@ async function fromVidLink(tmdbId, kind, season, episode, opts) {
   const streams = [];
   const qualities = stream.qualities && typeof stream.qualities === 'object' ? stream.qualities : {};
   for (const [key, qualityData] of Object.entries(qualities)) {
-    if (!qualityData || typeof qualityData.url !== 'string' || !/^https?:\/\//.test(qualityData.url)) continue;
+    if (!qualityData || typeof qualityData.url !== 'string') continue;
+    const parsed = publicUrl(qualityData.url);
+    if (!parsed) continue;
     const rawLabel = qualityLabel(key, qualityData.url);
     const label = knownHeightLabel(rawLabel) ? rawLabel : '';
-    const fmt = mediaFormat(qualityData.url)?.format || '';
+    const fmt = mediaFormat(parsed.href)?.format || '';
     streams.push({
       name: streamDisplayName(['7Movies', label || fmt]),
       title: streamDisplayName([prefix, label || fmt, qualityData.file || '']),
-      url: qualityData.url,
+      url: parsed.href,
       behaviorHints: {
         notWebReady: true,
         proxyHeaders: { request: playbackHeaders(data, qualityData) },
@@ -119,12 +123,13 @@ async function fromVidLink(tmdbId, kind, season, episode, opts) {
       subtitles,
     });
   }
-  if (typeof stream.playlist === 'string' && /^https?:\/\//.test(stream.playlist)) {
-    const playlistFormat = mediaFormat(stream.playlist)?.format || '';
+  const playlistParsed = typeof stream.playlist === 'string' ? publicUrl(stream.playlist) : null;
+  if (playlistParsed) {
+    const playlistFormat = mediaFormat(playlistParsed.href, 'hls')?.format || 'HLS';
     streams.push({
       name: streamDisplayName(['7Movies', playlistFormat === 'HLS' ? 'HLS Auto' : playlistFormat]),
       title: streamDisplayName([prefix, playlistFormat]),
-      url: stream.playlist,
+      url: playlistParsed.href,
       behaviorHints: {
         notWebReady: true,
         proxyHeaders: { request: playbackHeaders(data, null) },
@@ -136,6 +141,7 @@ async function fromVidLink(tmdbId, kind, season, episode, opts) {
 }
 
 async function fromDownloads(tmdbId, kind, season, episode, opts) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
   const base = sevenmoviesBase(opts);
   const type = kind === 'series' ? 'tv' : 'movie';
   const headers = {
@@ -147,7 +153,7 @@ async function fromDownloads(tmdbId, kind, season, episode, opts) {
   if (type === 'tv') query += `&season=${season ?? 1}&episode=${episode ?? 1}`;
   const list = await fetchJson(`${base}/api/downloads?${query}`, {
     headers,
-    timeoutMs: 6000,
+    timeoutMs: cappedTimeoutMs(6000, deadlineAt),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
@@ -166,15 +172,18 @@ async function fromDownloads(tmdbId, kind, season, episode, opts) {
     if (!current || (english && !current.english)) byQuality.set(key, { row, english });
   }
   const picks = [...byQuality.values()].slice(0, 3);
+  if (leftMs(deadlineAt) <= 0) return [];
+  const fileTimeout = cappedTimeoutMs(6000, deadlineAt);
   const resolved = await Promise.all(picks.map(async ({ row }) => {
     const file = await fetchJson(`${base}/api/downloads/file?t=${encodeURIComponent(row.token)}`, {
       headers,
-      timeoutMs: 6000,
+      timeoutMs: fileTimeout,
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
     });
     const url = file && typeof file.url === 'string' ? file.url.trim() : '';
-    return /^https?:\/\//.test(url) ? { url, quality: row.quality, file: row.file, size: row.size } : null;
+    const parsed = publicUrl(url);
+    return parsed ? { url: parsed.href, quality: row.quality, file: row.file, size: row.size } : null;
   }));
   const prefix = prefixFor(kind, kind, season, episode);
   return resolved
@@ -193,11 +202,13 @@ async function fromDownloads(tmdbId, kind, season, episode, opts) {
  * Cinemeta, y las URLs del propio sitio (7movies.mn/movie/{tmdb}/…).
  */
 export async function resolveSevenMovies(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
   const parsed = parseSevenMoviesId(rawId, type);
   if (!parsed) return [];
   let tmdbId = parsed.tmdbId || '';
   if (!tmdbId && parsed.imdbId) {
-    const meta = await cinemetaMeta(parsed.kind, parsed.imdbId, opts);
+    const meta = await cinemetaMeta(parsed.kind, parsed.imdbId, scoped);
     tmdbId = meta ? meta.tmdbId : '';
   }
   if (!tmdbId) return [];
@@ -208,11 +219,11 @@ export async function resolveSevenMovies(type, rawId, opts = {}) {
 
   let streams = [];
   try {
-    streams = (await fromVidLink(tmdbId, kind, season, episode, opts)) || [];
+    streams = (await fromVidLink(tmdbId, kind, season, episode, scoped)) || [];
   } catch { /* VidLink no disponible → descargas */ }
-  if (streams.length) return streams;
+  if (streams.length || leftMs(deadlineAt) <= 0) return streams;
   try {
-    return (await fromDownloads(tmdbId, kind, season, episode, opts)) || [];
+    return (await fromDownloads(tmdbId, kind, season, episode, scoped)) || [];
   } catch { /* sin descargas */ }
   return [];
 }
