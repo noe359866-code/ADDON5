@@ -10,7 +10,7 @@
 // prohibidos). Los IDs IMDb pasan por Cinemeta para obtener el TMDb.
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { streamOf } from './provider-common.js';
+import { streamOf, mediaFormat, streamDisplayName } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?cinejoy\.pk\/(?:watch\/)?(movie|tv|series)\/(\d{1,10})(?:-[^/?#]*)?(?:\/(\d{1,4})(?:\/(\d{1,4}))?)?(?:[/?#]|$)/i;
 // Mismo UA con el que el reproductor habla con la puerta wing.
@@ -254,12 +254,13 @@ async function tryWingDirect(target, opts) {
         lastError = new Error(`Cinejoy: ${server.name} devolvió HTTP ${status || 'sin respuesta'}`);
         continue;
       }
+      const format = mediaFormat(playlistUrl)?.format || '';
       const stream = streamOf({
-        site: 'cinejoy', url: playlistUrl, format: 'HLS', quality: '',
+        site: 'cinejoy', url: playlistUrl, format, quality: '',
         provider: server.name, kind: target.kind, season: target.season, episode: target.episode,
         headers, subtitles: sanitizeCinejoySubtitles(entry),
       });
-      stream.name = 'Cinejoy · HLS';
+      stream.name = streamDisplayName(['Cinejoy', format]);
       if (Array.isArray(opts.trace)) opts.trace.push(`cinejoy wing: directo vía ${server.name}`);
       return stream;
     } catch (error) {

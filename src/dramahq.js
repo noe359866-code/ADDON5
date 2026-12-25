@@ -3,7 +3,7 @@
 // El HTML de /watch/… trae el reproductor con las URLs directas de medios
 // (m3u8/mp4) tal cual; el buscador (?q=) y los slugs se usan para mapear un
 // ID IMDb → slug del sitio cuando Stremio no envía la URL de DramaHQ.
-import { fetchPage } from './provider-common.js';
+import { fetchPage, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { titleFor } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
@@ -97,7 +97,7 @@ export function extractMediaUrls(html) {
 
 function qualityFrom(url) {
   const match = String(url).match(/\/(\d{3,4})p?(?:\/|\.)/);
-  return match ? match[1] : '';
+  return match ? knownHeightLabel(match[1]) : '';
 }
 
 function streamsFromWatchPage(html, watch, type, season, episode) {
@@ -109,11 +109,11 @@ function streamsFromWatchPage(html, watch, type, season, episode) {
   for (const url of extractMediaUrls(html)) {
     if (seen.has(url)) continue;
     seen.add(url);
-    const isHls = /\.m3u8/i.test(url);
     const quality = qualityFrom(url);
+    const fmt = mediaFormat(url)?.format || '';
     streams.push({
-      name: `DramaHQ · ${quality ? `${quality}p` : isHls ? 'HLS' : 'MP4'}`,
-      title: `${prefix} · ${quality ? `${quality}p` : isHls ? 'HLS' : 'MP4'}`,
+      name: streamDisplayName(['DramaHQ', quality || fmt]),
+      title: streamDisplayName([prefix, quality || fmt]),
       url,
       behaviorHints: {
         notWebReady: true,

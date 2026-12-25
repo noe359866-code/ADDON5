@@ -82,7 +82,7 @@ function sourceFormat(url, type) {
   if (declared === 'mpd' || declared === 'dash') return 'DASH';
   if (declared === 'mkv') return 'MKV';
   if (declared === 'webm') return 'WEBM';
-  return 'HLS';
+  return '';
 }
 
 async function mapLimit(items, limit, fn) {

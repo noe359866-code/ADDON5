@@ -1,3 +1,4 @@
+import { mediaFormat, streamDisplayName } from './provider-common.js';
 // TungTube (media.tung.download) — API de tipo debrid detrás de Cloudflare.
 // Flujo (contrato de las implementaciones públicas justiesel-84 y
 // nuvio-tr-mega, providers/tungtube.js):
@@ -228,10 +229,11 @@ export async function resolveTungTube(type, rawId, opts = {}) {
         if (seen.has(played.url)) break;
         seen.add(played.url);
         const file = cleanText(played.file || item.title || '', 140);
-        const quality = qualityOf(item.quality, item.title, played.file) || 'HLS';
+        const quality = qualityOf(item.quality, item.title, played.file) || '';
+        const displayName = streamDisplayName(['TungTube', quality || (mediaFormat(played.url)?.format || '')]);
         const stream = {
-          name: `TungTube · ${quality}`,
-          title: file || `TungTube · ${quality}`,
+          name: displayName,
+          title: file || displayName,
           url: played.url,
           behaviorHints: buildHints({
             bingeGroup: 'tungtube',

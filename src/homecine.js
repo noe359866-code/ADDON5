@@ -10,7 +10,7 @@ import { normalizeLanguage } from './languages.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, levenshtein } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl } from './provider-common.js';
+import { publicUrl, heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { scanAnchors, scanIframes } from './htmlscan.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?homecine\.to(?:[/?#]|$)/i;
@@ -97,7 +97,7 @@ export function parseTabs(html, pageUrl) {
 }
 
 function formatOf(url) {
-  return /\.m3u8([?#]|$)/i.test(url) ? 'HLS' : 'MP4';
+  return mediaFormat(url)?.format || '';
 }
 
 function detailOf(lang, label, kind, season, episode) {
@@ -109,7 +109,7 @@ function detailOf(lang, label, kind, season, episode) {
 function directStream(lang, height, extracted, kind, season, episode) {
   const res = height || extracted.height;
   const stream = {
-    name: `HomeCine · ${res ? `${res}p · ` : ''}${formatOf(extracted.url)}`,
+    name: streamDisplayName(['HomeCine', heightLabel(res), formatOf(extracted.url)]),
     title: detailOf(lang, extracted.label, kind, season, episode),
     url: extracted.url,
     behaviorHints: { notWebReady: true },

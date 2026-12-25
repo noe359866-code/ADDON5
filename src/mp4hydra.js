@@ -1,3 +1,4 @@
+import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 // MP4Hydra (mp4hydra.org / mp4hydra.top) — buscador de películas por título.
 // Port del sourcerer de sussy-code/providers: /search?q= → slug → POST
 // /info2 con [{s,t:'movie'}] → {playlist, servers}. Solo películas (el sitio
@@ -101,14 +102,15 @@ function collectStreams(info, base, opts) {
   }
   const streams = [];
   const seen = new Set();
-  const label = typeof entry.label === 'string' && entry.label ? entry.label : '1080p';
+  const label = typeof entry.label === 'string' && entry.label ? (heightLabel(entry.label) || entry.label) : '';
   for (const server of ordered) {
     const url = /^https?:\/\//.test(entry.src) ? entry.src : `${server}${entry.src}`;
     if (seen.has(url)) continue;
     seen.add(url);
+    const fmt = mediaFormat(url)?.format || '';
     streams.push({
-      name: `MP4Hydra · ${label}`,
-      title: `Película · ${label}`,
+      name: streamDisplayName(['MP4Hydra', label || fmt]),
+      title: streamDisplayName(['Película', label || fmt]),
       url,
       behaviorHints: {
         notWebReady: false,

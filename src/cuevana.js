@@ -12,7 +12,7 @@ import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { plain, publicUrl } from './provider-common.js';
+import { plain, publicUrl, mediaFormat, streamDisplayName } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3\.is(?:[/?#]|$)/i;
@@ -104,7 +104,7 @@ async function decodeGoto(url, opts) {
 }
 
 function formatOf(url) {
-  return /\.m3u8([?#]|$)/i.test(url) ? 'HLS' : 'MP4';
+  return mediaFormat(url)?.format || '';
 }
 
 function detailOf(lang, label, kind, season, episode) {
@@ -115,7 +115,7 @@ function detailOf(lang, label, kind, season, episode) {
 
 function directStream(lang, extracted, kind, season, episode) {
   const stream = {
-    name: `Cuevana3 · ${formatOf(extracted.url)}`,
+    name: streamDisplayName(['Cuevana3', formatOf(extracted.url)]),
     title: detailOf(lang, extracted.label, kind, season, episode),
     url: extracted.url,
     behaviorHints: { notWebReady: true },

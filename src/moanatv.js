@@ -309,7 +309,7 @@ async function tryMoanaDirect(target, opts) {
         if (declaredType === 'mp4') {
           const [candidate] = sourceCandidates(source);
           if (candidate) pushStream({
-            url: candidate, format: 'MP4', quality, serverName: info.name,
+            url: candidate, format: mediaFormat(candidate, declaredType)?.format || '', quality, serverName: info.name,
             rank: info.rank, language, subtitles: subs,
           });
           continue;
@@ -319,7 +319,7 @@ async function tryMoanaDirect(target, opts) {
           const page = await fetchMoana(source.url, { ...request, headers: { 'User-Agent': UA } });
           const signed = page?.ok ? extractM3u8(page.text) : null;
           if (signed) pushStream({
-            url: signed, format: 'HLS', quality, serverName: info.name,
+            url: signed, format: mediaFormat(signed, 'hls')?.format || '', quality, serverName: info.name,
             rank: info.rank, language, subtitles: subs,
           });
           continue;

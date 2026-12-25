@@ -9,7 +9,7 @@
 //
 // La página de reproducción del sitio es 100 % JavaScript: no se puede
 // scrapear el HTML, por eso se usa la cadena de APIs del proveedor.
-import { fetchJson, normalizeSubtitles } from './provider-common.js';
+import { fetchJson, normalizeSubtitles, heightLabel, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
 
@@ -105,10 +105,12 @@ async function fromVidLink(tmdbId, kind, season, episode, opts) {
   const qualities = stream.qualities && typeof stream.qualities === 'object' ? stream.qualities : {};
   for (const [key, qualityData] of Object.entries(qualities)) {
     if (!qualityData || typeof qualityData.url !== 'string' || !/^https?:\/\//.test(qualityData.url)) continue;
-    const label = qualityLabel(key, qualityData.url);
+    const rawLabel = qualityLabel(key, qualityData.url);
+    const label = knownHeightLabel(rawLabel) ? rawLabel : '';
+    const fmt = mediaFormat(qualityData.url)?.format || '';
     streams.push({
-      name: `7Movies · ${label || 'MP4'}`,
-      title: `${prefix} · ${label || 'MP4'}${qualityData.file ? ` · ${qualityData.file}` : ''}`,
+      name: streamDisplayName(['7Movies', label || fmt]),
+      title: streamDisplayName([prefix, label || fmt, qualityData.file || '']),
       url: qualityData.url,
       behaviorHints: {
         notWebReady: true,
@@ -118,9 +120,10 @@ async function fromVidLink(tmdbId, kind, season, episode, opts) {
     });
   }
   if (typeof stream.playlist === 'string' && /^https?:\/\//.test(stream.playlist)) {
+    const playlistFormat = mediaFormat(stream.playlist)?.format || '';
     streams.push({
-      name: '7Movies · HLS Auto',
-      title: `${prefix} · HLS`,
+      name: streamDisplayName(['7Movies', playlistFormat === 'HLS' ? 'HLS Auto' : playlistFormat]),
+      title: streamDisplayName([prefix, playlistFormat]),
       url: stream.playlist,
       behaviorHints: {
         notWebReady: true,
@@ -177,7 +180,7 @@ async function fromDownloads(tmdbId, kind, season, episode, opts) {
   return resolved
     .filter(Boolean)
     .map((pick) => ({
-      name: `7Movies Direct · ${pick.quality}`,
+      name: streamDisplayName(['7Movies Direct', heightLabel(pick.quality) || pick.quality]),
       title: `${prefix} · ${pick.quality}${pick.file ? ` · ${pick.file}` : ''}${pick.size ? ` · ${pick.size}` : ''}`,
       url: pick.url,
       behaviorHints: { notWebReady: !/\.mp4([?#]|$)/i.test(pick.url) },

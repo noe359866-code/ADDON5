@@ -202,7 +202,7 @@ function unlimplayFormat(url) {
   if (path.endsWith('.webm')) return 'WEBM';
   if (path.endsWith('.mov')) return 'MOV';
   if (path.endsWith('.avi')) return 'AVI';
-  return 'HLS';
+  return '';
 }
 
 async function tryUnlimplayDirect(target, opts) {

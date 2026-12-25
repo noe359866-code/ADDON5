@@ -95,8 +95,8 @@ test('flujo completo: Cinemeta → búsqueda firmada → play con Referer del CD
   assert.ok(play.url.includes(`detailPath=${encodeURIComponent('the-matrix-Ah5Nrwl7o')}`), play.url);
   assert.equal(play.options.headers.Referer, `${SITE}/play/the-matrix-Ah5Nrwl7o`);
 
-  assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 1080P', 'MovieBox · 360P'], 'calidades descendentes, sin vipLocked');
-  assert.equal(streams[0].title, 'The Matrix · 1080P');
+  assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 1080p', 'MovieBox · 360p'], 'calidades descendentes, sin vipLocked');
+  assert.equal(streams[0].title, 'The Matrix · 1080p');
   assert.equal(streams[0].behaviorHints.proxyHeaders.request.Referer, `${SITE}/`);
   assert.equal(streams[0].behaviorHints.bingeGroup, 'moviebox');
   assert.equal(streams[0].behaviorHints.videoSize, 900000000);
@@ -118,7 +118,7 @@ test('play sin cuota → respaldo subject/download por el proxy del sitio', asyn
   const download = calls.find((c) => c.url.includes(`${SITE}/wefeed-h5api-bff/subject/download`));
   assert.ok(download, 'fallback por el proxy del sitio');
   assert.ok(download.url.includes('subjectId=123'), download.url);
-  assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 720P'], 'el1080P vipLocked se descarta');
+  assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 720p'], 'el1080P vipLocked se descarta');
 });
 
 test('series: se/ep en play y sujeto de tipo serie', async () => {
