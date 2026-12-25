@@ -102,7 +102,10 @@
     "https://www.zxcstream.com/",
     "https://zxcstream.xyz/",
     "https://www.zxcstream.xyz/",
-    "https://zxcprime.xyz/"
+    "https://zxcprime.xyz/",
+    "bikiniflix:",
+    "https://bikiniflix.xyz/",
+    "https://www.bikiniflix.xyz/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",
@@ -134,6 +137,12 @@
         "en",
         "hi,ta,te,ml"
       ]
+    },
+    {
+      "key": "providers",
+      "type": "text",
+      "title": "Proveedores a utilizar (IDs separados por coma; vacío = todos)",
+      "default": ""
     }
   ],
   "behaviorHints": {

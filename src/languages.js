@@ -242,11 +242,23 @@ export function applyLanguageConfig(streams, opts = {}, trace = null) {
  * (‘auto’/‘none’ = sin preferencia, que limpia el defecto del servidor).
  * null si no es un objeto válido.
  */
+/** Lista de proveedores de la config (string «a,b» o array) normalizada. */
+export function parseProvidersValue(value) {
+  const raw = Array.isArray(value) ? value.join(',') : String(value ?? '');
+  const out = [];
+  for (const part of raw.split(',')) {
+    const name = part.trim().toLowerCase();
+    if (/^[a-z0-9]+$/.test(name) && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 64);
+}
+
 export function userLanguageConfig(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
   const out = {};
   if (Object.hasOwn(config, 'languages')) out.languages = parseLanguageConfig(config.languages);
   if (Object.hasOwn(config, 'onlyLanguages')) out.onlyLanguages = parseLanguageConfig(config.onlyLanguages);
+  if (Object.hasOwn(config, 'providers')) out.providers = parseProvidersValue(config.providers);
   return out;
 }
 

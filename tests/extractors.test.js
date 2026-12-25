@@ -14,6 +14,7 @@ import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/
 import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
 import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, resolutionLabel, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
+import { resolveBikiniflix } from '../src/bikiniflix.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -745,4 +746,51 @@ test('ZXCStream: enlace opaco sin tipo no se etiqueta HLS; con tipo hls sí', as
   const typed = out.find((s) => s.url.endsWith('opaque-b'));
   assert.ok(typed && typed.name.includes('HLS'), 'el tipo declarado hls sí etiqueta HLS');
   assert.ok(typed.name.includes('720p'));
+});
+
+test('bikiniflix: source1 con format=png devuelve HLS con calidad del máster y subtítulos', async () => {
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000,RESOLUTION=1920x1080\nv.m3u8\n';
+  const variant = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt15239678.json': { meta: { name: 'Dune: Part Two', moviedb_id: '693134', releaseInfo: '2024' } },
+    'media.bikiniflix.xyz/source1/movie/693134': (url) => {
+      assert.equal(url.searchParams.get('format'), 'png');
+      assert.equal(url.searchParams.get('imdb'), 'tt15239678');
+      assert.equal(url.searchParams.get('title'), 'Dune: Part Two');
+      return json({ url: 'https://media.bikiniflix.xyz/hls/dune2/master.m3u8', encoded: 'none', captions: [{ url: 'https://media.bikiniflix.xyz/subs/en.vtt', language: 'en' }] });
+    },
+    'media.bikiniflix.xyz/hls/dune2/master.m3u8': () => new Response(master, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/dune2/v.m3u8': () => new Response(variant, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/dune2/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt15239678', { providers: ['bikiniflix'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Bikiniflix'));
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].name, 'Bikiniflix · HLS · 1080p');
+  assert.equal(mine[0].url, 'https://media.bikiniflix.xyz/hls/dune2/master.m3u8');
+  assert.equal(mine[0].subtitles[0].lang, 'en');
+  assert.ok(calls.some(({ url }) => url.pathname === '/source1/movie/693134'));
+});
+
+test('bikiniflix: respuesta codificada reintenta en forma llana una sola vez', async () => {
+  let asks = 0;
+  const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': { meta: { name: 'The Matrix', moviedb_id: '603', releaseInfo: '1999' } },
+    'media.bikiniflix.xyz/source1/movie/603': (url) => {
+      asks += 1;
+      assert.equal(url.searchParams.get('imdb'), 'tt0133093');
+      return asks === 1
+        ? json({ url: 'https://media.bikiniflix.xyz/hls/matrix/enc.m3u8', encoded: 'png' })
+        : json({ url: '/hls/matrix/plain.m3u8', encoded: 'none' });
+    },
+    'media.bikiniflix.xyz/hls/matrix/plain.m3u8': () => new Response(media, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/matrix/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['bikiniflix'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Bikiniflix'));
+  assert.equal(asks, 2);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].url, 'https://media.bikiniflix.xyz/hls/matrix/plain.m3u8');
+  assert.equal(mine[0].name, 'Bikiniflix · HLS');
 });

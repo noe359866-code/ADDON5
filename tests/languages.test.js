@@ -7,7 +7,7 @@ import {
   normalizeLanguage, parseLanguageConfig, streamLanguageOf,
   annotateStreamLanguage, orderStreamsByLanguage, filterStreamsByLanguage,
   languageConfigOf, applyLanguageConfig, LANGUAGE_LABELS,
-  userLanguageConfig, parseUserConfigSegment,
+  userLanguageConfig, parseUserConfigSegment, parseProvidersValue,
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
 import { resolveUnlimplay, extractFinalizePlayerEntries } from '../src/unlimplay.js';
@@ -218,4 +218,13 @@ test('parseUserConfigSegment: acepta el JSON del segmento y rechaza basura', () 
   assert.equal(parseUserConfigSegment(''), null);
   assert.equal(parseUserConfigSegment(undefined), null);
   assert.equal(parseUserConfigSegment('x'.repeat(5000)), null, 'segmento enorme se ignora');
+});
+
+test('config de usuario: providers se normaliza, deduplica y valida', () => {
+  assert.deepEqual(parseProvidersValue('Movy, oneflow, movy, bad-name!, 4movie'), ['movy', 'oneflow', '4movie']);
+  assert.deepEqual(parseProvidersValue(''), []);
+  assert.deepEqual(parseProvidersValue(['a', 'b']), ['a', 'b']);
+  const segment = JSON.stringify({ providers: 'bikiniflix,sevenmovies' });
+  assert.deepEqual(parseUserConfigSegment(segment)?.providers, ['bikiniflix', 'sevenmovies']);
+  assert.deepEqual(parseUserConfigSegment(JSON.stringify({ languages: 'es' })), { languages: ['es'] });
 });
