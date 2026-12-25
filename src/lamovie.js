@@ -1,0 +1,207 @@
+// LaMovie (lamovie.org) — portado de esencial-providers (flat/lamovie.js +
+// flatScore de flat-prelude) y adaptado a las convenciones del repo.
+//
+// API JSON pública /wp-api/v1: search?postType=any&q=… devuelve posts
+// {_id,type,title}; /single/episodes/list resuelve el _id del episodio y
+// /player?postId=…&demo=0 la lista de embeds {url,lang,quality}. El título
+// se casa con el score del proveedor original (cobertura de palabras + año,
+// penalizando secuelas y años distintos) y solo se acepta por encima del
+// umbral: sin coincidencia clara no se entrega nada. De los embeds solo se
+// resuelven Latino/Castellano, extraídos a directo con hostextract.
+import { extractHostStream } from './hostextract.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { parsePrefixedId } from './genericids.js';
+import { normalizeLanguage } from './languages.js';
+import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+
+const MAX_EXTRACTS = 6;
+const MAX_STREAMS = 12;
+const LAMOVIE_MAX_KEYWORD = 16;
+const LANG_PRIORITY = { Latino: 0, Castellano: 1 };
+
+/** Umbral de aceptación del score (el mismo que en esencial-providers). */
+export const LAMOVIE_MIN_SCORE = 45;
+
+const STOPWORDS = new Set(['las', 'los', 'una', 'uno', 'del', 'con', 'que', 'por', 'para', 'the', 'and', 'for', 'from', 'with']);
+
+export function lamovieBase(opts = {}) {
+  return String(opts.lamovieBase || process.env.LAMOVIE_BASE || 'https://lamovie.org/wp-api/v1').replace(/\/+$/, '');
+}
+
+function coverage(candidateNorm, referenceNorm) {
+  const words = referenceNorm.split(' ').filter((w) => (w.length > 3 || /^\d+$/.test(w)) && !STOPWORDS.has(w));
+  if (!words.length) return 0;
+  const tokens = new Set(candidateNorm.split(' '));
+  return words.filter((w) => tokens.has(w)).length / words.length;
+}
+
+/**
+ * Score título+año candidato vs. título TMDB/original (flatScore original):
+ * +50 si el año va en el título candidato, cobertura ×30/×20, −100 si falta
+ * el número de secuela final y −60 si el año candidato difiere del buscado.
+ */
+export function scoreLamovieTitle(candidateTitle, tmdbTitle, originalTitle, year) {
+  const normCandidate = normalizeName(candidateTitle);
+  const normTmdb = normalizeName(tmdbTitle);
+  const normOriginal = normalizeName(originalTitle || tmdbTitle);
+  const yearStr = year ? String(year) : '';
+  let score = 0;
+  if (yearStr && normCandidate.includes(yearStr)) score += 50;
+  score += coverage(normCandidate, normTmdb) * 30;
+  score += coverage(normCandidate, normOriginal) * 20;
+  const sequel = normTmdb.match(/\b(\d+)\s*$/);
+  if (sequel && !normCandidate.split(' ').includes(sequel[1])) score -= 100;
+  const candidateYear = normCandidate.match(/\b(?:19|20)\d{2}\b/)?.[0] || '';
+  if (yearStr && candidateYear && candidateYear !== yearStr) score -= 60;
+  return score;
+}
+
+/** `lang` de un embed de LaMovie → 'Latino'|'Castellano'|null. */
+export function lamovieLanguage(raw) {
+  const k = normalizeName(raw);
+  if (!k || k.includes('subtitulado') || k === 'sub') return null;
+  if (k.includes('latino') || /\blat\b/.test(k)) return 'Latino';
+  if (k.includes('castellano') || /\bcast\b/.test(k)) return 'Castellano';
+  if (/\b(espanol|spanish)\b/.test(k)) return 'Castellano';
+  return null;
+}
+
+function apiHeaders(api) {
+  let origin = api;
+  try { origin = new URL(api).origin; } catch { origin = api; }
+  return { Referer: `${origin}/`, Accept: 'application/json' };
+}
+
+async function apiJson(api, path, opts) {
+  return fetchJson(`${api}${path}`, {
+    headers: apiHeaders(api),
+    timeoutMs: cappedTimeoutMs(opts.lamovieTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  }).catch(() => null);
+}
+
+async function searchPosts(api, keyword, opts) {
+  const q = String(keyword || '').slice(0, LAMOVIE_MAX_KEYWORD);
+  if (!q.trim()) return [];
+  const resp = await apiJson(api, `/search?postType=any&q=${encodeURIComponent(q)}&postsPerPage=20`, opts);
+  const posts = resp?.data?.posts;
+  return Array.isArray(posts) ? posts : [];
+}
+
+async function findPostId(api, info, kind, opts) {
+  const wanted = kind === 'series' ? 'tvshows' : 'movies';
+  const names = [...new Set((info.names || []).filter(Boolean))];
+  for (const keyword of names) {
+    if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
+    const posts = await searchPosts(api, keyword, opts);
+    let best = null;
+    for (const post of posts) {
+      if (!post || post.type !== wanted || post._id == null) continue;
+      const score = scoreLamovieTitle(String(post.title || ''), names[0], names[1] || names[0], info.year);
+      if (!best || score > best.score) best = { id: String(post._id), score };
+    }
+    if (best && best.score >= LAMOVIE_MIN_SCORE) return best.id;
+  }
+  return null;
+}
+
+async function findEpisodeId(api, showId, season, episode, opts) {
+  const resp = await apiJson(
+    api,
+    `/single/episodes/list?_id=${encodeURIComponent(showId)}&season=${season}&page=1&postsPerPage=50`,
+    opts,
+  );
+  const posts = resp?.data?.posts;
+  if (!Array.isArray(posts)) return null;
+  const found = posts.find(
+    (p) => p && Number(p.season_number) === Number(season) && Number(p.episode_number) === Number(episode) && p._id != null,
+  );
+  return found ? String(found._id) : null;
+}
+
+function embedHeight(quality) {
+  const m = String(quality || '').match(/(\d{3,4})\s*p/i);
+  return m ? heightLabel(Number(m[1])) : '';
+}
+
+function directStream(lang, quality, extracted, kind, season, episode) {
+  const stream = {
+    name: streamDisplayName(['LaMovie', lang, heightLabel(extracted.height) || embedHeight(quality), formatOf(extracted.url)]),
+    title: [lang, extracted.label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
+      .filter(Boolean)
+      .join(' · '),
+    url: extracted.url,
+    behaviorHints: { notWebReady: true },
+  };
+  if (extracted.referer) {
+    stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
+  }
+  const languageCode = normalizeLanguage(lang);
+  if (languageCode) stream.audioLanguage = languageCode;
+  return stream;
+}
+
+export async function resolveLaMovie(type, rawId, opts = {}) {
+  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const scoped = { ...opts, deadlineAt };
+  const api = lamovieBase(opts);
+  const parsed = parsePrefixedId(String(rawId ?? '').trim(), type, 'lamovie');
+  if (!parsed) return [];
+  const { kind, season, episode } = parsed;
+  if (kind === 'series' && (season == null || episode == null)) return [];
+
+  let info = null;
+  if (parsed.slug) {
+    // Sin título conocido solo cabe buscar el propio «slug» como palabras.
+    const words = parsed.slug.replace(/-/g, ' ').trim();
+    if (!words) return [];
+    info = { names: [words], year: undefined };
+  } else if (parsed.imdbId) {
+    info = await getTitleInfo(parsed.imdbId, kind, scoped);
+  } else if (parsed.tmdbId) {
+    info = await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped);
+  }
+  if (!info || !info.names?.length) return [];
+
+  let origin = api;
+  try { origin = new URL(api).origin; } catch { origin = api; }
+
+  const showId = await findPostId(api, info, kind, scoped);
+  if (!showId || leftMs(deadlineAt) <= 0) return [];
+
+  let postId = showId;
+  if (kind === 'series') {
+    postId = await findEpisodeId(api, showId, season, episode, scoped);
+    if (!postId) return [];
+  }
+
+  const player = await apiJson(api, `/player?postId=${encodeURIComponent(postId)}&demo=0`, scoped);
+  const embeds = Array.isArray(player?.data?.embeds) ? player.data.embeds : [];
+  const usable = [];
+  for (const embed of embeds) {
+    if (!embed || typeof embed.url !== 'string' || !/^https?:\/\//i.test(embed.url)) continue;
+    const lang = lamovieLanguage(embed.lang);
+    if (!lang) continue;
+    usable.push({ url: embed.url, lang, quality: String(embed.quality || '') });
+  }
+  if (!usable.length) return [];
+  usable.sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3));
+
+  const extracted = await Promise.all(
+    usable.slice(0, MAX_EXTRACTS).map(async (embed) => ({
+      embed,
+      result: await extractHostStream(embed.url, `${origin}/`, scoped),
+    })),
+  );
+
+  const streams = [];
+  const seen = new Set();
+  for (const { embed, result } of extracted) {
+    if (!result?.url || seen.has(result.url) || streams.length >= MAX_STREAMS) continue;
+    if (!publicUrl(result.url)) continue;
+    seen.add(result.url);
+    streams.push(directStream(embed.lang, embed.quality, result, kind, season, episode));
+  }
+  return streams;
+}

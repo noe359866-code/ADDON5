@@ -114,7 +114,7 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
 });
 
 test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
-  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay']) {
+  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -302,4 +302,192 @@ test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
   // Con la red muerta el extractor no sale y no se cae al embed externo.
   assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet }), []);
   assert.deepEqual(await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet }), []);
+});
+
+/* --------------------- PoseidonHD, PelisPlus, LaMovie -------------------- */
+
+function nextDataPage(nodeKey, videos) {
+  return `<html><head><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { [nodeKey]: { videos } } } })}</script></head></html>`;
+}
+
+test('PoseidonHD: __NEXT_DATA__ latino/spanish vía player.php + StreamWish; inglés no se toca', async () => {
+  const routes = {
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'www.poseidonhd2.co/search': '<a href="/pelicula/550/el-club-de-la-pelea" title="Fight Club">Fight Club (1999)</a><a href="/pelicula/603/matrix" title="Matrix">Matrix</a>',
+    'www.poseidonhd2.co/pelicula/550/el-club-de-la-pelea': nextDataPage('thisMovie', {
+      latino: [{ cyberlocker: 'StreamWish', result: 'https://player.poseidonhd2.co/player.php?e=lat1', quality: '1080p' }],
+      spanish: [{ cyberlocker: 'StreamWish', result: 'https://player.poseidonhd2.co/player.php?e=cast1', quality: '720p' }],
+      english: [{ cyberlocker: 'StreamWish', result: 'https://player.poseidonhd2.co/player.php?e=eng1', quality: '720p' }],
+    }),
+    'player.poseidonhd2.co/player.php': (url) => {
+      const map = {
+        lat1: 'https://hlswish.com/e/posLat',
+        cast1: 'https://hlswish.com/e/posCast',
+        eng1: 'https://hlswish.com/e/posEng',
+      };
+      return html(`<script>var url = '${map[url.searchParams.get('e')] || ''}';</script>`);
+    },
+    'hlswish.com/e/posLat': packEval('var links={"hls4":"https://cdnpos.example/hls/master.m3u8"};', ['https://cdnpos.example/hls/master.m3u8', 'hls4']),
+    'hlswish.com/e/posCast': packEval('file:"https://cdnpos.example/cast.mp4";', ['https://cdnpos.example/cast.mp4', 'file']),
+    'hlswish.com/e/posEng': packEval('file:"https://cdnpos.example/eng.mp4";', ['https://cdnpos.example/eng.mp4', 'file']),
+    'cdnpos.example/hls/master.m3u8': MASTER,
+  };
+  const { calls, fetchImpl } = mock(routes);
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['poseidonhd'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('PoseidonHD'));
+  assert.equal(mine.length, 2, JSON.stringify(mine));
+
+  const lat = mine.find((s) => s.url === 'https://cdnpos.example/hls/high.m3u8');
+  assert.ok(lat, JSON.stringify(mine));
+  assert.equal(lat.name, 'PoseidonHD · Latino · 1080p · HLS');
+  assert.match(lat.title, /Latino · Streamwish/);
+
+  const cast = mine.find((s) => s.url === 'https://cdnpos.example/cast.mp4');
+  assert.ok(cast, JSON.stringify(mine));
+  assert.match(cast.name, /Castellano/);
+  assert.doesNotMatch(cast.name, /Latino · MP4|· Latino$/);
+  assert.match(cast.title, /Castellano · Streamwish/);
+
+  assert.ok(!mine.some((s) => s.externalUrl), 'sin embeds externos');
+  assert.ok(!calls.some((c) => String(c.url).includes('posEng')), 'el embed en inglés ni se pide');
+});
+
+test('PoseidonHD serie: episodio desde la ficha (temporada/episodio) con FileMoon directo', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'www.poseidonhd2.co/search': '<a href="/serie/1399/game-of-thrones" title="Game of Thrones">Game of Thrones</a>',
+    'www.poseidonhd2.co/serie/1399/game-of-thrones/temporada/1/episodio/1': nextDataPage('episode', {
+      latino: [{ cyberlocker: 'FileMoon', result: 'https://filemoon.sx/e/posEp1', quality: 'HD' }],
+    }),
+    'filemoon.sx/d/posEp1': packEval('file:"https://cdnpos.example/ep1.mp4";', ['https://cdnpos.example/ep1.mp4', 'file']),
+  });
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['poseidonhd'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('PoseidonHD'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, 'https://cdnpos.example/ep1.mp4');
+  assert.match(mine[0].title, /Latino · FileMoon/);
+  assert.match(mine[0].title, /S01E01/);
+});
+
+test('PelisPlus película: li.playurl Latino/Castellano; Subtitulado se descarta', async () => {
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Fight Club" href="https://www.pelisplushd.la/pelicula/fight-club-1999"><div class="listing-content"><p>Fight Club</p></div></a>',
+    'www.pelisplushd.la/pelicula/fight-club-1999': `<ul>
+      <li class="playurl" data-url="https://hlswish.com/e/ppLat" data-name="Latino"><a>StreamWish</a></li>
+      <li class="playurl" data-url="https://hlswish.com/e/ppCast" data-name="Castellano"><a>StreamWish</a></li>
+      <li class="playurl" data-url="https://hlswish.com/e/ppSub" data-name="Subtitulado"><a>StreamWish</a></li>
+    </ul>`,
+    'hlswish.com/e/ppLat': packEval('var links={"hls4":"https://cdnpp.example/hls/master.m3u8"};', ['https://cdnpp.example/hls/master.m3u8', 'hls4']),
+    'hlswish.com/e/ppCast': packEval('file:"https://cdnpp.example/cast.mp4";', ['https://cdnpp.example/cast.mp4', 'file']),
+    'hlswish.com/e/ppSub': packEval('file:"https://cdnpp.example/sub.mp4";', ['https://cdnpp.example/sub.mp4', 'file']),
+    'cdnpp.example/hls/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['pelisplus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('PelisPlus'));
+  assert.equal(mine.length, 2, JSON.stringify(mine));
+
+  const lat = mine.find((s) => s.url === 'https://cdnpp.example/hls/high.m3u8');
+  assert.ok(lat, JSON.stringify(mine));
+  assert.equal(lat.name, 'PelisPlus · Latino · 1080p · HLS');
+  assert.match(lat.title, /Latino · Streamwish/);
+
+  const cast = mine.find((s) => s.url === 'https://cdnpp.example/cast.mp4');
+  assert.ok(cast, JSON.stringify(mine));
+  assert.match(cast.name, /Castellano/);
+  assert.match(cast.title, /Castellano · Streamwish/);
+
+  assert.ok(!mine.some((s) => s.externalUrl));
+  assert.ok(!calls.some((c) => String(c.url).includes('ppSub')), 'el subtitulado ni se pide');
+});
+
+test('PelisPlus serie: enlace de episodio + #link_url moderno (span lid)', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Game of Thrones" href="https://www.pelisplushd.la/serie/game-of-thrones"><div class="listing-content"><p>Game of Thrones</p></div></a>',
+    'www.pelisplushd.la/serie/game-of-thrones': '<a href="https://www.pelisplushd.la/serie/game-of-thrones/temporada/1/capitulo/1">Episodio 1</a>',
+    'www.pelisplushd.la/serie/game-of-thrones/temporada/1/capitulo/1': `<ul class="TbVideoNv"><li data-id="7">StreamWish</li></ul>
+      <div id="link_url"><span lid="7" url="https://hlswish.com/e/ppEp" data-name="Latino"></span></div>`,
+    'hlswish.com/e/ppEp': packEval('var links={"hls4":"https://cdnpp.example/ep/master.m3u8"};', ['https://cdnpp.example/ep/master.m3u8', 'hls4']),
+    'cdnpp.example/ep/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['pelisplus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('PelisPlus'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, 'https://cdnpp.example/ep/high.m3u8');
+  assert.match(mine[0].title, /Latino · Streamwish/);
+  assert.match(mine[0].title, /S01E01/);
+});
+
+test('LaMovie película: search con score + player Latino; Subtitulado se descarta', async () => {
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'lamovie.org/wp-api/v1/search': () => json({
+      data: {
+        posts: [
+          { _id: '99', type: 'movies', title: 'Fight Club (1999)' },
+          { _id: '100', type: 'movies', title: 'Fight Club 2' },
+        ],
+      },
+    }),
+    'lamovie.org/wp-api/v1/player': (url) => (url.searchParams.get('postId') === '99'
+      ? json({
+        data: {
+          embeds: [
+            { url: 'https://hlswish.com/e/lmLat', lang: 'Latino', quality: '1080p' },
+            { url: 'https://hlswish.com/e/lmSub', lang: 'Subtitulado', quality: '720p' },
+          ],
+        },
+      })
+      : json({ data: { embeds: [] } })),
+    'hlswish.com/e/lmLat': packEval('var links={"hls4":"https://cdnlm.example/hls/master.m3u8"};', ['https://cdnlm.example/hls/master.m3u8', 'hls4']),
+    'hlswish.com/e/lmSub': packEval('file:"https://cdnlm.example/sub.mp4";', ['https://cdnlm.example/sub.mp4', 'file']),
+    'cdnlm.example/hls/master.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['lamovie'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('LaMovie'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].name, 'LaMovie · Latino · 1080p · HLS');
+  assert.equal(mine[0].url, 'https://cdnlm.example/hls/high.m3u8');
+  assert.match(mine[0].title, /Latino · Streamwish/);
+  assert.ok(!calls.some((c) => String(c.url).includes('lmSub')), 'el subtitulado ni se pide');
+});
+
+test('LaMovie serie: episodios/list elige el _id correcto (S01E01)', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'lamovie.org/wp-api/v1/search': () => json({
+      data: { posts: [{ _id: '50', type: 'tvshows', title: 'Game of Thrones (2011)' }] },
+    }),
+    'lamovie.org/wp-api/v1/single/episodes/list': () => json({
+      data: {
+        posts: [
+          { _id: '51', season_number: 1, episode_number: 1 },
+          { _id: '52', season_number: 1, episode_number: 2 },
+        ],
+      },
+    }),
+    'lamovie.org/wp-api/v1/player': (url) => (url.searchParams.get('postId') === '51'
+      ? json({ data: { embeds: [{ url: 'https://filemoon.sx/e/lmEp1', lang: 'Castellano', quality: '720p' }] } })
+      : json({ data: { embeds: [] } })),
+    'filemoon.sx/d/lmEp1': packEval('file:"https://cdnlm.example/ep1.mp4";', ['https://cdnlm.example/ep1.mp4', 'file']),
+  });
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['lamovie'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('LaMovie'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, 'https://cdnlm.example/ep1.mp4');
+  assert.match(mine[0].name, /Castellano/);
+  assert.match(mine[0].title, /Castellano · FileMoon/);
+  assert.match(mine[0].title, /S01E01/);
+});
+
+test('LaMovie: título sin score suficiente no entrega nada (sin falsos positivos)', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'lamovie.org/wp-api/v1/search': () => json({
+      data: { posts: [{ _id: '7', type: 'movies', title: 'Cooking Masters 2020' }] },
+    }),
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['lamovie'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('LaMovie')).length, 0, JSON.stringify(streams));
 });

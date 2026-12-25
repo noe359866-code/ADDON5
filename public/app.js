@@ -90,6 +90,9 @@
     { id: 'vidprime', name: 'VidPrime', initials: 'Vp', color: 'cyan', status: 'active', label: 'Activo', description: 'API vidora por TMDB: servidores Helix, Orion y Zenith con subtítulos.', formats: ['HLS', 'MP4'], example: 'vidprime:550' },
     { id: 'vidspark', name: 'VidSpark', initials: 'Vs', color: 'pink', status: 'active', label: 'Activo', description: 'API vidora por TMDB con clave rotativa redescubierta; fuentes directas con subtítulos.', formats: ['HLS', 'MP4'], example: 'vidspark:550' },
     { id: 'vidnest', name: 'VidNest', initials: 'Vn', color: 'orange', status: 'active', label: 'Activo', description: 'Agregador cifrado: 11 backends (FlixHQ, VidZee, Ophim…) en una sola API por TMDB.', formats: ['HLS', 'MP4'], example: 'vidnest:550' },
+    { id: 'poseidonhd', name: 'PoseidonHD', initials: 'Po', color: 'teal', status: 'active', label: 'Activo', description: 'Latino/Castellano por TMDB: videos por idioma (Next.js) vía player.php y hosts directos.', formats: ['HLS', 'MP4'], example: 'poseidonhd:550' },
+    { id: 'pelisplus', name: 'PelisPlus', initials: 'PP', color: 'rose', status: 'active', label: 'Activo', description: 'Latino/Castellano por título; servidores StreamWish y VOE de PelisPlusHD.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
+    { id: 'lamovie', name: 'LaMovie', initials: 'LM', color: 'cyan', status: 'active', label: 'Activo', description: 'API latina por título (TMDB): embeds Latino/Castellano resueltos a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'bikiniflix', name: 'Bikiniflix', initials: 'BI', color: 'rose', status: 'active', label: 'Activo', description: 'HLS adaptativo por título, año e IMDb desde su API de media (media.bikiniflix.xyz), con subtítulos del sitio.', formats: ['HLS'], example: 'tt15239678' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -236,7 +239,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (dramahq.tv ni estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|kissbae\.com|bingebox\.st|popcornmovies\.st|zxcstream\.(?:com|xyz)|zxcprime\.xyz|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|mp4hydra\.(?:org|top)|movieboxonline\.net|7movies\.(?:mn|la|fyi)|dramahq\.tv|cuevana3k\.pro|homecine\.to|cuevana3\.is|unlimplay\.com|cinejoy\.pk|zoryva\.me|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|chillflix\.(?:lol|pw)|kissbae\.com|bingebox\.st|popcornmovies\.st|zxcstream\.(?:com|xyz)|zxcprime\.xyz|2embed\.(?:cc|skin)|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|pelisplushd\.(?:la|to)|lamovie\.org)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -250,6 +253,9 @@
         if (host === 'homecine.to' || host.endsWith('.homecine.to')) return 'homecine';
         if (host === 'cuevana3.is' || host.endsWith('.cuevana3.is')) return 'cuevana';
         if (host === 'unlimplay.com' || host.endsWith('.unlimplay.com')) return 'unlimplay';
+        if (host === 'poseidonhd2.co' || host.endsWith('.poseidonhd2.co')) return 'poseidonhd';
+        if (host === 'pelisplushd.la' || host.endsWith('.pelisplushd.la') || host === 'pelisplushd.to' || host.endsWith('.pelisplushd.to')) return 'pelisplus';
+        if (host === 'lamovie.org' || host.endsWith('.lamovie.org')) return 'lamovie';
         if (host === 'cinejoy.pk' || host.endsWith('.cinejoy.pk')) return 'cinejoy';
         if (host === 'zoryva.me' || host.endsWith('.zoryva.me')) return 'zoryva';
         if (host === 'kaizoku.site' || host.endsWith('.kaizoku.site')) return 'kaizoku';
@@ -315,7 +321,7 @@
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
     movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', tungtube: 'tmdb:',
-    vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', cuevana: 'tmdb:', '2embed': 'tmdb:', unlimplay: 'tmdb:', cinejoy: 'cinejoy:', zoryva: 'zoryva:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:',
+    vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', cuevana: 'tmdb:', '2embed': 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', pelisplus: 'tmdb:', lamovie: 'tmdb:', cinejoy: 'cinejoy:', zoryva: 'zoryva:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
@@ -353,8 +359,8 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
@@ -365,7 +371,7 @@
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|poseidonhd|pelisplus|lamovie):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error(t('errMismatch'));

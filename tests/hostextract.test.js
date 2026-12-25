@@ -192,3 +192,36 @@ test('decodeHyperToken (Cuevana3K) decodifica el servidor 2 a FileMoon', () => {
   assert.equal(decodeCuevana3KToken(token), 'https://filemoon.sx/e/abc123XYZ');
   assert.equal(decodeCuevana3KToken('9abc'), null);
 });
+
+test('StreamWish: links hls4 empaquetado se desempaqueta y resuelve la mejor variante', async () => {
+  const master = 'https://cdnsw.example/hls/master.m3u8';
+  const { fetchImpl } = mock({
+    'hlswish.com/e/sw1': packEval(`var links={"hls4":"${master}"};`, [master, 'hls4']),
+    'cdnsw.example/hls/master.m3u8': MASTER,
+  });
+  const out = await extractHostStream('https://hlswish.com/e/sw1', 'https://www.pelisplushd.la/pelicula/x', { fetchImpl });
+  assert.equal(out.label, 'Streamwish');
+  assert.equal(out.url, 'https://cdnsw.example/hls/high.m3u8');
+  assert.equal(out.height, 1080);
+  assert.equal(out.referer, 'https://hlswish.com/');
+});
+
+test('StreamWish (hglink.to): se pide en vibuxer.com y file: plano MP4 vale', async () => {
+  const { fetchImpl } = mock({
+    'vibuxer.com/e/sw2': '<script>var player={file:"https://cdnsw.example/plain.mp4"};</script>',
+  });
+  const out = await extractHostStream('https://hglink.to/e/sw2', 'https://www.pelisplushd.la/pelicula/x', { fetchImpl });
+  assert.equal(out.label, 'Streamwish');
+  assert.equal(out.url, 'https://cdnsw.example/plain.mp4');
+});
+
+test('VidHide: file: empaquetado se etiqueta VidHide', async () => {
+  const master = 'https://cdnsw.example/vh/master.m3u8';
+  const { fetchImpl } = mock({
+    'vidhide.com/e/vh1': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnsw.example/vh/master.m3u8': MASTER,
+  });
+  const out = await extractHostStream('https://vidhide.com/e/vh1', 'https://www.poseidonhd2.co/pelicula/x', { fetchImpl });
+  assert.equal(out.label, 'VidHide');
+  assert.equal(out.url, 'https://cdnsw.example/vh/high.m3u8');
+});

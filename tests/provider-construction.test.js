@@ -18,6 +18,9 @@ import { resolveVixsrc, parseVixsrcEmbed, buildVixsrcMasterUrl } from '../src/vi
 import { resolveVidprime, vidoraSources } from '../src/vidprime.js';
 import { resolveVidspark, resetVidsparkKeyState } from '../src/vidspark.js';
 import { resolveVidnest, decryptVidnestPayload, vidnestCandidates, vidnestSecretCandidates, resetVidnestSecretState } from '../src/vidnest.js';
+import { resolvePoseidonHD } from '../src/poseidonhd.js';
+import { resolvePelisPlus } from '../src/pelisplus.js';
+import { resolveLaMovie } from '../src/lamovie.js';
 
 const sinRed = async () => { throw new Error('sin red'); };
 
@@ -28,6 +31,9 @@ test('extractores directos devuelven [] sin red (nunca el embed externo)', async
   assert.deepEqual(await resolveMapple('movie', 'tmdb:278', { fetchImpl: sinRed }), []);
   assert.deepEqual(await resolveTwoEmbed('movie', 'tt0137523', { fetchImpl: sinRed }), []);
   assert.deepEqual(await resolveVidSrc('movie', 'tmdb:550', { fetchImpl: sinRed, vidsrcMirrors: ['vidsrcme.ru'] }), []);
+  assert.deepEqual(await resolvePoseidonHD('movie', 'tt0137523', { fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolvePelisPlus('movie', 'tt0137523', { fetchImpl: sinRed }), []);
+  assert.deepEqual(await resolveLaMovie('movie', 'tt0137523', { fetchImpl: sinRed }), []);
 });
 
 test('Cuevana3K con solo servidor externo (?v=): no lo entrega', async () => {
@@ -269,4 +275,13 @@ test('VidNest: resuelve backends en plano y descarta embeds y servidores caídos
   assert.equal(beta.subtitles?.[0]?.lang, 'en');
   assert.ok(out.every((s) => s.url && !s.externalUrl));
   resetVidnestSecretState();
+});
+
+test('PoseidonHD con solo inglés en __NEXT_DATA__: no entrega nada', async () => {
+  const page = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: { pageProps: { thisMovie: { videos: { english: [{ cyberlocker: 'StreamWish', result: 'https://hlswish.com/e/eng1', quality: 'HD' }] } } } },
+  })}</script>`;
+  const fetchImpl = async () => new Response(page, { headers: { 'content-type': 'text/html' } });
+  const out = await resolvePoseidonHD('movie', 'https://www.poseidonhd2.co/pelicula/550/el-club-de-la-pelea', { fetchImpl });
+  assert.deepEqual(out, []);
 });

@@ -58,6 +58,10 @@ test('annotateStreamLanguage: fija el código y añade la etiqueta una sola vez'
   annotateStreamLanguage(latino);
   assert.equal(latino.name, 'Unlimplay · HLS · Latino', 'idempotente');
 
+  const castellano = { name: 'PoseidonHD · Castellano · HLS', title: 'Castellano · VOE', audioLanguage: 'es' };
+  assert.equal(annotateStreamLanguage(castellano), 'es');
+  assert.equal(castellano.name, 'PoseidonHD · Castellano · HLS', 'no añade Latino si ya dice Castellano');
+
   const hindi = { name: 'Zoryva · HLS · 1080p', audioLanguage: 'hi' };
   annotateStreamLanguage(hindi);
   assert.equal(hindi.name, 'Zoryva · HLS · 1080p · Hindi');

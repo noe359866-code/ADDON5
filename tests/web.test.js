@@ -37,7 +37,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
   // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
   assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
-  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'cinesrc', 'zoryva', 'unlimplay']) {
+  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'cinesrc', 'zoryva', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie']) {
     assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
   }
   assert.match(html, /lang="es"/);
@@ -305,8 +305,8 @@ test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 38);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 38);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 41);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 41);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
   assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
 });

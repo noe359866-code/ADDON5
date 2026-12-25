@@ -250,6 +250,12 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio VidSpark | `vidspark:tt0944947:1:2` |
 | Película VidNest | `vidnest:tt0137523` o `tt0137523` (agregador cifrado: 11 backends tras una API por TMDB) |
 | Episodio VidNest | `vidnest:tt0944947:1:2` |
+| Película PoseidonHD | `poseidonhd:tt0137523` o `tt0137523` (TMDB en la URL; Latino/Castellano vía player.php) |
+| Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
+| Película PelisPlus | `pelisplus:tt0137523` o `tt0137523` (búsqueda por título; servidores StreamWish/VOE) |
+| Episodio PelisPlus | `pelisplus:tt0944947:1:2` |
+| Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
+| Episodio LaMovie | `lamovie:tt0944947:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -518,6 +524,28 @@ hollymoviehd, allmovies) cuyas respuestas se mapean como las ramas de su reprodu
 rutas relativas de alfa se prefijan con sus hosts rotativos. Nunca ejecuta código de
 terceros: solo fetch, parseo y descifrado propios.
 
+**PoseidonHD**: port de Master-HLS (PR #18) adaptado al repo. Sitio Next.js cuyas fichas
+(`/pelicula/{tmdb}/{slug}`, `/serie/{tmdb}/{slug}`) llevan el TMDB en la URL: la búsqueda
+(`/search?q=…`) casa primero por ese ID exacto y solo después por título+año. Los videos
+salen de `__NEXT_DATA__` (`thisMovie.videos` / `episode.videos`) agrupados por idioma;
+cada `result` apunta a `player.php`, que expone el embed real en `var url` (un token
+relativo se canjea con POST a `/r.php`). Solo Latino y Castellano (`latino`/`spanish`);
+el inglés se descarta sin llegar a pedirlo. Base sobreescribible con `POSEIDONHD_BASE`.
+
+**PelisPlus**: búsqueda por título (`/search?s=…`, TMDB ES/Cinemeta vía `titleinfo`) y
+servidores en los dos formatos de su tema: `li.playurl[data-url]` (películas) y los
+`span` de `#link_url` con nombres `.TbVideoNv` (series/capítulos). «Español Latino»
+cuenta como Latino y «Castellano»/«Español» como Castellano; «Subtitulado» se descarta.
+La base por defecto es `https://www.pelisplushd.la` (redirige al `.to` vigente;
+`PELISPLUS_BASE` la fija). A PelisPlus, PoseidonHD y LaMovie —y a los latinos actuales—
+los alimenta el extractor **StreamWish** de `hostextract` (familia JWPlayer empaquetado:
+`links.hls*`, `file:` plano y ruta `/dl`), que hasta ahora faltaba.
+
+**LaMovie**: API JSON pública `/wp-api/v1` —`search` (con el score título+año del
+proveedor original, umbral 45: sin coincidencia clara no entrega nada),
+`single/episodes/list` para el `_id` del episodio y `player?postId=…&demo=0` para los
+embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BASE`.
+
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
 la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
@@ -534,7 +562,8 @@ proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
 de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
 su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
 y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
-(Unlimplay, Cuevana3K, HomeCine, Cuevana3 y GnulaHD son de español latino;
+(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus y LaMovie
+son de español doblado (latino/castellano);
 el resto no se presupone).
 
 | Variable | Defecto | Qué hace |
@@ -633,7 +662,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -661,6 +690,9 @@ proxy no conserva ningún host reconocible.
 | `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
 | `HOMECINE_BASE` | `https://www3.homecine.to` | Base de HomeCine |
 | `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
+| `POSEIDONHD_BASE` | `https://www.poseidonhd2.co` | Base de PoseidonHD |
+| `PELISPLUS_BASE` | `https://www.pelisplushd.la` | Base de PelisPlus (redirige a la vigente) |
+| `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
 | `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (página de la que se extrae el medio directo) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |

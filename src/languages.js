@@ -106,7 +106,7 @@ export function parseLanguageConfig(value) {
 
 // Afinidad de las fuentes latinas: su audio es español doblado salvo que
 // el servidor concreto diga otra cosa (Unlimplay «subtitulado» = inglés).
-const LATINO_AFFINITY = /^(?:Unlimplay|Cuevana3K|HomeCine|Cuevana3|GnulaHD)\b/i;
+const LATINO_AFFINITY = /^(?:Unlimplay|Cuevana3K|HomeCine|Cuevana3|GnulaHD|PoseidonHD|PelisPlus|LaMovie)\b/i;
 
 // Palabras que delatan el idioma en un nombre/título ya montado.
 const LABEL_HINTS = [
@@ -158,7 +158,10 @@ export function annotateStreamLanguage(stream) {
   const name = String(stream.name || '');
   // Palabra completa (para que «StubEnglish» no cuente como ya etiquetado).
   const labelPattern = new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-  if (name && !labelPattern.test(name)) {
+  // En español la etiqueta genérica es «Latino»: si el nombre ya nombra la
+  // variante real (Latino o Castellano) no se añade la otra.
+  const alreadyVariant = code === 'es' && /\b(latino|castellano)\b/i.test(name);
+  if (name && !alreadyVariant && !labelPattern.test(name)) {
     stream.name = `${name} · ${label}`;
   }
   return code;

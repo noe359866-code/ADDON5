@@ -23,6 +23,9 @@ import { resolveVixsrc } from './vixsrc.js';
 import { resolveVidprime } from './vidprime.js';
 import { resolveVidspark } from './vidspark.js';
 import { resolveVidnest } from './vidnest.js';
+import { resolvePoseidonHD } from './poseidonhd.js';
+import { resolvePelisPlus } from './pelisplus.js';
+import { resolveLaMovie } from './lamovie.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveDramaHQ } from './dramahq.js';
@@ -73,6 +76,12 @@ import { applyLanguageConfig } from './languages.js';
 // redescubierta) y VidNest (agregador cifrado AES-GCM con 11 backends y
 // secreto rotativo). Ninguno ejecuta código de terceros: todo es
 // fetch + parseo/descifrado propio, con presupuestos del resolver.
+// Latinos/castellano nuevos (2026-12-25): PoseidonHD (Next.js, TMDB en URL y
+// videos por idioma en __NEXT_DATA__ → player.php/r.php → hostextract),
+// PelisPlus (búsqueda por título; servidores li.playurl y #link_url) y
+// LaMovie (API JSON wp-api/v1 con score título+año). Solo entregan
+// Latino/Castellano con medio directo; el extractor StreamWish de
+// hostextract (familia JWPlayer empaquetado) los alimenta a todos.
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -105,6 +114,9 @@ export const EXTRA_PROVIDERS = {
   vidprime: resolveVidprime,
   vidspark: resolveVidspark,
   vidnest: resolveVidnest,
+  poseidonhd: resolvePoseidonHD,
+  pelisplus: resolvePelisPlus,
+  lamovie: resolveLaMovie,
 };
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
