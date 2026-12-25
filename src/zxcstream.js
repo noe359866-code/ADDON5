@@ -15,7 +15,7 @@
 // versión pública; si el token deja de validarse no se entrega nada.
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:zxcstream\.(?:com|xyz)|zxcprime\.xyz)\/(?:player\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
@@ -68,34 +68,41 @@ export function parseZxcUrl(rawId) {
 }
 
 function zxcFormat(url, declared) {
-  const path = url.pathname.toLowerCase();
-  if (path.endsWith('.mpd')) return 'DASH';
-  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
-  if (path.endsWith('.mp4')) return 'MP4';
-  if (path.endsWith('.m4v')) return 'M4V';
-  if (path.endsWith('.mkv')) return 'MKV';
-  if (path.endsWith('.webm')) return 'WEBM';
-  if (path.endsWith('.mov')) return 'MOV';
-  if (path.endsWith('.avi')) return 'AVI';
+  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
+  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
+  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
+  const known = mediaFormat(url.href, declared);
+  if (known) return known.format;
   const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4') return 'MP4';
-  if (type === 'mkv') return 'MKV';
-  if (type === 'webm') return 'WEBM';
+  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
   if (type === 'dash' || type === 'mpd') return 'DASH';
-  return 'HLS';
+  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
+  const path = url.pathname.toLowerCase();
+  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
+  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
+  return '';
 }
 
 /** Resolución de la API (índice 0-4, píxeles o texto) → etiqueta. */
 export function resolutionLabel(value) {
+  const INDEX_LABELS = ['360p', '480p', '720p', '1080p', '2160p'];
+  const KNOWN_HEIGHTS = new Set([144, 240, 360, 480, 540, 576, 720, 1080, 1440, 2160, 4320]);
   if (typeof value === 'number' && Number.isFinite(value)) {
-    if (value <= 4 && value >= 0) return ['360p', '480p', '720p', '1080p', '2160p'][value] || '';
-    return `${Math.round(value)}p`;
+    if (Number.isInteger(value) && value >= 0 && value <= 4) return INDEX_LABELS[value];
+    return value >= 100 && value <= 4320 ? `${Math.round(value)}p` : '';
   }
   const text = String(value ?? '').trim().toLowerCase();
-  if (!text || text === '?') return '';
+  if (!text || text === '?' || text === 'default') return '';
   if (text === '4k' || text === 'uhd') return '2160p';
-  const match = text.match(/(\d{3,4})\s*p?/);
-  return match ? `${match[1]}p` : '';
+  if (text === 'fhd') return '1080p';
+  if (text === 'hd') return '720p';
+  if (/^[0-4]$/.test(text)) return INDEX_LABELS[Number(text)];
+  if (/^\d{3,4}p$/.test(text)) return text;
+  // Dígitos a secas: solo alturas conocidas; un año («2024») u otros números
+  // de un texto libre («server-12345») no son una calidad.
+  if (/^\d{3,4}$/.test(text)) return KNOWN_HEIGHTS.has(Number(text)) ? `${text}p` : '';
+  const withP = text.match(/(\d{3,4})\s*p\b/);
+  return withP ? `${withP[1]}p` : '';
 }
 
 function heightOf(label) {

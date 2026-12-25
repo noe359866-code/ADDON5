@@ -25,7 +25,7 @@ import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUn
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
-import { parseLanguageConfig, parseUserConfigSegment } from './languages.js';
+import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment } from './languages.js';
 
 const PORT = Number(process.env.PORT) || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -73,7 +73,7 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -433,9 +433,20 @@ export function createApp(options = {}) {
       const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
+      // Selector de proveedores: la config del usuario manda sobre el
+      // servidor; ?providers= de la web manda sobre ambas. Se intersecta
+      // con la lista efectiva del servidor (nunca se habilitan los
+      // apagados por entorno); sin selección válida manda la lista del servidor.
+      const queryProviders = parseProvidersValue(req.query?.providers || '');
+      const wantedProviders = queryProviders.length ? queryProviders
+        : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
+      if (Array.isArray(wantedProviders) && wantedProviders.length) {
+        const picked = wantedProviders.filter((name) => providerList.includes(name));
+        if (picked.length) opts.providers = picked;
+      }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}`;
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}`;
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
         : await resolve(type, id, opts);

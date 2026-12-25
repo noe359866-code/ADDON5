@@ -16,7 +16,7 @@
 // («720p | Hindi») — se conservan con su idioma para el filtro de idiomas.
 // Sin pase solo responde Levi; sin fuentes no se entrega nada (sin embeds).
 import { parseGenericId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?moanatv\.live\/(?:beta\/)?(?:movie|tv|title)\/(\d{1,10})(?:[-/?#]|$)/i;
@@ -111,21 +111,19 @@ function heightOf(label) {
 }
 
 function moanaFormat(url, declared) {
-  const path = url.pathname.toLowerCase();
-  if (path.endsWith('.mpd')) return 'DASH';
-  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
-  if (path.endsWith('.mp4')) return 'MP4';
-  if (path.endsWith('.m4v')) return 'M4V';
-  if (path.endsWith('.mkv')) return 'MKV';
-  if (path.endsWith('.webm')) return 'WEBM';
-  if (path.endsWith('.mov')) return 'MOV';
-  if (path.endsWith('.avi')) return 'AVI';
+  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
+  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
+  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
+  const known = mediaFormat(url.href, declared);
+  if (known) return known.format;
   const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4') return 'MP4';
-  if (type === 'mkv') return 'MKV';
-  if (type === 'webm') return 'WEBM';
+  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
   if (type === 'dash' || type === 'mpd') return 'DASH';
-  return 'HLS';
+  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
+  const path = url.pathname.toLowerCase();
+  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
+  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
+  return '';
 }
 
 function languageFromServerName(name) {
@@ -193,8 +191,12 @@ function looksLikeEmbed(url) {
 }
 
 function extractM3u8(html) {
-  const match = String(html || '').match(/https?:\/\/[^"'\s\\]+\.m3u8[^"'\s\\]*/i);
-  return match ? match[0].replace(/\\u0026/g, '&').replace(/&amp;/g, '&') : null;
+  // La playlist firmada puede venir escapada en JSON (\/ y \u0026): la
+  // clase admite barras invertidas y la limpieza real la hace publicUrl
+  // al construir el stream; aquí solo se recorta la basura de cierre.
+  const match = String(html || '').match(/https?:[\\\/]+[^\s"'<>]+\.m3u8[^\s"'<>]*/i);
+  if (!match) return null;
+  return match[0].replace(/\\+$/, '').replace(/[,;}\]]+$/, '');
 }
 
 function unwrapProxy(url) {
@@ -307,7 +309,7 @@ async function tryMoanaDirect(target, opts) {
         if (declaredType === 'mp4') {
           const [candidate] = sourceCandidates(source);
           if (candidate) pushStream({
-            url: candidate, format: 'MP4', quality, serverName: info.name,
+            url: candidate, format: mediaFormat(candidate, declaredType)?.format || '', quality, serverName: info.name,
             rank: info.rank, language, subtitles: subs,
           });
           continue;
@@ -317,7 +319,7 @@ async function tryMoanaDirect(target, opts) {
           const page = await fetchMoana(source.url, { ...request, headers: { 'User-Agent': UA } });
           const signed = page?.ok ? extractM3u8(page.text) : null;
           if (signed) pushStream({
-            url: signed, format: 'HLS', quality, serverName: info.name,
+            url: signed, format: mediaFormat(signed, 'hls')?.format || '', quality, serverName: info.name,
             rank: info.rank, language, subtitles: subs,
           });
           continue;

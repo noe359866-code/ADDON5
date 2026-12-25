@@ -259,7 +259,7 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true);
-    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages']);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers']);
 
     // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
     const personal = await fetch(`${base}/${segment}/manifest.json`);
@@ -274,6 +274,7 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     const pageText = await page.text();
     assert.match(pageText, /id="cfg-languages"/);
     assert.match(pageText, /id="cfg-only-languages"/);
+    assert.match(pageText, /id="cfg-providers"/);
 
     // Segmento basura: se ignora y el manifiesto sale sin personalizar.
     const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();
@@ -304,8 +305,39 @@ test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 32);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 32);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 34);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 34);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
   assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
+});
+
+test('selector de proveedores: config de usuario, ?providers= y prioridad', async () => {
+  const seen = [];
+  const fakeResolve = async (type, id, opts) => {
+    seen.push([...(opts.providers || [])]);
+    return [];
+  };
+  await withServer(async (base) => {
+    // La config del usuario manda sobre el servidor (intersectada con la
+    // lista efectiva: 'inexistente' se descarta).
+    const segment = encodeURIComponent(JSON.stringify({ providers: 'bikiniflix,sevenmovies,inexistente' }));
+    await fetch(`${base}/${segment}/stream/movie/tt0111161.json`);
+    assert.deepEqual(seen.at(-1).filter((name) => ['bikiniflix', 'sevenmovies'].includes(name)), ['bikiniflix', 'sevenmovies']);
+    assert.ok(!seen.at(-1).includes('inexistente'));
+
+    // ?providers= (web) manda sobre la config del usuario.
+    const seg2 = encodeURIComponent(JSON.stringify({ providers: 'sevenmovies' }));
+    await fetch(`${base}/${seg2}/stream/movie/tt0111161.json?providers=movy`);
+    assert.deepEqual(seen.at(-1), ['movy']);
+
+    // Sin selección manda la lista del servidor, que incluye bikiniflix.
+    await fetch(`${base}/stream/movie/tt0111161.json`);
+    assert.ok(seen.at(-1).includes('bikiniflix'));
+
+    // Un proveedor apagado en el servidor no se habilita vía config.
+    const seg3 = encodeURIComponent(JSON.stringify({ providers: 'ghostflix' }));
+    await fetch(`${base}/${seg3}/stream/movie/tt0111161.json`);
+    assert.ok(!seen.at(-1).includes('ghostflix'));
+    assert.ok(seen.at(-1).includes('bikiniflix'), 'sin selección válida vuelve la lista del servidor');
+  }, { resolve: fakeResolve });
 });

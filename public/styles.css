@@ -1315,3 +1315,10 @@ html[data-theme='light'] .sidebar { background: #0e1b30; }
   .topbar-install { padding: 0 11px; }
   .lang-select { max-width: 104px; }
 }
+
+/* Selector de proveedores (diálogo de instalación) */
+.cfg-providers-block { margin-top: 14px; }
+.cfg-provider-actions { display: flex; gap: 12px; margin-top: 2px; }
+.cfg-providers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 176px; overflow-y: auto; }
+.provider-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid rgba(128, 128, 128, .45); border-radius: 999px; font-size: 12px; cursor: pointer; }
+.provider-chip input { accent-color: #2563eb; margin: 0; }

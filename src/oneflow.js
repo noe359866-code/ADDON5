@@ -7,7 +7,7 @@
 // 2. core.vidzee.wtf (peak/dcloud): payload {c} cifrado con WASM embebido
 //    (src/vidzee.js) o {url} en claro.
 // 3. Subtítulos de core.vidzee.wtf/subs (o los que traiga el payload vidy).
-import { fetchJson, normalizeSubtitles } from './provider-common.js';
+import { fetchJson, normalizeSubtitles, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { fetchText } from './http.js';
 import { decryptVidyPayload } from './vidy-decrypt.js';
 import { decryptStreamPayload } from './vidzee.js';
@@ -66,10 +66,9 @@ function buildQuery(params) {
 }
 
 function qualityLabel(raw) {
-  const match = String(raw || '').match(/(\d{3,4})/);
-  if (!match) return '';
-  const n = Number(match[1]);
-  return n >= 2160 ? '4K' : `${n}p`;
+  const labelled = knownHeightLabel(raw);
+  if (!labelled) return '';
+  return Number(labelled.slice(0, -1)) >= 2160 ? '4K' : labelled;
 }
 
 /** URL del sitio (…/play?id=278&type=movie) o ID genérico → TMDb + episodio. */
@@ -137,9 +136,10 @@ async function fetchCityStreams(params, tmdbId, seed, opts, timeoutMs) {
       if (!source || typeof source.url !== 'string' || !/^https?:\/\//.test(source.url) || seen.has(source.url)) continue;
       seen.add(source.url);
       const label = qualityLabel(source.quality);
+      const fmt = mediaFormat(source.url)?.format || '';
       streams.push({
         name: `1Flow · ${city.charAt(0).toUpperCase()}${city.slice(1)}${label ? ` · ${label}` : ''}`,
-        title: `Película/Serie · ${label || 'HLS'}`,
+        title: streamDisplayName(['Película/Serie', label || fmt]),
         url: source.url,
         behaviorHints: { notWebReady: true, proxyHeaders: { request: { ...PLAY_HEADERS } } },
         subtitles: [],
@@ -177,9 +177,10 @@ async function fetchVidzeeStreams(tmdbId, kind, season, episode, opts, timeoutMs
   for (const result of results) {
     if (result.status !== 'fulfilled' || !result.value) continue;
     const { server, url } = result.value;
+    const fmt = mediaFormat(url)?.format || '';
     streams.push({
-      name: `1Flow · ${server.charAt(0).toUpperCase()}${server.slice(1)} · 1080p`,
-      title: `${isTv ? 'Serie' : 'Película'} ·1080p · HLS`,
+      name: streamDisplayName(['1Flow', server.charAt(0).toUpperCase() + server.slice(1), fmt]),
+      title: streamDisplayName([isTv ? 'Serie' : 'Película', fmt]),
       url,
       behaviorHints: { notWebReady: true, proxyHeaders: { request: { ...VIDZEE_HEADERS } } },
       subtitles: [],

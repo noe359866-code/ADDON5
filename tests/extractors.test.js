@@ -13,7 +13,9 @@ import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveChillflix, parseChillflixUrl, isAdvertisePayload } from '../src/chillflix.js';
 import { resolveKissbae, parseKissbaeUrl } from '../src/kissbae.js';
 import { resolveBingeBox, parseBingeboxUrl } from '../src/bingebox.js';
-import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
+import { resolveZxcStream, parseZxcUrl, extractPlayerMeta, resolutionLabel, ZXC_FIELDS, _resetZxcCache } from '../src/zxcstream.js';
+import { resolveBikiniflix } from '../src/bikiniflix.js';
+import { resolveMovieNerds } from '../src/movienerds.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -232,7 +234,7 @@ function moanaFetch() {
       return json({ sources: [{ url: 'https://kaembed.net/embed-ab12cd.html', type: 'hls', quality: '720p' }], subtitles: [] });
     }
     if (url.pathname === '/embed-ab12cd.html') {
-      return textResponse('<script>var src="https://cdn.moana.example/armin/pl.m3u8?tok=9"</script>');
+      return textResponse('<script>var cfg="https:\\/\\/cdn.moana.example\\/armin\\/pl.m3u8?tok=9\\u0026x=1";</script>');
     }
     if (url.pathname === '/api/provider') {
       return json({
@@ -258,7 +260,7 @@ test('MoanaTV directo: tokens por servidor, señuelo filtrado, Armin y Levi con 
   assert.ok(out.length >= 3, `salidas: ${out.length}`);
   assert.ok(out.some((s) => s.name.includes('Mikasa') && s.url.endsWith('/mikasa/master.m3u8')));
   assert.ok(!out.some((s) => s.url.includes('watch-on-moanatv')), 'el señuelo nunca se entrega');
-  assert.ok(out.some((s) => s.name.includes('Armin') && s.url.includes('/armin/pl.m3u8')));
+  assert.ok(out.some((s) => s.name.includes('Armin') && s.url.includes('/armin/pl.m3u8?tok=9&x=1')), 'Armin: firmada escapada en JSON se extrae y se limpia');
   const hindi = out.filter((s) => s.audioLanguage === 'hi');
   assert.equal(hindi.length, 1, 'un solo Hindi (el mejor)');
   assert.ok(hindi[0].url.endsWith('/levi/hi.mp4'));
@@ -703,4 +705,157 @@ test('ZXCStream responde por la vía del resolver (registrado)', async () => {
   });
   assert.ok(out.length, 'ZXCStream registrado en el resolver');
   assert.ok(out.every((s) => s.url && !s.externalUrl));
+});
+
+
+// ——— Formato/calidad bien formados: sin evidencia no se afirma HLS ———
+
+test('resolutionLabel: un año o texto arbitrario no se convierte en calidad', () => {
+  assert.equal(resolutionLabel(2), '720p');
+  assert.equal(resolutionLabel('2'), '720p');
+  assert.equal(resolutionLabel(1080), '1080p');
+  assert.equal(resolutionLabel('720'), '720p');
+  assert.equal(resolutionLabel('720p'), '720p');
+  assert.equal(resolutionLabel('2024'), '');
+  assert.equal(resolutionLabel('movie 2024'), '');
+  assert.equal(resolutionLabel('movie 2024 720p'), '720p');
+  assert.equal(resolutionLabel('server-12345'), '');
+  assert.equal(resolutionLabel(5), '');
+  assert.equal(resolutionLabel('default'), '');
+});
+
+test('ZXCStream: enlace opaco sin tipo no se etiqueta HLS; con tipo hls sí', async () => {
+  const inner = zxcFetch('r1.zxcstream.xyz');
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith('/backend_/servers/athena')) {
+      return json({
+        success: true,
+        links: [
+          { link: 'https://cdn.zxc.example/opaque-a', type: '', resolution: '2024' },
+          { link: 'https://cdn.zxc.example/opaque-b', type: 'hls', resolution: 2 },
+        ],
+      });
+    }
+    return inner.fetchImpl(input, init);
+  };
+  const out = await resolveZxcStream('movie', 'zxcstream:278', { fetchImpl, zxcBase: 'https://r1.zxcstream.xyz' });
+  const opaque = out.find((s) => s.url.endsWith('opaque-a'));
+  assert.ok(opaque, 'el enlace opaco se entrega');
+  assert.ok(!opaque.name.includes('HLS'), 'sin evidencia no se afirma HLS');
+  assert.ok(!opaque.name.includes('2024'), 'el año no se convierte en calidad');
+  const typed = out.find((s) => s.url.endsWith('opaque-b'));
+  assert.ok(typed && typed.name.includes('HLS'), 'el tipo declarado hls sí etiqueta HLS');
+  assert.ok(typed.name.includes('720p'));
+});
+
+test('bikiniflix: source1 con format=png devuelve HLS con calidad del máster y subtítulos', async () => {
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000,RESOLUTION=1920x1080\nv.m3u8\n';
+  const variant = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt15239678.json': { meta: { name: 'Dune: Part Two', moviedb_id: '693134', releaseInfo: '2024' } },
+    'media.bikiniflix.xyz/source1/movie/693134': (url) => {
+      assert.equal(url.searchParams.get('format'), 'png');
+      assert.equal(url.searchParams.get('imdb'), 'tt15239678');
+      assert.equal(url.searchParams.get('title'), 'Dune: Part Two');
+      return json({ url: 'https://media.bikiniflix.xyz/hls/dune2/master.m3u8', encoded: 'none', captions: [{ url: 'https://media.bikiniflix.xyz/subs/en.vtt', language: 'en' }] });
+    },
+    'media.bikiniflix.xyz/hls/dune2/master.m3u8': () => new Response(master, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/dune2/v.m3u8': () => new Response(variant, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/dune2/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt15239678', { providers: ['bikiniflix'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Bikiniflix'));
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].name, 'Bikiniflix · HLS · 1080p');
+  assert.equal(mine[0].url, 'https://media.bikiniflix.xyz/hls/dune2/master.m3u8');
+  assert.equal(mine[0].subtitles[0].lang, 'en');
+  assert.ok(calls.some(({ url }) => url.pathname === '/source1/movie/693134'));
+});
+
+test('bikiniflix: respuesta codificada reintenta en forma llana una sola vez', async () => {
+  let asks = 0;
+  const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': { meta: { name: 'The Matrix', moviedb_id: '603', releaseInfo: '1999' } },
+    'media.bikiniflix.xyz/source1/movie/603': (url) => {
+      asks += 1;
+      assert.equal(url.searchParams.get('imdb'), 'tt0133093');
+      return asks === 1
+        ? json({ url: 'https://media.bikiniflix.xyz/hls/matrix/enc.m3u8', encoded: 'png' })
+        : json({ url: '/hls/matrix/plain.m3u8', encoded: 'none' });
+    },
+    'media.bikiniflix.xyz/hls/matrix/plain.m3u8': () => new Response(media, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } }),
+    'media.bikiniflix.xyz/hls/matrix/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['bikiniflix'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Bikiniflix'));
+  assert.equal(asks, 2);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].url, 'https://media.bikiniflix.xyz/hls/matrix/plain.m3u8');
+  assert.equal(mine[0].name, 'Bikiniflix · HLS');
+});
+
+test('movienerds: /api/stream devuelve fuentes del proxy con VidZee primero y subtítulos', async () => {
+  const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+  const playlist = () => new Response(media, { headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+  const payload = {
+    success: true,
+    language: 'en',
+    primarySources: [
+      { id: 'cinejoy-ultra-nebula-0', name: 'CineJoy Ultra • Nebula (1080p Ultra FHD (Master))', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=nebula', type: 'hls', quality: '1080p Full HD (4.7 Mbps)' },
+      { id: 'vidzee-dcloud', name: 'VidZee • Studio Master (1080p DCloud)', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=vidzee', type: 'hls', quality: '1080p Ultra FHD (Master)' },
+    ],
+    allProviders: {
+      vidrock: [{ id: 'vidrock-nova', name: 'VidRock • Nova (1080p)', url: 'https://api.movienerds.online/api/proxy/master.m3u8?url=vidrock', type: 'hls', quality: '1080p' }],
+    },
+    subtitles: [{ url: 'https://subs.example/mn/en.vtt', language: 'en', label: 'EN', format: 'vtt' }],
+  };
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt15239678.json': { meta: { name: 'Dune: Part Two', moviedb_id: '693134', releaseInfo: '2024' } },
+    'api.movienerds.online/api/stream': (url) => {
+      assert.equal(url.searchParams.get('tmdbId'), '693134');
+      assert.equal(url.searchParams.get('type'), 'movie');
+      assert.equal(url.searchParams.get('title'), 'Dune: Part Two');
+      assert.equal(url.searchParams.get('year'), '2024');
+      return json(payload);
+    },
+    'api.movienerds.online/api/proxy/master.m3u8': playlist,
+    'api.movienerds.online/api/proxy/seg1.ts': () => mediaFixture('seg.mp4'),
+  });
+  const streams = await resolveStreams('movie', 'tt15239678', { providers: ['movienerds'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('MovieNerds'));
+  assert.deepEqual(mine.map((s) => s.name), [
+    'MovieNerds · Vidzee Dcloud · HLS · 1080p · English',
+    'MovieNerds · Cinejoy Ultra Nebula · HLS · 1080p · English',
+    'MovieNerds · Vidrock Nova · HLS · 1080p · English',
+  ]);
+  assert.equal(mine[0].subtitles[0].lang, 'en');
+  assert.ok(calls.some(({ url }) => url.pathname === '/api/stream'));
+});
+
+test('movienerds: respuesta success:false o sin filas devuelve []', async () => {
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': { meta: { name: 'The Matrix', moviedb_id: '603', releaseInfo: '1999' } },
+    'api.movienerds.online/api/stream': () => json({ success: false, primarySources: [] }),
+  });
+  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['movienerds'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('MovieNerds')).length, 0);
+});
+
+test('movienerds: en series manda type=tv con season/episode', async () => {
+  let seen = null;
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0903747.json': { meta: { name: 'Breaking Bad', moviedb_id: '1396', releaseInfo: '2008' } },
+    'api.movienerds.online/api/stream': (url) => {
+      seen = url;
+      return json({ success: true, primarySources: [] });
+    },
+  });
+  const streams = await resolveStreams('series', 'tt0903747:1:2', { providers: ['movienerds'], fetchImpl });
+  assert.equal(streams.filter((s) => s.name.startsWith('MovieNerds')).length, 0);
+  assert.equal(seen.searchParams.get('type'), 'tv');
+  assert.equal(seen.searchParams.get('season'), '1');
+  assert.equal(seen.searchParams.get('episode'), '2');
+  assert.equal(seen.searchParams.get('tmdbId'), '1396');
 });

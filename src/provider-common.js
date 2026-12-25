@@ -293,3 +293,33 @@ export function dedupeStreams(streams) {
     return true;
   });
 }
+
+// Etiquetas de calidad y nombres siempre con evidencia: una altura solo se
+// muestra si es una altura plausible (100-4320) y, para las etiquetas que
+// salen de texto libre (claves de API, segmentos de URL), si es una altura
+// real conocida; así un año (2024) o un número suelto nunca se imprimen
+// como «2024p». streamDisplayNameune las partes no vacías con « · ».
+const KNOWN_HEIGHTS = new Set([144, 240, 360, 480, 540, 576, 720, 900, 1080, 1440, 2160, 4320]);
+
+function heightNumber(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value);
+  const match = String(value ?? '').match(/(\d{3,4})/);
+  return match ? Number(match[1]) : 0;
+}
+
+export function heightLabel(value) {
+  const n = heightNumber(value);
+  return n >= 100 && n <= 4320 ? `${n}p` : '';
+}
+
+export function knownHeightLabel(value) {
+  const n = heightNumber(value);
+  return KNOWN_HEIGHTS.has(n) ? `${n}p` : '';
+}
+
+export function streamDisplayName(parts) {
+  return (Array.isArray(parts) ? parts : [])
+    .map((part) => String(part ?? '').trim())
+    .filter(Boolean)
+    .join(' · ');
+}

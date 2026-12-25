@@ -14,7 +14,7 @@
 // Sin fuentes directas no entrega nada (embeds prohibidos).
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?kissbae\.com\/(?:movie|watch|tv)\/([a-z0-9][a-z0-9-]*)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -44,21 +44,19 @@ export function parseKissbaeUrl(rawId) {
 }
 
 function kissFormat(url, declared) {
-  const path = url.pathname.toLowerCase();
-  if (path.endsWith('.mpd')) return 'DASH';
-  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
-  if (path.endsWith('.mp4')) return 'MP4';
-  if (path.endsWith('.m4v')) return 'M4V';
-  if (path.endsWith('.mkv')) return 'MKV';
-  if (path.endsWith('.webm')) return 'WEBM';
-  if (path.endsWith('.mov')) return 'MOV';
-  if (path.endsWith('.avi')) return 'AVI';
+  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
+  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
+  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
+  const known = mediaFormat(url.href, declared);
+  if (known) return known.format;
   const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4') return 'MP4';
-  if (type === 'mkv') return 'MKV';
-  if (type === 'webm') return 'WEBM';
+  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
   if (type === 'dash' || type === 'mpd') return 'DASH';
-  return 'HLS';
+  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
+  const path = url.pathname.toLowerCase();
+  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
+  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
+  return '';
 }
 
 function qualityLabel(value) {
@@ -454,13 +452,14 @@ async function tryKissbaeDirect(target, opts) {
   for (const entry of entries) {
     if (seenUrls.has(entry.url)) continue;
     seenUrls.add(entry.url);
+    const effectiveFormat = entry.format || '';
     const stream = streamOf({
-      site: 'kissbae', url: entry.url, format: entry.format || 'HLS',
+      site: 'kissbae', url: entry.url, format: effectiveFormat,
       quality: entry.quality || '', provider: entry.serverName, kind: target.kind,
       season: target.season, episode: target.episode,
       headers: entry.headers || {}, language: entry.language || '',
     });
-    stream.name = ['KissBae', entry.serverName, entry.format, entry.quality]
+    stream.name = ['KissBae', entry.serverName, effectiveFormat, entry.quality]
       .filter(Boolean).join(' · ');
     if (entry.subtitles?.length && !stream.subtitles?.length) stream.subtitles = entry.subtitles;
     streams.push(stream);

@@ -14,7 +14,7 @@
 // servidor (BINGEBOX_CF_CLEARANCE + BINGEBOX_UA). Sin ella, 403 y no se
 // entrega nada (sin embeds).
 import { parseGenericId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { mediaFormat, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
@@ -42,7 +42,8 @@ export function parseBingeboxUrl(rawId) {
 /** Calidad del sitio («fhd», «4k», «720p»…) → etiqueta «1080p» o ''. */
 export function qualityFromSite(value) {
   const q = String(value || '').trim().toLowerCase();
-  if (/^\d{3,4}p?$/.test(q)) return q.endsWith('p') ? q : `${q}p`;
+  if (/^\d{3,4}p$/.test(q)) return q;
+  if (/^\d{3,4}$/.test(q)) return new Set([144, 240, 360, 480, 540, 576, 720, 1080, 1440, 2160, 4320]).has(Number(q)) ? `${q}p` : '';
   if (q === 'fhd') return '1080p';
   if (q === 'uhd' || q === '4k') return '2160p';
   if (q === 'hd') return '720p';
@@ -67,21 +68,19 @@ export function extractPlayToken(html, tmdbId, type, season, episode) {
 }
 
 function bingeFormat(url, declared) {
-  const path = url.pathname.toLowerCase();
-  if (path.endsWith('.mpd')) return 'DASH';
-  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
-  if (path.endsWith('.mp4')) return 'MP4';
-  if (path.endsWith('.m4v')) return 'M4V';
-  if (path.endsWith('.mkv')) return 'MKV';
-  if (path.endsWith('.webm')) return 'WEBM';
-  if (path.endsWith('.mov')) return 'MOV';
-  if (path.endsWith('.avi')) return 'AVI';
+  // Formato solo con evidencia: extensión/tipo/query reales (mediaFormat).
+  // Sin evidencia NO se afirma HLS: etiquetar HLS un MP4 sin extensión lo
+  // dejaba mal formado (nombre mentiroso y reproductor web equivocado).
+  const known = mediaFormat(url.href, declared);
+  if (known) return known.format;
   const type = String(declared || '').trim().toLowerCase();
-  if (type === 'mp4') return 'MP4';
-  if (type === 'mkv') return 'MKV';
-  if (type === 'webm') return 'WEBM';
+  if (type === 'mp4' || type === 'mkv' || type === 'webm') return type.toUpperCase();
   if (type === 'dash' || type === 'mpd') return 'DASH';
-  return 'HLS';
+  if (/hls|m3u8|mpegurl|playlist/.test(type)) return 'HLS';
+  const path = url.pathname.toLowerCase();
+  if (/\.(?:m3u8|m3u)(?:$|[?&#])/.test(`${path} ${url.search}`.toLowerCase())) return 'HLS';
+  if (path.includes('/hls/') || path.includes('playlist')) return 'HLS';
+  return '';
 }
 
 function widthToLabel(width, height) {

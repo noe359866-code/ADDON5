@@ -214,7 +214,7 @@ function sourceFormat(url, type) {
   if (declared === 'mkv') return 'MKV';
   if (declared === 'webm') return 'WEBM';
   if (declared === 'mpd' || declared === 'dash') return 'DASH';
-  return 'HLS';
+  return '';
 }
 
 function cinesrcQuality(entry) {

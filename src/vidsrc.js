@@ -11,7 +11,7 @@ import { unpackEval } from './hostextract.js';
 import { unpackPacker } from './packer.js';
 import { tmdbIdFor } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { normalizeSubtitles } from './provider-common.js';
+import { normalizeSubtitles, mediaFormat, streamDisplayName } from './provider-common.js';
 
 const DEFAULT_MIRRORS = ['vidsrcme.ru', 'vidsrc.to', 'vidsrc.pm'];
 const SITE_RE = /^https?:\/\/(?:www\.)?(?:vidsrc[\w.-]*\.(?:to|pm|me|ru|su|io|xyz|cc|top|in|nl)|vid-src\.top)\/(?:embed\/)?(movie|tv|series)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?/i;
@@ -147,7 +147,7 @@ export async function resolveVidSrc(type, rawId, opts = {}) {
     const found = await scrapeMirror(mirror, tmdbId, kind, season, episode, opts);
     if (found) {
       const stream = {
-        name: 'VidSrc · HLS',
+        name: streamDisplayName(['VidSrc', mediaFormat(found.url)?.format || '']),
         title,
         url: found.url,
         behaviorHints: {

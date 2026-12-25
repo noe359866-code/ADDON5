@@ -9,7 +9,7 @@
 // Miami + Boise primero («puede tener 4K»); si no hay nada, el resto en
 // ventanas de3. Los streams necesitan Referer/Origin del sitio: el CDN
 // (goldenkite/vividstone) responde403 sin ellos.
-import { fetchJson } from './provider-common.js';
+import { fetchJson, knownHeightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 import { fetchText } from './http.js';
 import { decryptSources } from './mvm1.js';
 import { normalizeSubtitles } from './provider-common.js';
@@ -136,12 +136,8 @@ async function fetchServerSources(server, params, mediaId, seed, opts, base, tim
 
 function qualityLabel(raw) {
   const text = String(raw || '');
-  const match = text.match(/(\d{3,4})/);
-  if (match) {
-    const n = Number(match[1]);
-    if (n >= 2160) return '4K';
-    return `${n}p`;
-  }
+  const labelled = knownHeightLabel(text);
+  if (labelled) return Number(labelled.slice(0, -1)) >= 2160 ? '4K' : labelled;
   if (/4k|uhd/i.test(text)) return '4K';
   return '';
 }
@@ -170,7 +166,7 @@ function collectSources(data, server, ctx, base) {
     ctx.seen.add(data.playlist);
     ctx.streams.push({
       name: `Movy ${server} · Auto`,
-      title: `${ctx.prefix} · Auto (HLS hasta 4K)`,
+      title: streamDisplayName([ctx.prefix, 'Auto', mediaFormat(data.playlist)?.format || '']),
       url: data.playlist,
       behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
       subtitles: [],
@@ -181,11 +177,13 @@ function collectSources(data, server, ctx, base) {
     if (!source || typeof source.url !== 'string' || !/^https?:\/\//.test(source.url) || ctx.seen.has(source.url)) continue;
     const rawQuality = String(source.quality || '');
     const isAuto = /^\s*auto\s*$/i.test(rawQuality);
-    const label = isAuto ? 'Auto' : (qualityLabel(rawQuality) || (/^\d/.test(rawQuality) ? 'Unknown' : rawQuality || 'Unknown'));
+    const label = isAuto ? 'Auto' : (qualityLabel(rawQuality) || (/^\d/.test(rawQuality) ? '' : rawQuality));
+    const fmt = mediaFormat(source.url)?.format || '';
+    const detail = [label, !isAuto && rawQuality && !/\d/.test(rawQuality) ? rawQuality : ''].filter(Boolean).join(' ');
     ctx.seen.add(source.url);
     ctx.streams.push({
-      name: `Movy ${server} · ${label}`,
-      title: `${ctx.prefix} · ${label}${!isAuto && !/\d/.test(rawQuality) && rawQuality ? ` (${rawQuality})` : ''} HLS`,
+      name: streamDisplayName([`Movy ${server}`, label]),
+      title: streamDisplayName([ctx.prefix, detail, fmt]),
       url: source.url,
       behaviorHints: { notWebReady: true, proxyHeaders: { request: headers } },
       subtitles: [],

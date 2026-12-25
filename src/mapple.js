@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { normalizeSubtitles, publicUrl, streamOf } from './provider-common.js';
+import { normalizeSubtitles, publicUrl, streamOf, streamDisplayName } from './provider-common.js';
 
 // Acepta ficha (/movie|tv/{id}), watch de película (/watch/movie/{id}) y de
 // episodio en sus dos formas: /watch/tv/{id}/{s}/{e} y la canónica
@@ -158,7 +158,8 @@ function sourceFormat(url) {
   if (path.endsWith('.webm')) return 'WEBM';
   if (path.endsWith('.mov')) return 'MOV';
   if (path.endsWith('.avi')) return 'AVI';
-  return 'HLS';
+  if (path.endsWith('.m3u8') || path.endsWith('.m3u')) return 'HLS';
+  return '';
 }
 
 async function fetchMappleSubtitles(target, opts) {
@@ -283,7 +284,7 @@ async function tryMappleDirect(target, opts) {
         provider: hosterName, kind: target.kind, season: target.season, episode: target.episode,
         headers: playbackHeaders, subtitles,
       });
-      stream.name = `Mapple · ${format}`;
+      stream.name = streamDisplayName(['Mapple', format]);
       return [stream];
     } catch {
       return [];

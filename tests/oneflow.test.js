@@ -104,7 +104,7 @@ test('1flow sirve los servidores peak/dcloud de core.vidzee.wtf aunque falle el 
   const streams = await resolveStreams('movie', 'tmdb:550', { providers: ['oneflow'], fetchImpl });
   const mine = streams.filter((s) => s.name.startsWith('1Flow'));
   assert.equal(mine.length, 1);
-  assert.equal(mine[0].name, '1Flow · Peak · 1080p');
+  assert.equal(mine[0].name, '1Flow · Peak · HLS');
   assert.equal(mine[0].url, 'https://cdn1f.example/peak/master.m3u8');
   assert.equal(mine[0].behaviorHints.proxyHeaders.request.Origin, 'https://player.vidzee.wtf');
   assert.equal(mine[0].subtitles[0].lang, 'es');

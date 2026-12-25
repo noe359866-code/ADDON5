@@ -66,7 +66,7 @@ function zoryvaFormat(url, declared) {
   if (hint === 'mov') return 'MOV';
   if (hint === 'avi') return 'AVI';
   if (hint === 'mpd' || hint === 'dash') return 'DASH';
-  return 'HLS';
+  return '';
 }
 
 function zoryvaQuality(video, server) {

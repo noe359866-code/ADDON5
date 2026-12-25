@@ -85,6 +85,8 @@
     { id: 'kissbae', name: 'KissBae', initials: 'K', color: 'rose', status: 'active', label: 'Activo', description: 'Dramas asiáticos: directo vía VidBolt por ID TMDb y servidores de su página (Vidozen, VidZen, VidLy, VidLux). Solo temporada 1.', formats: ['HLS', 'MP4'], example: 'kissbae:289517' },
     { id: 'bingebox', name: 'BingeBox', initials: 'B', color: 'violet', status: 'active', label: 'Activo', description: 'Espejo de PopcornMovies: directo vía playToken + /api/sources. Detrás de Cloudflare: necesita cf_clearance válida en el servidor.', formats: ['HLS', 'MP4'], example: 'bingebox:278' },
     { id: 'zxcstream', name: 'ZXCStream', initials: 'Z', color: 'indigo', status: 'active', label: 'Activo', description: 'Descubre su backend por los portales y pide token firmado (SHA-512) a sus servidores Icarus, Berkas, Orion… por ID TMDb.', formats: ['HLS', 'MP4'], example: 'zxcstream:278' },
+    { id: 'movienerds', name: 'MovieNerds', initials: 'MN', color: 'green', status: 'active', label: 'Activo', description: 'HLS por ID TMDb desde su API pública api.movienerds.online: fuentes VidZee, CineJoy y VidRock vía su proxy, con subtítulos.', formats: ['HLS', 'MP4'], example: 'tt15239678' },
+    { id: 'bikiniflix', name: 'Bikiniflix', initials: 'BI', color: 'rose', status: 'active', label: 'Activo', description: 'HLS adaptativo por título, año e IMDb desde su API de media (media.bikiniflix.xyz), con subtítulos del sitio.', formats: ['HLS'], example: 'tt15239678' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
   ];
@@ -94,6 +96,28 @@
     item.append(icon(error ? 'info' : 'check'), el('span', '', message));
     $('toast-region').append(item);
     setTimeout(() => { item.classList.add('out'); setTimeout(() => item.remove(), 230); }, 3100);
+  }
+
+  const selectableProviders = () => providers.filter((provider) => provider.status !== 'disabled').map((provider) => provider.id);
+  let providerSelection = read('providers', []);
+  if (!Array.isArray(providerSelection)) providerSelection = [];
+  // [] = sin selección (todos). Selección parcial = solo esos proveedores.
+  function activeProviderSelection() {
+    const all = selectableProviders();
+    const picked = all.filter((id) => providerSelection.includes(id));
+    return picked.length && picked.length < all.length ? picked : [];
+  }
+  function renderProviderChips() {
+    const box = $('cfg-providers');
+    if (!box) return;
+    box.replaceChildren();
+    for (const provider of providers.filter((item) => item.status !== 'disabled')) {
+      const chip = el('label', 'provider-chip');
+      const input = el('input'); input.type = 'checkbox'; input.value = provider.id;
+      input.checked = providerSelection.includes(provider.id);
+      chip.append(input, el('span', '', provider.name));
+      box.append(chip);
+    }
   }
 
   function applySettings() {
@@ -541,8 +565,12 @@
     try {
       // La web usa /stream (lo mismo que Stremio): /debug exige DEBUG_TOKEN
       // y expone el pipeline interno, no es para visitantes.
-      const langParam = $('resolver-lang')?.value ? `?lang=${encodeURIComponent($('resolver-lang').value)}` : '';
-      const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json${langParam}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      const params = new URLSearchParams();
+      if ($('resolver-lang')?.value) params.set('lang', $('resolver-lang').value);
+      const pickedProviders = activeProviderSelection();
+      if (pickedProviders.length && $('resolver-provider')?.value === 'auto') params.set('providers', pickedProviders.join(','));
+      const query = params.toString() ? `?${params}` : '';
+      const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json${query}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
       if (!response.ok) {
         let detail = '';
         try { const body = await response.json(); if (body && body.error) detail = ` (${body.error})`; } catch { /* respuesta sin cuerpo */ }
@@ -599,6 +627,8 @@
   function manifestPath() {
     if (!installCustom) return '/manifest.json';
     const config = { languages: $('cfg-languages').value, onlyLanguages: $('cfg-only-languages').value };
+    const pickedProviders = activeProviderSelection();
+    if (pickedProviders.length) config.providers = pickedProviders.join(',');
     return `/${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
   }
   function refreshInstallFields() {
@@ -619,10 +649,19 @@
       installCustom = true;
       if (existing.languages) $('cfg-languages').value = String(existing.languages);
       if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
+      if (existing.providers) providerSelection = String(existing.providers).split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
     }
     for (const id of ['cfg-languages', 'cfg-only-languages']) {
       $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
     }
+    $('cfg-providers')?.addEventListener('change', () => {
+      providerSelection = [...document.querySelectorAll('#cfg-providers input[type="checkbox"]:checked')].map((input) => input.value);
+      save('providers', providerSelection);
+      installCustom = true; refreshInstallFields();
+    });
+    $('cfg-providers-all')?.addEventListener('click', () => { providerSelection = selectableProviders(); save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
+    $('cfg-providers-clear')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
+    renderProviderChips();
     if (location.pathname.endsWith('/configure')) install();
   })();
 

@@ -14,7 +14,7 @@ import { extractHostStream, hostLabelOf, b64Decode } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { plain, publicUrl } from './provider-common.js';
+import { plain, publicUrl, mediaFormat, streamDisplayName } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3k\.pro(?:[/?#]|$)/i;
@@ -164,12 +164,12 @@ export function parseServers(html, pageUrl) {
 }
 
 function formatOf(url) {
-  return /\.m3u8([?#]|$)/i.test(url) ? 'HLS' : 'MP4';
+  return mediaFormat(url)?.format || '';
 }
 
 function directStream(lang, extracted, kind, season, episode) {
   const stream = {
-    name: `Cuevana3K · ${formatOf(extracted.url)}`,
+    name: streamDisplayName(['Cuevana3K', formatOf(extracted.url)]),
     title: [lang, extracted.label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
       .filter(Boolean)
       .join(' · '),

@@ -1,3 +1,4 @@
+import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
 // MovieBoxOnline (movieboxonline.net) — backend compartido h5-api.aoneroom.com
 // (mismo motor que netnaija.film y officialmoviebox.com). Flujo observado en
 // el frontend y en las implementaciones de referencia (Moviebox-API,
@@ -349,15 +350,15 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
   for (const entry of entries.sort((a, b) => b.resolution - a.resolution)) {
     if (seen.has(entry.url)) continue;
     seen.add(entry.url);
-    const label = entry.resolution ? `${entry.resolution}P` : 'MP4';
+    const label = heightLabel(entry.resolution) || mediaFormat(entry.url)?.format || '';
     streams.push({
-      name: `MovieBox · ${label}`,
-      title: `${cleanText(subjectTitle, 80)} · ${label}`,
+      name: streamDisplayName(['MovieBox', label]),
+      title: streamDisplayName([cleanText(subjectTitle, 80), label]),
       url: entry.url,
       behaviorHints: {
         bingeGroup: 'moviebox',
         videoSize: entry.size || undefined,
-        filename: `${cleanText(subjectTitle, 60)} ${label}.mp4`,
+        filename: `${cleanText(subjectTitle, 60)}${label ? ` ${label}` : ''}.mp4`,
         proxyHeaders: { request: { Referer: `${site}/`, 'User-Agent': UA } },
       },
     });

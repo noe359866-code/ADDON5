@@ -233,6 +233,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio BingeBox | `bingebox:tv:1396:1:1` |
 | Película ZXCStream | `zxcstream:278` o `https://zxcstream.com/player/movie/278` (descubre su backend por los portales) |
 | Episodio ZXCStream | `zxcstream:tv:1396:1:1` |
+| Película Bikiniflix | `bikiniflix:tt15239678` o `tt15239678` (HLS de su API de media por título/año/IMDb; con TMDb pelado hace falta TMDB_TOKEN) |
+| Episodio Bikiniflix | `bikiniflix:tt15398776:1:1` |
+| Película MovieNerds | `movienerds:tt15239678` o `tt15239678` (fuentes de su API pública api.movienerds.online por ID TMDb) |
+| Episodio MovieNerds | `movienerds:tt0903747:1:2` |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -467,6 +471,26 @@ página del reproductor (sin meta de TMDB). Los nombres ofuscados y el
 salt rotan con cada despliegue: si el sitio despliega una versión nueva,
 el proveedor deja de aportar hasta actualizarlos.
 
+**Bikiniflix**: una llamada JSON a `media.bikiniflix.xyz/source1/<movie|tv>/<tmdb>[/<s>/<e>]`
+con título, año e IMDb (cabeceras Referer/Origin del sitio) devuelve el HLS adaptativo y
+los subtítulos. Se pide primero como el reproductor (`format=png`); si el vídeo viene
+codificado dentro de imágenes se reintenta en forma llana una vez. Sin IMDb no se pregunta
+(con ID TMDb pelado se resuelve vía TMDB con `TMDB_TOKEN`/`TMDB_API_KEY`). Protocolo portado
+del extractor público de Cinemana.
+
+**MovieNerds**: su API pública `api.movienerds.online/api/stream?tmdbId=…&type=…&title=…&year=…`
+(misma familia de backend que Cineruv/Vidflix, sin login) devuelve `primarySources` y
+`allProviders` con fuentes aguas arriba (VidZee, CineJoy, VidRock) servidas por su proxy
+`/api/proxy/master.m3u8`, más `subtitles[]`. Se registra como proveedor extra; la base se
+puede fijar con `MOVIENerds_API_BASE` si el API rota de dominio.
+
+**Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
+proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
+la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
+sobre la config del usuario). La selección siempre se intersecta con los proveedores
+activos del servidor: nunca se habilitan los apagados por `STREAM_PROVIDERS`, y sin
+selección válida se usa la lista completa del servidor.
+
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
@@ -526,12 +550,15 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | 4movie: Mars en series | No devolvió medios en los episodios comprobados; se mantiene únicamente para películas, donde sí devolvió HLS. |
 | GnulaHD: Byse y VOE | Byse requiere ECDSA/AES/PoW no implementado; VOE requería redirecciones y una prueba SHA-256. No se consultan. |
 | GnulaHD: Savefiles, Vidsonic, Vixeo y Filemoon | Savefiles mostró CAPTCHA en la comprobación pública; los otros no aportaron medios verificados. Se retiraron también sus fallbacks genéricos. |
-| FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. |
+| FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. Hoy la web resuelve las fuentes en el navegador vía su propia API no documentada y no hay extractor público que portar. |
 | StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
 | Ghostflix (`ghostflix.st`) | El reproductor VidBolt devolvió `404` y la API pública `403`/errores en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 | Catflix (`catflix.mov`) | La web actual es una app SvelteKit cuyo API interno no es público (rutas de datos 404, sin protocolo en extractores públicos); la versión antigua era otro sitio (`catflix.su`). Sin medio directo verificable no se registra: nunca se entregan embeds. |
 | Stellar (`stellar.rip`) | El reproductor exige pasar la verificación de navegador de Cloudflare y resolver un puzzle en el cliente («Verifying your browser»); la única implementación pública lo hace con una ventana Electron oculta. Sin navegador real no hay extractor HTTP: no se registra. |
 | BingeAPI (`bingeapi.com`) | API pública solo para embeber iframes (`bingeapi.st/embed/…`), con página antibot para hosting/datacenter; no hay endpoint público de fuentes. Sin extractor directo no se registra (embeds prohibidos). |
+| ArrowTV (`arrowtv.net`) | Fork de P-Stream: la página del reproductor responde «Are You a Robot?» (desafío anti-bots) a peticiones sin navegador. Sin extractor HTTP verificable no se registra. |
+| Nexa (`nexa.mov`) | SvelteKit con las fuentes tras un puzzle cliente (`sourcesPuzzle` con ticket en los datos de página): resolverlo exige invertir su JS sin extractor público conocido. No se registra hasta tener un protocolo HTTP verificado. |
+| StreamingUnity (`streamingunity.day`) | Catálogo con IDs internos propios y reproductor que carga las fuentes por JS/API no documentada; sin mapeo ID↔TMDb/IMDb ni endpoint verificado no se registra. |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
 
 Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se
