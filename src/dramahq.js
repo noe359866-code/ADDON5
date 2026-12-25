@@ -9,7 +9,9 @@ import { parseGenericId, parsePrefixedId } from './genericids.js';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const SITE_URL = /^https?:\/\/(?:www\.)?dramahq\.tv\/(?:watch\/)?(drama|movie|anime)\/([a-z0-9-]+)(?:\/season-(\d+)\/episode-(\d+))?/i;
-const MEDIA_RE = /https?:\/\/[^"'\\\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\\\s<>]*)?/gi;
+// DASH (.mpd) se admite en DramaHQ: su CDN firma los enlaces con st/exp (caducan);
+// la validación comprueba que el MPD sea real antes de entregarlo.
+const MEDIA_RE = /https?:\/\/[^"'\\\s<>]+?\.(?:m3u8|mp4|mpd)(?:\?[^"'\\\s<>]*)?/gi;
 
 export function dramaHQBase(opts = {}) {
   return String(opts.dramahqBase || process.env.DRAMAHQ_BASE || 'https://dramahq.tv').replace(/\/+$/, '');
@@ -91,7 +93,8 @@ export function extractMediaUrls(html) {
   const text = String(html || '').replace(/\\\//g, '/');
   const urls = [];
   for (const match of text.matchAll(MEDIA_RE)) {
-    const url = match[0];
+    // En atributos HTML la query llega con &amp;; sin decodificarla la firma no cuadra.
+    const url = match[0].replace(/&amp;/gi, '&');
     if (!urls.includes(url)) urls.push(url);
   }
   return urls;

@@ -28,6 +28,8 @@ import { resolvePelisPlus } from './pelisplus.js';
 import { resolveLaMovie } from './lamovie.js';
 import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
+import { resolveHackstore } from './hackstore.js';
+import { resolveVimeus } from './vimeus.js';
 import { resolvePelis182 } from './pelis182.js';
 import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
@@ -127,6 +129,8 @@ export const EXTRA_PROVIDERS = {
   cinecalidad: resolveCineCalidad,
   pelis182: resolvePelis182,
   seriesflix: resolveSeriesFlix,
+  hackstore: resolveHackstore,
+  vimeus: resolveVimeus,
 };
 
 /**

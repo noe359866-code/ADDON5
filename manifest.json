@@ -145,7 +145,11 @@
     "https://pelis182.net/",
     "https://www.pelis182.net/",
     "seriesflix:",
-    "https://seriesflixhd.casa/"
+    "https://seriesflixhd.casa/",
+    "hackstore:",
+    "https://hackstore.mx/",
+    "vimeus:",
+    "https://vimeus.net/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",
