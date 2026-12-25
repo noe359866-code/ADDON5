@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { resolveStreams } from './resolve.js';
+import { resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
@@ -482,19 +482,24 @@ export function createApp(options = {}) {
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
       // Selector de proveedores: la config del usuario manda sobre el
-      // servidor; ?providers= de la web manda sobre ambas. Se intersecta
-      // con la lista efectiva del servidor (nunca se habilitan los
-      // apagados por entorno); sin selección válida manda la lista del servidor.
+      // servidor; ?providers= de la web manda sobre ambas. La selección se
+      // valida contra el universo del servidor (extras activos + primarios)
+      // y es estricta: también descarta el primario si no se pidió. Sin
+      // selección válida manda la lista del servidor (extras + primario).
       const queryProviders = parseProvidersValue(req.query?.providers || '');
       const wantedProviders = queryProviders.length ? queryProviders
         : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
       if (Array.isArray(wantedProviders) && wantedProviders.length) {
-        const picked = wantedProviders.filter((name) => providerList.includes(name));
-        if (picked.length) opts.providers = picked;
+        const universe = [...providerList, ...PRIMARY_PROVIDER_IDS];
+        const validWanted = wantedProviders.filter((name) => universe.includes(name));
+        if (validWanted.length) {
+          opts.providers = providerList.filter((name) => validWanted.includes(name));
+          opts.strictProviders = validWanted;
+        }
       }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}`;
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
       const resolveStartedAt = Date.now();
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))

@@ -129,6 +129,14 @@ export const EXTRA_PROVIDERS = {
   seriesflix: resolveSeriesFlix,
 };
 
+/**
+ * Proveedores cuyo stream sale como primario según el ID pedido (no están
+ * en EXTRA_PROVIDERS): el selector de proveedores del usuario puede
+ * incluirlos y, en modo estricto (opts.strictProviders), el primario solo
+ * corre si su sitio está en la selección.
+ */
+export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
+
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
 
@@ -395,8 +403,18 @@ export async function resolveStreams(type, rawId, opts = {}) {
   const providerMaxMs = providerMaxMsOf(opts);
   const startedAt = Date.now();
   // Etiqueta del primario para trazas/métricas (su site según el ID pedido).
-  let primaryLabel = 'primario';
-  try { primaryLabel = parseTarget(type, rawId).site || primaryLabel; } catch { /* etiqueta genérica */ }
+  let primarySite = '';
+  try { primarySite = parseTarget(type, rawId).site || ''; } catch { /* etiqueta genérica */ }
+  const primaryLabel = primarySite || 'primario';
+  // Selección estricta del usuario (config/?providers=): el primario solo
+  // corre si su sitio está entre los elegidos; si no, se descarta de
+  // verdad (sin selección estricta manda el comportamiento histórico).
+  const strictProviders = Array.isArray(opts.strictProviders) ? opts.strictProviders : null;
+  const skipPrimary = !!strictProviders && !!primarySite && primarySite !== 'unsupported' &&
+    !strictProviders.includes(primarySite);
+  if (skipPrimary && Array.isArray(opts.trace)) {
+    opts.trace.push(`primario omitido por selección: ${primarySite}`);
+  }
   // ¿Algún proveedor fue cortado por pasarse del corte por proveedor? Su
   // resultado se marca parcial (TTL corto de caché) aunque el resto haya
   // terminado dentro del deadline global.
@@ -426,7 +444,9 @@ export async function resolveStreams(type, rawId, opts = {}) {
     jobs.push(job);
     return job;
   };
-  const primaryPromise = Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
+  const primaryPromise = skipPrimary
+    ? Promise.resolve([])
+    : Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
   const primaryJob = track(0, providerMaxMs > 0 ? withBudget(primaryPromise, providerMaxMs) : primaryPromise, {
     onFailure: (error) => {
       if (providerMaxMs > 0 && isBudgetError(error)) noteSlow(primaryLabel);

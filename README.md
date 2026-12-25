@@ -581,9 +581,13 @@ sesión). Base con `SERIESFLIX_BASE`.
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
 la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
-sobre la config del usuario). La selección siempre se intersecta con los proveedores
-activos del servidor: nunca se habilitan los apagados por `STREAM_PROVIDERS`, y sin
-selección válida se usa la lista completa del servidor.
+sobre la config del usuario). La selección es **estricta**: solo corren los proveedores
+elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
+slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
+si no está en la lista. Solo se aceptan proveedores del servidor (los extras activos por
+`STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
+válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
+campo `providers` de la configuración acepta los mismos IDs separados por comas.
 
 ### Idiomas de audio
 
@@ -695,7 +699,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |

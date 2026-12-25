@@ -657,3 +657,28 @@ test('SeriesFlix película: slug + año de ficha + fila LATINO en base64', async
   assert.equal(mine[0].url, 'https://cdnsf.example/hls/high.m3u8');
   assert.ok(!calls.some((c) => String(c.url).includes('sfSub')), 'el subtitulado ni se pide');
 });
+
+test('selección estricta: el primario por ID se omite si no está elegido', async () => {
+  const routes = {
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Fight Club" href="https://www.pelisplushd.la/pelicula/fight-club-1999"><div class="listing-content"><p>Fight Club</p></div></a>',
+    'www.pelisplushd.la/pelicula/fight-club-1999': '<li class="playurl" data-url="https://hlswish.com/e/stLat" data-name="Latino"><a>StreamWish</a></li>',
+    'hlswish.com/e/stLat': packEval('var links={"hls4":"https://cdnst.example/hls/master.m3u8"};', ['https://cdnst.example/hls/master.m3u8', 'hls4']),
+    'cdnst.example/hls/master.m3u8': MASTER,
+  };
+  const traceStrict = [];
+  const strictStreams = await resolveStreams('movie', 'tt0137523', {
+    providers: ['pelisplus'], strictProviders: ['pelisplus'], fetchImpl: mock(routes).fetchImpl, trace: traceStrict,
+  });
+  assert.ok(strictStreams.length >= 1 && strictStreams.every((s) => s.name.startsWith('PelisPlus')), JSON.stringify(strictStreams));
+  assert.ok(
+    traceStrict.some((t) => /primario omitido por selección: 4movie/.test(t)),
+    `se esperaba la omisión del primario 4movie en la traza: ${JSON.stringify(traceStrict)}`,
+  );
+
+  const tracePlain = [];
+  await resolveStreams('movie', 'tt0137523', {
+    providers: ['pelisplus'], fetchImpl: mock(routes).fetchImpl, trace: tracePlain,
+  });
+  assert.ok(!tracePlain.some((t) => /primario omitido/.test(t)), 'sin modo estricto el primario no se omite');
+});

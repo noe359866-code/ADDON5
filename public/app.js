@@ -720,6 +720,7 @@
     const url = new URL(manifestPath(), location.origin).href;
     $('manifest-url').value = url;
     $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://');
+    const viewManifest = $('view-manifest'); if (viewManifest) viewManifest.href = manifestPath();
     updateCfgSummary();
   }
   function install() {
@@ -737,6 +738,7 @@
       if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
       if (existing.providers) providerSelection = String(existing.providers).split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
     }
+    if (!installCustom && activeProviderSelection().length) installCustom = true;
     for (const id of ['cfg-languages', 'cfg-only-languages']) {
       $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
     }
@@ -796,7 +798,7 @@
   all('[data-open-shortcuts]').forEach((node) => node.addEventListener('click', () => openDialog('shortcuts-dialog')));
   all('dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close(); } }));
   $('copy-manifest').addEventListener('click', () => copyText($('manifest-url').value, t('manifestCopied')));
-  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch('/manifest.json'); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
+  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch(manifestPath()); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
   $('theme-toggle').addEventListener('click', setTheme);
   $('lang-select').addEventListener('change', (event) => { lang = event.target.value; save('ui-lang', lang); applyLanguage(); });
   [['setting-light', 'light'], ['setting-compact', 'compact'], ['setting-motion', 'motion'], ['setting-disabled', 'disabled']].forEach(([id, field]) => $(id).addEventListener('change', (event) => { settings[field] = event.target.checked; applySettings(); if (field === 'disabled') { if (!settings.disabled && state.providerFilter === 'disabled') { state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); } renderProviders(); } }));
