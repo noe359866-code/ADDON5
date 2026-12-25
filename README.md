@@ -331,7 +331,7 @@ el fallback son las descargas directas del sitio (`/api/downloads`, hasta tres
 calidades). Los IDs IMDb pasan antes por Cinemeta para obtener el TMDb. Las
 reproducciones usan el UA `okhttp` que VidLink exige.
 
-**DramaHQ**: extrae los m3u8/mp4 embebidos en la página de reproducción
+**DramaHQ**: extrae los m3u8/mp4/mpd (DASH) embebidos en la página de reproducción. Los `.mpd` se entregan solo si la validación confirma un MPD real (`<MPD`); sus enlaces están firmados (`st`/`exp`) y caducan
 (`/watch/movie/<slug>` o `/watch/drama|anime/<slug>/season-N/episode-N`) y
 los sirve con `Referer` del propio sitio. Los IDs IMDb se mapean a slug con el
 buscador del sitio y, si este no responde, con un slug derivado del título
