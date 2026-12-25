@@ -78,10 +78,10 @@ test('los recursos estáticos y las rutas stream/debug (con token) siguen accesi
       assert.match(response.headers.get('content-type'), type, path);
     }
     const stream = await fetch(`${base}/stream/movie/ghostflix%3A550.json`);
-    // Proveedor retirado: sin streams; solo encabeza la invitación a Discord.
+    // Proveedor retirado: sin streams (la invitación a Discord está apagada
+    // por defecto, así que no rellena la lista con un enlace que no reproduce).
     const streamData = await stream.json();
-    assert.equal(streamData.streams.length, 1);
-    assert.equal(streamData.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
+    assert.deepEqual(streamData.streams, []);
     const debug = await fetch(`${base}/debug/movie/ghostflix%3A550`, { headers: { Authorization: 'Bearer debug-test' } });
     const data = await debug.json();
     assert.equal(data.id, 'ghostflix:550');
@@ -165,10 +165,9 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
       const response = await fetch(`${base}${path}`);
       assert.equal(response.status, 200, path);
       const data = await response.json();
-      // Primero la invitación a Discord; después, el stream resuelto.
-      assert.equal(data.streams.length, 2, path);
-      assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku', path);
-      assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8', path);
+      // Solo el stream resuelto: sin anuncios delante de la primera fuente.
+      assert.equal(data.streams.length, 1, path);
+      assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8', path);
       assert.equal(seen.at(-1), expectedId, path);
     }
     // /debug con el sufijo pegado: antes «tt0137523.json» se buscaba como
@@ -190,38 +189,39 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
   });
 });
 
-test('el primer resultado de /stream es la invitación a Discord', async () => {
+test('la invitación a Discord está apagada por defecto y solo entra si se pide', async () => {
   const stub = async () => [{ name: 'Stub HLS', title: 'Stub', url: 'https://cdn.example/movie.m3u8' }];
+
+  // Por defecto la lista NO lleva anuncio: la primera entrada es una fuente.
   await withServer(async (base) => {
     const response = await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.equal(response.status, 200);
     const data = await response.json();
+    assert.equal(data.streams.length, 1);
+    assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8');
+  }, { cache: false, resolve: stub });
+
+  // Sin streams tampoco se rellena con la invitación.
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0000000.json`)).json();
+    assert.deepEqual(data.streams, []);
+  }, { cache: false, resolve: async () => [] });
+
+  // Encendida de forma explícita: sigue encabezando y se puede personalizar.
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
     assert.equal(data.streams.length, 2);
     assert.equal(data.streams[0].name, 'Discord');
     assert.match(data.streams[0].title, /Únete a nuestro grupo de Discord/);
     assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
     assert.equal(data.streams[0].url, undefined, 'es un enlace externo, no un medio');
     assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8');
-  }, { cache: false, resolve: stub });
+  }, { cache: false, resolve: stub, discordPromo: true });
 
-  // Sin streams también encabeza: es donde se pide contenido.
-  await withServer(async (base) => {
-    const data = await (await fetch(`${base}/stream/movie/tt0000000.json`)).json();
-    assert.equal(data.streams.length, 1);
-    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
-  }, { cache: false, resolve: async () => [] });
-
-  // Se puede cambiar la invitación o apagar el promo por opción.
   await withServer(async (base) => {
     const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
     assert.equal(data.streams[0].externalUrl, 'https://discord.gg/AbC123');
-  }, { cache: false, resolve: stub, discordInviteUrl: 'https://discord.gg/AbC123' });
-
-  await withServer(async (base) => {
-    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
-    assert.equal(data.streams.length, 1);
-    assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8');
-  }, { cache: false, resolve: stub, discordPromo: false });
+  }, { cache: false, resolve: stub, discordPromo: true, discordInviteUrl: 'https://discord.gg/AbC123' });
 });
 
 test('el manifiesto reconstruye el dominio de Beamup sin PUBLIC_BASE_URL', async () => {
@@ -280,10 +280,10 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();
     assert.equal(junk.behaviorHints.configurable, true);
 
-    // La ruta de streams personalizada responde (Discord primero, sin red).
+    // La ruta de streams personalizada responde sin romper la respuesta.
     const streams = await (await fetch(`${base}/${segment}/stream/movie/tt0111161.json`)).json();
     assert.ok(Array.isArray(streams.streams));
-    assert.equal(streams.streams[0].name, 'Discord');
+    assert.ok(!streams.streams.some((stream) => stream.externalUrl), 'sin embeds en la lista');
   });
 });
 

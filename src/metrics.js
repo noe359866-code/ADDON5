@@ -27,6 +27,11 @@ export function createMetrics() {
   // Descartados por pasarse del corte por proveedor, desglosados por nombre.
   const slowProviders = {};
 
+  // Rendimiento por proveedor (calls/streams/empty/errors/slow): distingue el
+  // proveedor que ya no devuelve nada del que responde rápido con [] porque
+  // no tiene el título, y del que se pasa del presupuesto siempre.
+  const providerYield = {};
+
   // Latencia de la resolución de streams (del cacheo/resolver completo) en
   // cubos fijos: sin histogramas complicados, los umbrales útiles aquí son
   // el deadline habitual (9 s) y el corte por proveedor (7 s).
@@ -67,6 +72,7 @@ export function createMetrics() {
       resolveLatency: { ...resolveLatency },
       runtime: { node: process.version, env: process.env.NODE_ENV || 'development' },
       ...(Object.keys(slowProviders).length ? { slowProviders: { ...slowProviders } } : {}),
+      ...(Object.keys(providerYield).length ? { providerYield: structuredClone(providerYield) } : {}),
       eventLoop: { lagMs, maxLagMs },
       ...(extra.cache ? { cache: extra.cache } : {}),
       ...(extra.limiter ? { limiter: extra.limiter } : {}),
@@ -86,6 +92,15 @@ export function createMetrics() {
       counters.providerSlowDiscarded += 1;
       const key = String(name || 'desconocido');
       slowProviders[key] = (slowProviders[key] || 0) + 1;
+    },
+    countProvider: (name, info = {}) => {
+      const key = String(name || 'desconocido');
+      const entry = providerYield[key] || (providerYield[key] = { calls: 0, streams: 0, empty: 0, errors: 0 });
+      entry.calls += 1;
+      if (info.error) entry.errors += 1;
+      const streams = Number(info.streams);
+      if (Number.isFinite(streams) && streams > 0) entry.streams += streams;
+      else if (!info.error) entry.empty += 1;
     },
     countResolveDuration: (ms) => {
       const n = Number(ms);

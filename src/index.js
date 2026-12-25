@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
+import { providerConfigHints, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
@@ -113,14 +113,17 @@ const runtimeOpts = {
   publicBase: PUBLIC_BASE_URL,
 };
 
-// Primer resultado de /stream: invitación a la comunidad. Se antepone tras
-// resolver (nunca entra en la caché ni lo reordena la validación) y se
-// desactiva con DISCORD_PROMO=0 o la opción discordPromo:false de
-// createApp; la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
+// Invitación a la comunidad como PRIMER resultado de /stream. Está APAGADA
+// por defecto: para quien usa el add-on es un anuncio más en la lista (no
+// reproduce nada y desplaza la primera fuente real). Se enciende de forma
+// explícita con DISCORD_PROMO=1 o la opción discordPromo:true de createApp;
+// la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
 const DEFAULT_DISCORD_INVITE = 'https://discord.gg/4kaAgKnCku';
 
 export function discordPromoStream(options = {}) {
-  if (options.discordPromo === false || options.discordPromo === '0' || process.env.DISCORD_PROMO === '0') return null;
+  const enabled = [options.discordPromo, process.env.DISCORD_PROMO]
+    .some((value) => value === true || value === 1 || value === '1' || value === 'true');
+  if (!enabled) return null;
   const raw = String(options.discordInviteUrl || process.env.DISCORD_INVITE_URL || DEFAULT_DISCORD_INVITE).trim();
   let url;
   try { url = new URL(raw); } catch { return null; }
@@ -694,11 +697,18 @@ async function main() {
   const server = app.listen(PORT, HOST, () => {
     console.log(`[addon] sirviendo en http://${HOST}:${PORT}`);
   });
+  const configHints = providerConfigHints();
   console.log(JSON.stringify({
     t: new Date().toISOString(), msg: 'startup', port: PORT, host: HOST,
     node: process.version, env: process.env.NODE_ENV || 'development',
     providers: DEFAULT_PROVIDERS.length, logLevel: LOG_LEVEL,
+    // Proveedores que devolverán [] hasta que se configure su variable: así
+    // un «ese proveedor no da streams» tiene explicación en el propio log.
+    ...(configHints.length ? { configHints } : {}),
   }));
+  for (const hint of configHints) {
+    console.log(`[addon] ${hint.provider}: sin ${hint.env} no aporta (${hint.note})`);
+  }
   // Detrás del proxy de Beamup/Render el keep-alive corto corta conexiones
   // vivas:65 s mantiene por encima del timeout por defecto de nginx (60 s).
   server.keepAliveTimeout = SERVER_KEEP_ALIVE_TIMEOUT_MS;

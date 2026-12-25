@@ -15,7 +15,7 @@
 // /watch/tv/{tmdbId}-{s}-{e}. Si el protocolo no sale no se entrega nada:
 // el resolver descarta cualquier externalUrl (embeds prohibidos). Los IDs
 // IMDb pasan por Cinemeta.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { createHash } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
@@ -87,34 +87,9 @@ class CookieJar {
   }
 }
 
-function setCookiesOf(res) {
-  try {
-    if (typeof res?.headers?.getSetCookie === 'function') return res.headers.getSetCookie();
-  } catch { /* cae al header combinado */ }
-  const combined = res?.headers?.get?.('set-cookie');
-  return combined ? [combined] : [];
-}
-
 async function fetchMapple(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 2500, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    const setCookies = setCookiesOf(res);
-    let text = '';
-    text = await readTextTruncated(res, 1048576);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, json: payload, setCookies };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, body, headers, timeoutMs, capBytes: 1048576, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, json: res.json, setCookies: res.setCookies };
 }
 
 // ——— PoW del playback-init: sha256(challenge+nonce) con ceros a la cabeza ———

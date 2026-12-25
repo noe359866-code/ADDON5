@@ -12,7 +12,7 @@
 //     a veces cifrado AES-256-GCM).
 // KissBae solo indexa la temporada 1: temporada > 1 no entrega nada.
 // Sin fuentes directas no entrega nada (embeds prohibidos).
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
 import { formatOf, publicUrl, streamOf, subtitleList } from './provider-common.js';
@@ -74,34 +74,15 @@ function hlsAttributes(line) {
 }
 
 async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace, deadlineAt } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  if (Number.isFinite(deadlineAt)) {
-    timeoutMs = Math.min(timeoutMs, deadlineAt - Date.now());
-    if (timeoutMs <= 0) return null;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 8388608);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    let cookies = '';
-    try {
-      const setCookie = typeof res.headers?.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-      cookies = (Array.isArray(setCookie) ? setCookie : [])
-        .map((line) => String(line).split(';')[0].trim()).filter(Boolean).join('; ');
-    } catch { cookies = ''; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload, cookies };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, {
+    headers: { 'User-Agent': UA, ...headers },
+    timeoutMs,
+    deadlineAt,
+    capBytes: 8388608,
+    fetchImpl,
+    trace,
+  });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, cookies: res.cookies };
 }
 
 function cleanSubtitles(list, base) {

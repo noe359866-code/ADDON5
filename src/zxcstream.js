@@ -13,7 +13,7 @@
 //     Los enlaces piden Referer/Origin del reproductor al reproducir.
 // El backend rota nombres/salt: los valores de aquí son la última
 // versión pública; si el token deja de validarse no se entrega nada.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
 import { formatOf, publicUrl, streamOf } from './provider-common.js';
@@ -96,29 +96,8 @@ function heightOf(label) {
 }
 
 async function fetchZxc(url, { method = 'GET', headers = {}, body, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const init = { method, headers, signal: controller.signal };
-    if (body !== undefined) init.body = body;
-    const res = await fetchGuarded(String(url), init, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 4194304);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return {
-      status: res.status, ok: res.status >= 200 && res.status < 300,
-      text, json: payload, finalUrl: String(res.url || url),
-    };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, headers, body, timeoutMs, capBytes: 4194304, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, finalUrl: res.url };
 }
 
 function sha512Slice64(data) {

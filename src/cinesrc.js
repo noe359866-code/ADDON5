@@ -12,7 +12,7 @@
 // Servidores en orden: Nebula, Storm, Frost, Breeze, Rain, Mist. Si nada
 // sale no se entrega nada: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { constants, createCipheriv, createDecipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
@@ -80,24 +80,8 @@ export function cinesrcUrl(base, tmdbId, kind, season, episode) {
 // ——— Transporte POST acotado (el resto del repo corre en GET) ———
 
 async function fetchCs(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 2097152);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, body, headers, timeoutMs, capBytes: 2097152, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
 }
 
 async function fetchTextCs(url, opts, headers) {

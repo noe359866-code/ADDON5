@@ -13,7 +13,7 @@
 // falta una cookie cf_clearance válida para la IP y el User-Agent del
 // servidor (BINGEBOX_CF_CLEARANCE + BINGEBOX_UA). Sin ella, 403 y no se
 // entrega nada (sin embeds).
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
@@ -95,24 +95,8 @@ function widthToLabel(width, height) {
 }
 
 async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 8388608);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { headers, timeoutMs, capBytes: 8388608, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
 }
 
 function cleanSubtitles(list, base) {

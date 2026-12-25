@@ -46,6 +46,7 @@ import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
+import { enforceDeliveryPolicy } from './delivery.js';
 import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
@@ -88,6 +89,24 @@ import { applyLanguageConfig } from './languages.js';
 // LaMovie (API JSON wp-api/v1 con score título+año). Solo entregan
 // Latino/Castellano con medio directo; el extractor StreamWish de
 // hostextract (familia JWPlayer empaquetado) los alimenta a todos.
+// Proveedores que solo aportan con configuración extra (cookie anti-bot,
+// contraseña de su API, clave de TMDb): sin ella devuelven [] POR DISEÑO, no
+// porque su extractor esté roto. Lo usa el arranque del servidor para avisar
+// en el log y `npm run doctor` para explicar los vacíos por proveedor.
+export function providerConfigHints(env = process.env) {
+  const hints = [];
+  if (!String(env.BINGEBOX_CF_CLEARANCE || '').trim()) {
+    hints.push({ provider: 'bingebox', env: 'BINGEBOX_CF_CLEARANCE', note: 'cookie cf_clearance de Cloudflare: sin ella el sitio no entrega fuentes' });
+  }
+  if (!String(env.MOANATV_PASS || '').trim()) {
+    hints.push({ provider: 'moanatv', env: 'MOANATV_PASS', note: 'pase anti-bot: sin él solo responde el servidor Levi' });
+  }
+  if (!String(env.TMDB_TOKEN || env.TMDB_API_KEY || '').trim()) {
+    hints.push({ provider: 'movienerds/bikiniflix', env: 'TMDB_TOKEN', note: 'con un TMDb pelado hay que adivinar título y año' });
+  }
+  return hints;
+}
+
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -304,12 +323,15 @@ function allowRedirectsOf(opts) {
   return env === '1' || env === 'true';
 }
 
-// Presupuesto de la validación de streams (src/validate.js): 2000 ms por
-// defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código.
+// Presupuesto de la validación de streams (src/validate.js): 3000 ms por
+// defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código. 2000
+// ms con 6 sondas dejaba candidatos sin sondear en listas largas (dudosos
+// descartados → «no me da streams»): ahora van 12 sondas y algo más de
+// margen, con el último recurso de validate.js como red de seguridad.
 function validateBudgetOf(opts) {
   if (opts.validate === false || opts.streamValidate === false) return 0;
   const n = Number(opts.validateMs ?? opts.streamValidateMs ?? process.env.STREAM_VALIDATE_MS);
-  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 10000) : 2000;
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 10000) : 3000;
 }
 
 // Tope para esperar SOLO al primario cuando al vencer el deadline aún no hay
@@ -451,9 +473,17 @@ export async function resolveStreams(type, rawId, opts = {}) {
   const primaryPromise = skipPrimary
     ? Promise.resolve([])
     : Promise.resolve().then(() => resolvePrimary(type, rawId, opts));
+  // Rendimiento por proveedor (GET /api/metrics): cuántas veces se invocó,
+  // cuántos streams aportó y cuántas veces volvió vacío o con error. Es lo
+  // que permite ver «este proveedor ya no da nada» sin adivinar.
+  const noteYield = (label, info) => {
+    if (typeof opts.metrics?.countProvider === 'function') opts.metrics.countProvider(label, info);
+  };
   const primaryJob = track(0, providerMaxMs > 0 ? withBudget(primaryPromise, providerMaxMs) : primaryPromise, {
+    onSuccess: () => noteYield(primaryLabel, { streams: slots[0]?.length || 0 }),
     onFailure: (error) => {
       if (providerMaxMs > 0 && isBudgetError(error)) noteSlow(primaryLabel);
+      noteYield(primaryLabel, { error: true, streams: 0 });
     },
   });
   names.forEach((name, index) => {
@@ -508,9 +538,11 @@ export async function resolveStreams(type, rawId, opts = {}) {
       onSuccess: () => {
         state.failures = 0;
         state.openUntil = 0;
+        noteYield(name, { streams: slots[index + 1]?.length || 0 });
       },
       onFailure: (error) => {
         if (providerMaxMs > 0 && budget === providerMaxMs && isBudgetError(error)) noteSlow(name);
+        noteYield(name, { error: true, streams: 0 });
         state.failures += 1;
         if (state.failures >= breakerThreshold) {
           state.failures = 0;
@@ -551,16 +583,13 @@ export async function resolveStreams(type, rawId, opts = {}) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
   let out = dedupe(slots.flatMap((slot) => slot || []));
-  // Prohibido entregar embeds: cualquier stream con externalUrl (enlace a
-  // una página o reproductor de terceros) se descarta aquí, venga del
-  // primario o de un extra y sea respaldo de un extractor directo o todo
-  // lo que un proveedor sabe dar. Solo salen medios directos compatibles.
-  // (La invitación a Discord no pasa por aquí: se antepone en /stream.)
-  const externalCount = out.filter((stream) => stream?.externalUrl).length;
-  if (externalCount) {
-    out = out.filter((stream) => !stream?.externalUrl);
-    if (Array.isArray(opts.trace)) opts.trace.push(`embeds descartados: ${externalCount} (solo directos)`);
-  }
+  // Aduana única de entrega (src/delivery.js), la misma para el primario y
+  // para todos los extras: fuera los embeds (externalUrl), los anuncios, las
+  // páginas y los enlaces no públicos; `notWebReady` se recalcula para todos
+  // y DASH queda al final de la lista. Antes solo se filtraba el externalUrl
+  // y cada proveedor decidía a mano el resto, y de ahí salían anuncios y
+  // streams que el reproductor no podía abrir.
+  out = enforceDeliveryPolicy(out, opts, opts.trace);
   // Idiomas de audio (src/languages.js): se etiqueta cada stream con su
   // idioma («· Latino», «· Hindi»…) y, si STREAM_LANGUAGES lo pide, se
   // ordenan primero los preferidos; STREAM_ONLY_LANGUAGES descarta los de
@@ -592,6 +621,7 @@ export async function resolveStreams(type, rawId, opts = {}) {
       if (Array.isArray(opts.trace)) {
         const parts = [`${stats.ok} verificados`, `${stats.external} externos`, `${stats.discarded} descartados`];
         if (stats.inconclusive) parts.push(keepUnverified ? `${stats.inconclusive} dudosos detrás` : `${stats.inconclusive} no verificados descartados`);
+        if (stats.fallback) parts.push(`${stats.fallback} dudosos entregados por último recurso`);
         if (stats.redirects) parts.push(`${stats.redirects} por redirección`);
         opts.trace.push(`validación: ${parts.join(', ')}`);
       }

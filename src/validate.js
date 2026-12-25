@@ -26,6 +26,14 @@
 // Presupuesto: el llamante (resolveStreams) impone un tope global; cada
 // sonda lleva además su timeout por petición y las lentas se abandonan
 // como 'inconclusive' sin retener la respuesta.
+//
+// Último recurso (defecto, `opts.fallback !== false`): si el modo estricto
+// dejaría la lista VACÍA porque todos los candidatos son dudosos (típico de
+// hosts que bloquean IPs de datacenter con 403/429 o que tardan más que el
+// presupuesto pero sirven bien al dispositivo del usuario), se entregan esos
+// dudosos en vez de nada. Un muerto objetivo (404/410, HTML, playlist sin
+// segmentos, redirección) nunca entra por esta vía: sigue descartado.
+// STREAM_STRICT_FALLBACK=0 desactiva el último recurso.
 import { isPublicFetchUrl, USER_AGENT } from './http.js';
 
 const TIER = { ok: 0, inconclusive: 1, external: 2 };
@@ -340,6 +348,10 @@ export async function validateStreams(streams, opts = {}) {
   const list = Array.isArray(streams) ? streams : [];
   const stats = { ok: 0, inconclusive: 0, external: 0, discarded: 0, redirects: 0 };
   const strict = opts.strict !== false;
+  const envFallback = process.env.STREAM_STRICT_FALLBACK;
+  const fallback = opts.fallback !== undefined
+    ? opts.fallback !== false
+    : !(envFallback === '0' || envFallback === 'false');
   if (!list.length) return { streams: [], stats };
 
   const budgetMs = Number(opts.budgetMs) > 0 ? Number(opts.budgetMs) : 0;
@@ -372,7 +384,9 @@ export async function validateStreams(streams, opts = {}) {
   };
 
   let next = 0;
-  const concurrency = Math.max(1, Math.min(Number(opts.concurrency) || 6, list.length));
+  // 12 sondas a la vez: con 6 y un presupuesto corto la mitad de una lista
+  // de ~30 candidatos quedaba sin sondear (→ dudosos → lista vacía).
+  const concurrency = Math.max(1, Math.min(Number(opts.concurrency) || 12, list.length));
   const worker = async () => {
     while (next < list.length) {
       const i = next;
@@ -385,6 +399,7 @@ export async function validateStreams(streams, opts = {}) {
   if (budgetTimer) clearTimeout(budgetTimer);
 
   const kept = [];
+  const inconclusive = [];
   list.forEach((stream, i) => {
     const verdict = verdicts[i] || 'inconclusive';
     if (verdict === 'dead') {
@@ -410,10 +425,19 @@ export async function validateStreams(streams, opts = {}) {
     stats.inconclusive += 1;
     if (strict) {
       stats.discarded += 1;
+      inconclusive.push({ stream, index: i });
       return;
     }
     kept.push({ stream, rank: TIER.inconclusive, index: i });
   });
+  // Último recurso: en estricto, antes devolver los dudosos que nada. Solo
+  // cuando no ha quedado un solo stream entregable (ni verificado ni
+  // externo): si hay al menos uno, la lista sigue siendo solo verificada.
+  if (strict && fallback && !kept.length && inconclusive.length) {
+    for (const entry of inconclusive) kept.push({ stream: entry.stream, rank: TIER.inconclusive, index: entry.index });
+    stats.fallback = inconclusive.length;
+    stats.discarded = Math.max(0, stats.discarded - inconclusive.length);
+  }
   kept.sort((a, b) => (a.rank - b.rank) || (a.index - b.index));
   return { streams: kept.map((entry) => entry.stream), stats };
 }

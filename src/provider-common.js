@@ -69,6 +69,18 @@ export function mediaFormat(value, type = '', base) {
   return null;
 }
 
+/**
+ * Formato por la extensión del pathname, sin las exclusiones de página de
+ * cleanMediaUrl. Sirve para decidir si una URL «es» un medio aunque viva bajo
+ * /watch/ o /embed/ (algunos CDN sirven ahí la playlist real).
+ */
+export function pathFormat(value) {
+  let pathname = '';
+  try { pathname = new URL(String(value)).pathname; } catch { return ''; }
+  const ext = pathname.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() || '';
+  return FORMATS[ext] || '';
+}
+
 /** Formato con evidencia (extensión/query/tipo declarado) o ''. */
 export function formatOf(value, declared = '') {
   return mediaFormat(value, declared)?.format || '';
