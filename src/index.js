@@ -238,8 +238,17 @@ export function requestOrigin(req) {
     .map((value) => value.trim())
     .filter(Boolean);
   const host = candidates.find((value) => value.includes('.')) || candidates[0] || '';
-  const protoRaw = viaTrustedProxy ? (req.get('x-forwarded-proto') || req.protocol || 'http') : (req.protocol || 'http');
-  const proto = String(protoRaw).split(',')[0].trim();
+  const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  // Sin proxy de confianza manda el HOST de la conexión (nunca
+  // X-Forwarded-Host), pero el esquema sí puede subir a https cuando el
+  // proxy real terminó TLS y lo avisa con X-Forwarded-Proto: subir el
+  // esquema no cambia la identidad del host, y sin ello un proxy externo
+  // (socket de IP pública, p. ej. el borde de Beamup) publicaba logos
+  // http:// inservibles y rompía la verificación del despliegue.
+  const protoRaw = viaTrustedProxy
+    ? (forwardedProto || req.protocol || 'http')
+    : (forwardedProto === 'https' ? 'https' : (req.protocol || 'http'));
+  const proto = String(protoRaw).split(',')[0].trim().toLowerCase();
   if (!host || !/^https?$/.test(proto)) return '';
   try {
     const url = new URL(`${proto}://${host}`);
