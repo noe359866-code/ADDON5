@@ -126,6 +126,8 @@
         "en",
         "es,en,hi,ta",
         "hi,ta,te,ml,en",
+        "pl,en",
+        "pl",
         "auto"
       ]
     },
@@ -139,7 +141,8 @@
         "es",
         "es,en",
         "en",
-        "hi,ta,te,ml"
+        "hi,ta,te,ml",
+        "pl"
       ]
     },
     {

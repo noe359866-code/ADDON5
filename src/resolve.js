@@ -165,6 +165,11 @@ export const EXTRA_PROVIDERS = {
  */
 export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
 
+// Proveedores implementados pero apagados por defecto. El selector de la web
+// puede activarlos explícitamente en una URL personalizada; no se incluyen en
+// DEFAULT_PROVIDERS ni se habilitan automáticamente para otras configuraciones.
+export const CONDITIONAL_PROVIDERS = ['vestroiakr', 'bajeczki24'];
+
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
 

@@ -26,10 +26,11 @@ test('el manifiesto de Beamup conserva solo el recurso stream', () => {
   assert.ok(manifest.idPrefixes.includes('tt'));
 });
 
-test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
+test('el despliegue de Beamup publica main y previews arena sin dejar claves en el repo', () => {
   const workflow = read('../.github/workflows/beamup.yml');
   assert.match(workflow, /workflow_dispatch:/);
-  assert.doesNotMatch(workflow, /\n\s+push:/);
+  assert.match(workflow, /push:\s*\n\s+branches:\s*\n\s+- main\s*\n\s+- 'arena\/\*\*'/);
+  assert.doesNotMatch(workflow, /\n\s+push:\s*\n\s+branches:\s*\n\s+- '\*'/);
   // Sin clave estática: un PAT gestiona claves SSH efímeras en cada despliegue.
   assert.match(workflow, /secrets\.BEAMUP_GH_TOKEN/);
   assert.doesNotMatch(workflow, /secrets\.SSH_PRIVATE_KEY/);

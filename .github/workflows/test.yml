@@ -34,9 +34,6 @@ jobs:
           set -o pipefail
           npm test 2>&1 | tee "$RUNNER_TEMP/tests.log"
 
-      - name: Detalle de los fallos
+      - name: Detalle de los fallos sanitizados
         if: failure()
-        run: |
-          awk '/^not ok/{flag=1} flag' "$RUNNER_TEMP/tests.log" | head -120 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
+        run: node scripts/ci-test-failures.mjs

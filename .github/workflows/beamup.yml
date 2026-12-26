@@ -15,8 +15,14 @@ name: Desplegar en Beamup
 # proyecto (addon5) van escritos en el env del job. El logo y el fondo del
 # manifiesto tampoco necesitan ninguna variable: la app reconstruye sola el
 # dominio público de Beamup desde su Host interno (ver requestOrigin).
+# Los pushes a main y a las ramas de preview arena/** publican la versión que
+# acaba de pasar las pruebas; workflow_dispatch sigue disponible para reintentos.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'arena/**'
 
 permissions:
   contents: read
