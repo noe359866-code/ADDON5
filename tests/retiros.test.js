@@ -108,6 +108,28 @@ test('solo cuentan los estados del propio sitio, no los de los hosters', async (
   }
 });
 
+test('un portal con 403 no retira al proveedor que sí entrega', async () => {
+  resetProviderBreakers();
+  const registro = [];
+  EXTRA_PROVIDERS.fakehealth = async (_type, _id, options) => {
+    registro.push('llamado');
+    await options.fetchImpl('https://caido.example/');
+    return [{ url: 'https://cdn.example/pelicula/master.m3u8', title: 'Fake', provider: 'fakehealth' }];
+  };
+  try {
+    const responder = async () => new Response('', { status: 403 });
+    for (let i = 0; i < 3; i += 1) {
+      const streams = await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: responder });
+      assert.equal(streams.length, 1, 'sigue entregando aunque el portal dé 403');
+    }
+    assert.equal(registro.length, 3);
+    assert.equal(providerRetirements().length, 0, 'entregar borra los toques de salud');
+  } finally {
+    delete EXTRA_PROVIDERS.fakehealth;
+    resetProviderBreakers();
+  }
+});
+
 test('el retiro caduca: al vencer el enfriamiento se vuelve a probar', async () => {
   resetProviderBreakers();
   const registro = [];

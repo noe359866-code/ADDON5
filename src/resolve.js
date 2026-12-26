@@ -545,10 +545,12 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const abortTimer = Number.isFinite(budget) ? setTimeout(() => controller.abort(), budget) : null;
     if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
     // Vigilancia de salud del proveedor con su propio fetch: el primer host
-    // que responde es su sitio; dos respuestas duras (o un 410/451 a la
-    // primera) retiran al proveedor y abortan lo que quede en vuelo. Así un
-    // 403 de WAF o un 410 no cuestan una petición por título.
-    const health = { siteHost: '' };
+    // que responde es su sitio; si responde duro (403 de WAF, 410/451, 52x) y
+    // el proveedor NO entrega nada, se anota un toque y al segundo (o al
+    // primero si es 410/451) el proveedor se retira. Se mira «y no entrega»
+    // porque hay proveedores cuyo portal da 403 y su API/lector sí sirve:
+    // esos siguen aportando y no se tocan.
+    const health = { siteHost: '', hard: '' };
     const retiredCooldownMs = retiredCooldownOf(opts);
     const markRetired = (motivo) => {
       if (state.retiredUntil > Date.now()) return;
@@ -558,7 +560,6 @@ export async function resolveStreams(type, rawId, opts = {}) {
       retirements.set(name, { retiredAt: Date.now(), until: state.retiredUntil, motivo });
       if (typeof opts.metrics?.countProviderRetired === 'function') opts.metrics.countProviderRetired(name, motivo);
       if (Array.isArray(opts.trace)) opts.trace.push(`retirado: ${name} — ${motivo} (${Math.round(retiredCooldownMs / 1000)} s)`);
-      controller.abort();
     };
     const baseFetch = opts.fetchImpl || globalThis.fetch;
     const healthFetch = (input, init) => {
@@ -569,14 +570,7 @@ export async function resolveStreams(type, rawId, opts = {}) {
           const host = new URL(raw).host.toLowerCase();
           if (!health.siteHost) health.siteHost = host;
           const status = Number(res?.status);
-          if (host === health.siteHost && isHardStatus(status)) {
-            // El contador vive en el estado del proveedor, no en la resolución:
-            // un 403 por título también es un 403, y el segundo confirma el muro.
-            state.hardStrikes = (state.hardStrikes || 0) + 1;
-            // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
-            // para no retirar por un bloqueo puntual del CDN.
-            if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(`HTTP ${status} en ${host}`);
-          }
+          if (host === health.siteHost && isHardStatus(status)) health.hard = `HTTP ${status} en ${host}`;
         } catch { /* URL no parseable: no se toca */ }
         return res;
       });
@@ -602,6 +596,18 @@ export async function resolveStreams(type, rawId, opts = {}) {
         // "éxito" reiniciaba el contador del breaker y nunca abría.
         if (controller.signal.aborted || Date.now() - jobStartedAt >= budget) {
           throw new Error('provider budget exceeded');
+        }
+        // El toque de salud se cuenta solo si además el proveedor sale vacío:
+        // entrega con el portal bloqueado = sigue vivo para el add-on.
+        const entrego = Array.isArray(result) && result.length > 0;
+        if (entrego) {
+          state.hardStrikes = 0;
+        } else if (health.hard) {
+          state.hardStrikes = (state.hardStrikes || 0) + 1;
+          const status = Number((health.hard.match(/\d+/) || [])[0]);
+          // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
+          // para no retirar por un bloqueo puntual del CDN.
+          if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(health.hard);
         }
         return result;
       } finally {

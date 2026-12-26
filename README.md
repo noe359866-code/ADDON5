@@ -458,11 +458,13 @@ desactiva); todos comparten el corte por proveedor de 7 s
 **Retiro por sitio caído**: además del breaker de tiempo, cada proveedor
 vigila su propio host. Si el dominio del proveedor responde 403 (muro de
 WAF), 410/451 (dominio muerto o retirado por orden legal), 52x de CDN, o
-no resuelve por DNS, el proveedor se **retira en caliente** durante 6 h
+no resuelve por DNS **y además la pasada acaba sin streams**, el proveedor se
+**retira en caliente** durante 6 h
 (`STREAM_RETIRED_COOLDOWN_MS`) y deja de gastar una petición por título; al
 vencer el enfriamiento se le vuelve a sondear. Un 403 puntual necesita dos
-toques para retirar, un 410/451 retira al primero. Los 404 de ruta, los
-timeouts, los 429 y los 5xx genéricos **no** retiran: eso es
+toques para retirar, un 410/451 retira al primero; un proveedor cuyo portal
+da 403 pero cuya API sí entrega no se toca (entregar borra los toques). Los
+404 de ruta, los timeouts, los 429 y los 5xx genéricos **no** retiran: eso es
 `src/sitehealth.js`, la misma clasificación que usa el doctor. Los retiros
 vivos se publican en `/api/metrics` (`retiredProviders` y `providersOut`)
 con su motivo, y el contador `providerRetired` los suma.

@@ -232,6 +232,11 @@ if (auditTargets.length) {
   // Orden estable: el de la tabla, no el de llegada.
   const order = new Map(auditTargets.map(([name], index) => [name, index]));
   results.sort((a, b) => order.get(a.name) - order.get(b.name));
+  // Un enlace bloqueado no condena a un proveedor que en esta misma pasada
+  // sí entregó streams (su portal da 403 y su API/lector sirve): esos se
+  // excluyen de la propuesta y se mencionan aparte.
+  const aportantes = new Set(working.map((row) => row.name));
+  const aporta = (row) => [...aportantes].some((name) => row.name === name || row.name.startsWith(`${name}-`));
   const resumen = summarizeProbes(results);
   const bad = results.filter((row) => row.verdict !== 'ok' && !/^ok,/.test(row.verdict));
   reportLines.push('', '## Enlaces', '', '| Enlace | URL | Estado | Tipo | Veredicto |', '|---|---|---:|---|---|');
@@ -244,7 +249,8 @@ if (auditTargets.length) {
 
   // Propuesta de retirada: los que no pueden entregar por culpa del sitio
   // (403 de WAF, 410, 451, DNS inexistente, dominio aparcado o incautado).
-  const retirar = resumen.retirar;
+  const retirar = resumen.retirar.filter((row) => !aporta(row));
+  const perdonados = resumen.retirar.filter((row) => aporta(row));
   reportLines.push('', '## Propuesta de retirada', '');
   if (!retirar.length) {
     reportLines.push('Ninguno: todos los enlaces responden.');
@@ -252,7 +258,11 @@ if (auditTargets.length) {
     reportLines.push('| Proveedor | Motivo | URL |', '|---|---|---|');
     for (const row of retirar) reportLines.push(`| ${row.name} | ${row.verdict} | ${row.url} |`);
   }
+  if (perdonados.length) {
+    reportLines.push('', `Bloqueados pero aportando en esta pasada (no se proponen): ${perdonados.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
+  }
   console.log(`\nPropuesta de retirada: ${retirar.length ? retirar.map((row) => `${row.name} (${row.verdict})`).join(', ') : 'ninguno'}`);
+  if (perdonados.length) console.log(`Bloqueados pero aportando (no se proponen): ${perdonados.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
   if (resumen.revisar.length) console.log(`Para revisar: ${resumen.revisar.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
 
   // JSON para automatizar la poda (o al menos para que no se pierda en el log).

@@ -211,8 +211,11 @@ enlace es **retirable**:
 | Redirección fuera de la marca | `redirige` | no, pero se marca para revisar |
 
 El doctor cierra su informe con la **propuesta de retirada**
-(`retirar-<tipo>.json`) y el runtime aplica la misma idea: cuando el host del
-proveedor responde 403/410/451/52x o no resuelve, el proveedor se aparta 6 h
+(`retirar-<tipo>.json`), que excluye a los proveedores que en esa misma pasada
+sí entregaron streams (caso real: `cinemaos.live` responde 403 y su lector
+sirve: se queda). El runtime aplica la misma idea: cuando el host del proveedor
+responde 403/410/451/52x o no resuelve **y la resolución acaba sin streams**, el
+proveedor se aparta 6 h
 (`STREAM_RETIRED_COOLDOWN_MS`) y la resolución ni siquiera paga su timeout; dos
 403 o un 410 bastan. `GET /api/metrics` publica los retiros vivos con su motivo
 (`providersOut`) y el contador `providerRetired`, así que un dominio caído se ve
