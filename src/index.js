@@ -93,7 +93,7 @@ const MAX_ID_LENGTH = 4096;
 // (7 s por defecto), y un proveedor cortado marca la respuesta como parcial
 // y le baja el TTL de caché a 60 s para TODOS los títulos. Quien lo quiera
 // activa `providers=cinemaos` (y un STREAM_PROVIDER_MAX_MS holgado).
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus')
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus,vestroiakr,bajeczki24')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);

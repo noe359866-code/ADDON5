@@ -30,6 +30,8 @@ import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './emb
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
 import { resolveVimeus } from './vimeus.js';
+import { resolveVestroiakr } from './vestroiakr.js';
+import { resolveBajeczki24 } from './bajeczki24.js';
 import { resolvePelis182 } from './pelis182.js';
 import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
@@ -135,6 +137,14 @@ export function providerIdHints() {
       provider: 'mp4hydra',
       note: 'solo películas por diseño: en series devuelve [] sin consultar la red',
     },
+    {
+      provider: 'vestroiakr',
+      note: 'blog polaco: con IMDb/TMDb casa por el feed de Blogger y exige que el post nombre el título pedido; con `vestroiakr:<slug>` o la URL del post va directo',
+    },
+    {
+      provider: 'bajeczki24',
+      note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
+    },
   ];
 }
 
@@ -183,6 +193,8 @@ export const EXTRA_PROVIDERS = {
   seriesflix: resolveSeriesFlix,
   hackstore: resolveHackstore,
   vimeus: resolveVimeus,
+  vestroiakr: resolveVestroiakr,
+  bajeczki24: resolveBajeczki24,
 };
 
 /**

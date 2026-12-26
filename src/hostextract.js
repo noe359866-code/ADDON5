@@ -571,6 +571,7 @@ const HOST_EXTRACTORS = [
 ];
 
 const HOST_LABELS = [
+  [/byse/i, 'Byse'],
   [/fastream/i, 'Fastream'],
   [/filemoon/i, 'FileMoon'],
   [/dood|playmogo|myvidplay/i, 'DoodStream'],
