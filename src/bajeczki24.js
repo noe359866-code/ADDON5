@@ -153,6 +153,7 @@ function buildStream(media, kind, season, episode) {
     format,
     quality: media.quality || '',
     provider: media.label || '',
+    language: 'pl',
     kind,
     season: kind === 'series' ? season : undefined,
     episode: kind === 'series' ? episode : undefined,

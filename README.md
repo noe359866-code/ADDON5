@@ -160,12 +160,13 @@ fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 requiere claves ni una compilación adicional.
 
 El diseño es corporativo (paleta azul marino/azul, tema claro por defecto con
-alternativa oscura) y la interfaz está disponible en **7 idiomas**: español,
-English, português, français, Deutsch, italiano e हिन्दी. El selector está en
+alternativa oscura) y la interfaz está disponible en **8 idiomas**: español,
+English, português, français, Deutsch, italiano, हिन्दी y **polski** (para los
+catálogos polacos: Vestroia y Bajeczki24). El selector está en
 la barra superior; la elección se guarda en el navegador y, si no hay una
 guardada, se detecta del idioma del sistema. Los textos viven en
 `public/i18n.js` (diccionario `RAPTOR_I18N` con paridad de claves entre
-locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en) y se
+locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en/pl) y se
 aplican con atributos `data-i18n` en el HTML y la función `t()` en `app.js`.
 Las páginas legales se sirven en español.
 
@@ -768,7 +769,12 @@ comporta como siempre (defecto del servidor).
 
 Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
 latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
-`STREAM_LANGUAGES=hi,ta,te,en`.
+`STREAM_LANGUAGES=hi,ta,te,en`; catálogos polacos primero →
+`STREAM_LANGUAGES=pl,en`. En la web, el selector **Idioma preferido** del
+resolver y los campos del diálogo de instalación (**Polaco, luego inglés**,
+**Polaco**, **Solo polaco**) escriben `pl` en esa misma configuración, y
+Vestroia y Bajeczki24 etiquetan sus streams como `pl` para que el orden y
+el filtro funcionen.
 
 ### Proveedores retirados o no verificados
 

@@ -288,17 +288,17 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
 });
 
 
-test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido', () => {
+test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido', () => {
   const html = read('../public/index.html');
   const script = read('../public/app.js');
   const i18nSource = read('../public/i18n.js');
   assert.ok(html.includes('/i18n.js'), 'el diccionario se carga en la página');
   assert.ok(html.includes('id="lang-select"'), 'selector de idioma visible en la topbar');
-  for (const code of ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi']) assert.ok(html.includes(`<option value="${code}">`), `opción de idioma ${code}`);
+  for (const code of ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi', 'pl']) assert.ok(html.includes(`<option value="${code}">`), `opción de idioma ${code}`);
   const shim = {};
   new Function('window', i18nSource)(shim);
   const locales = Object.keys(shim.RAPTOR_I18N).sort();
-  assert.deepEqual(locales, ['de', 'en', 'es', 'fr', 'hi', 'it', 'pt']);
+  assert.deepEqual(locales, ['de', 'en', 'es', 'fr', 'hi', 'it', 'pl', 'pt']);
   const base = Object.keys(shim.RAPTOR_I18N.es).sort();
   assert.ok(base.length > 100, 'diccionario amplio');
   for (const code of locales) {
@@ -307,9 +307,35 @@ test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido'
   }
   assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 52);
   assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 52);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 52);
+  assert.match(shim.RAPTOR_I18N.pl.installTitle, /Stremio/, 'el polaco traduce la interfaz, no copia el inglés');
+  assert.match(shim.RAPTOR_I18N.pl.foundMany, /\{n\}/, 'los marcadores sobreviven a la traducción');
+  // El manifiesto se configura en polaco: el resolver y el instalador
+  // ofrecen «pl» y el idioma del sitio es independiente de esa preferencia.
+  for (const code of locales) assert.equal(typeof shim.RAPTOR_I18N[code].langPolish, 'string', `${code}.langPolish`);
+  assert.equal(shim.RAPTOR_I18N.pl.langPolish, 'Polski');
+  assert.match(html, /<select id="resolver-lang" name="lang">[^]*?<option value="pl" data-i18n="langPolish">/);
+  assert.match(html, /<option value="pl,en" data-i18n="cfgPlEn">/);
+  assert.match(html, /<option value="pl" data-i18n="cfgPlOnly">/);
+  assert.match(html, /<option value="pl" data-i18n="onlyPl">/);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
   assert.match(script, /activeProviderSelection\(\)\.length/, 'la selección persistida entra en la URL de instalación sin tocar controles');
   assert.match(script, /view-manifest/, 'Ver manifiesto usa la URL personalizada si la hay');
+  // Toda clave que la página usa (data-i18n, data-i18n-attr y t('…'))
+  // existe en cada idioma: una traducción nueva no puede dejar huecos.
+  const used = new Set();
+  for (const match of html.matchAll(/data-i18n="([^"]+)"/g)) used.add(match[1]);
+  for (const match of html.matchAll(/data-i18n-attr="([^"]+)"/g)) {
+    for (const pair of match[1].split(';')) {
+      const key = pair.split(':').pop().trim();
+      if (key) used.add(key);
+    }
+  }
+  for (const match of script.matchAll(/\bt\(\s*['"]([A-Za-z0-9_]+)['"]/g)) used.add(match[1]);
+  for (const code of locales) {
+    const missing = [...used].filter((key) => !(key in shim.RAPTOR_I18N[code]));
+    assert.deepEqual(missing, [], `claves sin traducir en ${code}`);
+  }
   assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
 });
 

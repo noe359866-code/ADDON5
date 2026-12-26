@@ -67,7 +67,7 @@ const LANGUAGE_NAMES = new Map(Object.entries({
   ru: ['ru', 'russian', 'ruso', 'rus'],
   ar: ['ar', 'arabic', 'árabe', 'arabe', 'ara'],
   tr: ['tr', 'turkish', 'turco', 'tur'],
-  pl: ['pl', 'polish', 'polaco', 'pol'],
+  pl: ['pl', 'polish', 'polaco', 'polski', 'polsku', 'pol'],
 }).flatMap(([code, names]) => names.map((name) => [name, code])));
 
 function fold(value) {

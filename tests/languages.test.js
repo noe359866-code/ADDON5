@@ -22,6 +22,7 @@ test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
     ['ta', 'ta'], ['Tamil', 'ta'], ['te', 'te'], ['Telugu', 'te'],
     ['ml', 'ml'], ['Malayalam', 'ml'], ['kn', 'kn'], ['Kannada', 'kn'],
     ['bn', 'bn'], ['Bengali', 'bn'], ['pa', 'pa'], ['Punjabi', 'pa'],
+    ['pl', 'pl'], ['Polish', 'pl'], ['polski', 'pl'], ['Polaco', 'pl'],
     ['klingon', ''], ['', ''], [null, ''], ['1080p', ''],
   ];
   for (const [raw, expected] of cases) {
@@ -36,6 +37,8 @@ test('parseLanguageConfig: lista con nombres, repetidos e inválidos', () => {
   assert.deepEqual(parseLanguageConfig('klingon,x1'), []);
   assert.deepEqual(parseLanguageConfig(['hi', 'ta']), ['hi', 'ta']);
   assert.deepEqual(parseLanguageConfig(''), []);
+  assert.deepEqual(parseLanguageConfig('polski, en'), ['pl', 'en']);
+  assert.deepEqual(parseLanguageConfig('pl'), ['pl']);
   assert.deepEqual(parseLanguageConfig(undefined), []);
 });
 

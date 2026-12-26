@@ -30,8 +30,8 @@
   // Idiomas de interfaz (7): diccionario en /i18n.js, persistido por usuario.
   const I18N = window.RAPTOR_I18N || { es: {} };
   const PROVIDER_TEXT = window.RAPTOR_PROVIDER_TEXT || {};
-  const UI_LANGS = ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi'];
-  const DOC_TITLES = { es: 'Tu centro de streams', en: 'Your stream hub', pt: 'Seu centro de streams', fr: 'Votre centre de flux', de: 'Deine Stream-Zentrale', it: 'Il tuo hub di stream', hi: 'आपका स्ट्रीम हब' };
+  const UI_LANGS = ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi', 'pl'];
+  const DOC_TITLES = { es: 'Tu centro de streams', en: 'Your stream hub', pt: 'Seu centro de streams', fr: 'Votre centre de flux', de: 'Deine Stream-Zentrale', it: 'Il tuo hub di stream', hi: 'आपका स्ट्रीम हब', pl: 'Twoje centrum streamów' };
   const GENRE_KEY = { 'acción': 'genreAction', 'ciencia ficción': 'genreSciFi', drama: 'genreDrama', 'fantasía': 'genreFantasy' };
   const storedLang = read('ui-lang', null);
   const navLang = String(navigator.language || 'es').split('-')[0].toLowerCase();

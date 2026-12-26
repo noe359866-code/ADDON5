@@ -249,6 +249,7 @@ test('Bajeczki24: ficha por IMDb (Cinemeta) → sitemap → Byse → HLS directo
   // «Home Alone» casa con la ficha /filmy/animowane/home-alone/.
   assert.equal(streams.length, 1);
   assert.equal(streams[0].url, PLAY);
+  assert.equal(streams[0].audioLanguage, 'pl');
   assert.match(streams[0].name, /^Bajeczki24 · HLS/);
   // Título con Cinemeta y, solo entonces, el índice del sitemap (caché 6 h).
   assert.deepEqual(mock.calls.slice(0, 4).map((call) => call.url), [
