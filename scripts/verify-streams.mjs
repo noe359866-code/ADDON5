@@ -219,7 +219,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|dramahq)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|dramahq|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

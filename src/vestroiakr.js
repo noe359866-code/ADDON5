@@ -6,9 +6,14 @@
 //
 // Flujo:
 //   1. Título del IMDb/TMDb pedido (Cinemeta o TMDB) o del slug propio.
-//   2. Búsqueda en el feed JSON de Blogger (`/feeds/posts/summary?q=…&alt=json`),
-//      que devuelve el enlace del post; se puntúa título+año.
-//   3. El post se parsea a enlaces de reproductor con su «odcinek N» /
+//   2. Búsqueda en el feed JSON de Blogger (`/feeds/posts/default?q=…&alt=json`),
+//      que devuelve el enlace **y el HTML completo del post**; se puntúa
+//      título+año y, si el título del post está en polaco, decide la prueba
+//      del texto. Así no se pide la página del post: Blogspot responde 429 a
+//      las IPs de centro de datos (comprobado desde GitHub Actions), mientras
+//      que el feed JSON sí contesta. Solo si el feed viniera sin contenido se
+//      pide la página como respaldo.
+//   3. El HTML se parsea a enlaces de reproductor con su «odcinek N» /
 //      «sezon K» más cercano.
 //   4. Cada embed se lleva a directo: Byse con `extractByse` y el resto con
 //      `extractHostStream` (FileMoon y compañía). Veev no tiene extractor
@@ -24,6 +29,8 @@ export const VESTROIAKR_DEFAULT_BASE = 'https://vestroiakr.blogspot.com';
 const DEFAULT_TIMEOUT = 9000;
 const MAX_EXTRACTS = 4;
 const MAX_RESULTS = 15;
+// El feed trae el HTML del post; se acota para no arrastrar entradas gigantes.
+const MAX_CONTENT = 200000;
 const MIN_SCORE = 55;
 // Hosts con extractor verificado en hostextract (FileMoon y sus clones).
 const EXTRACTABLE = /(?:^|\.)(?:filemoon\.[a-z]{2,}|1azayf9w\.xyz|222i8x\.lol|bf0skv\.org|c1z39\.com|kerapoxy\.cc|smdfs40r\.skin)$/i;
@@ -46,12 +53,13 @@ export function isVestroiakrEmbed(rawUrl) {
 }
 
 /**
- * Entradas del feed de Blogger: [{ title, url, year }]. `q` busca en el texto
- * de los posts, así que el título internacional también aparece (los posts
- * repiten el nombre original).
+ * Entradas del feed de Blogger: [{ title, url, year, summary, content }]. `q`
+ * busca en el texto de los posts, así que el título internacional también
+ * aparece (los posts repiten el nombre original), y el feed `default` trae el
+ * HTML del post, que es de donde salen los enlaces de reproductor.
  */
 export async function vestroiakrSearch(query, opts = {}) {
-  const url = `${vestroiakrBase(opts)}/feeds/posts/summary?alt=json&max-results=${MAX_RESULTS}&q=${encodeURIComponent(query)}`;
+  const url = `${vestroiakrBase(opts)}/feeds/posts/default?alt=json&max-results=${MAX_RESULTS}&q=${encodeURIComponent(query)}`;
   const data = await fetchJson(url, {
     timeoutMs: cappedTimeoutMs(opts.vestroiakrTimeoutMs || DEFAULT_TIMEOUT, providerDeadlineAt(opts, DEFAULT_TIMEOUT)),
     fetchImpl: opts.fetchImpl,
@@ -64,13 +72,14 @@ export async function vestroiakrSearch(query, opts = {}) {
     const link = (Array.isArray(entry?.link) ? entry.link : []).find((item) => item?.rel === 'alternate' && item?.type === 'text/html');
     const href = String(link?.href || '').trim();
     if (!title || !/^https?:\/\//.test(href)) continue;
-    const summary = String(entry?.summary?.$t || entry?.content?.$t || '')
+    const content = String(entry?.content?.$t || entry?.summary?.$t || '').slice(0, MAX_CONTENT);
+    const summary = content
       .replace(/<[^>]*>/g, ' ')
       .replace(/&nbsp;/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 800);
-    out.push({ title, url: href, year: title.match(/\((\d{4})\)/)?.[1] || '', summary });
+    out.push({ title, url: href, year: title.match(/\((\d{4})\)/)?.[1] || '', summary, content });
   }
   return out;
 }
@@ -93,9 +102,9 @@ export function pickVestroiakrPost(results, wanted) {
   const words = normalizeName(wanted?.title).split(' ').filter((word) => word.length > 2);
   if (words.length < 2) return null;
   for (const { entry } of ranked) {
-    const summary = normalizeName(entry.summary || '');
-    if (!summary) continue;
-    const hits = words.filter((word) => summary.includes(word)).length / words.length;
+    const text = normalizeName(`${entry.summary || ''} ${String(entry.content || '').replace(/<[^>]*>/g, ' ').slice(0, 4000)}`);
+    if (!text) continue;
+    const hits = words.filter((word) => text.includes(word)).length / words.length;
     if (hits < 0.6) continue;
     // El año manda cuando ambos lo dicen; si el post no lo trae, el resumen ya
     // es la prueba.
@@ -189,17 +198,37 @@ async function wantedTitles(kind, rawId, opts) {
   return null;
 }
 
-async function postUrlFor(kind, rawId, opts) {
+// Slug legible de una URL de post de Blogspot: «/2022/12/kevin-sam-w-domu-1990.html»
+// → «kevin sam w domu 1990».
+function slugOfPostUrl(rawUrl) {
+  const path = String(rawUrl).replace(/[?#].*$/, '').replace(/\.html?$/i, '');
+  return (path.split('/').filter(Boolean).pop() || '').replace(/[-_]+/g, ' ').trim();
+}
+
+async function postFor(kind, rawId, opts) {
   const raw = String(rawId ?? '').trim();
-  if (POST_URL.test(raw)) return raw.split('#')[0];
+  if (POST_URL.test(raw)) {
+    const url = raw.split('#')[0];
+    // La página del post responde 429 a IPs de centro de datos, así que se
+    // busca el post en el feed por su slug y se usa el HTML que ya trae.
+    const wanted = slugOfPostUrl(url);
+    if (wanted) {
+      for (const entry of await vestroiakrSearch(wanted, opts)) {
+        if (String(entry.url).split('#')[0].replace(/\/$/, '') === url.replace(/\/$/, '')) {
+          return { url, content: entry.content || '' };
+        }
+      }
+    }
+    return { url, content: '' };
+  }
   const wanted = await wantedTitles(kind, raw, opts);
-  if (!wanted || !wanted.titles.length) return '';
+  if (!wanted || !wanted.titles.length) return null;
   for (const title of wanted.titles.slice(0, 2)) {
     const results = await vestroiakrSearch(title, opts);
     const best = pickVestroiakrPost(results, { title, year: wanted.year });
-    if (best) return best.url;
+    if (best) return { url: best.url, content: best.content || '' };
   }
-  return '';
+  return null;
 }
 
 function buildStream(media, kind, season, episode) {
@@ -224,15 +253,20 @@ export async function resolveVestroiakr(type, rawId, opts = {}) {
   const remaining = () => cappedTimeoutMs(Math.min(DEFAULT_TIMEOUT, Math.max(400, leftMs(deadlineAt))), deadlineAt);
   const trace = opts.trace;
   const { season, episode } = seasonEpisodeOf(rawId);
-  const postUrl = await postUrlFor(kind, rawId, opts);
-  if (!postUrl) {
+  const post = await postFor(kind, rawId, opts);
+  if (!post) {
     if (Array.isArray(trace)) trace.push('vestroiakr: sin entrada para ese título');
     return [];
   }
+  const postUrl = post.url;
   if (Array.isArray(trace)) trace.push(`vestroiakr: post ${postUrl}`);
-  const page = await fetchText(postUrl, { headers: { 'User-Agent': USER_AGENT }, timeoutMs: remaining(), fetchImpl: opts.fetchImpl, trace });
-  if (!page) return [];
-  const items = parseVestroiakrPost(page.text);
+  let items = post.content ? parseVestroiakrPost(post.content) : [];
+  if (!items.length) {
+    // Respaldo: la página del post (Blogspot puede responder 429 aquí).
+    const page = await fetchText(postUrl, { headers: { 'User-Agent': USER_AGENT }, timeoutMs: remaining(), fetchImpl: opts.fetchImpl, trace });
+    if (!page) return [];
+    items = parseVestroiakrPost(page.text);
+  }
   const picked = pickVestroiakrEmbeds(items, kind, season, episode).slice(0, MAX_EXTRACTS);
   if (!picked.length) {
     if (Array.isArray(trace)) trace.push(`vestroiakr: ${items.length} enlaces, ninguno para ese episodio`);
@@ -247,7 +281,12 @@ export async function resolveVestroiakr(type, rawId, opts = {}) {
       continue;
     }
     const direct = await extractHostStream(item.url, postUrl, { ...opts, timeoutMs: remaining() });
-    if (!direct?.url) continue;
+    if (!direct?.url) {
+      // El extractor de host no deja traza propia: se anota aquí para que un
+      // vacío se pueda explicar (cambió la página del host, bloqueo por IP…).
+      if (Array.isArray(trace)) trace.push(`vestroiakr: ${item.label || 'host'} sin medio directo`);
+      continue;
+    }
     streams.push(buildStream({
       url: direct.url,
       format: direct.format || 'HLS',

@@ -50,8 +50,11 @@ function byseHandler(calls) {
 const POST_KEY = `${VESTROIA}/2022/12/kevin-sam-w-domu-1990.html`;
 const POST_HARRY = `${VESTROIA}/2026/12/harry-potter-2026.html`;
 
+// El post real repite el título internacional (es lo que permite casar un
+// IMDb en inglés con un blog en polaco).
 const KEVIN_HTML = `<html><body><h1>Kevin sam w domu (1990)</h1>
-  <p>Dubbing polski. <a href="https://bysewihe.com/d/do3q5bsgnfpr">BYSE</a></p>
+  <p>Kevin sam w domu / Home Alone (1990), dubbing polski.
+     <a href="https://bysewihe.com/d/do3q5bsgnfpr">BYSE</a></p>
   <p>Zapas: <a href="https://veev.to/e/29P3c1UGM7g4mrghwaa9l8eXJVrQV2azT1ZGqhE">VEEV</a></p>
 </body></html>`;
 
@@ -74,17 +77,21 @@ function vestroiaMock(pages = {}) {
   const fetchImpl = async (input, init) => {
     const url = String(input);
     calls.push({ url, method: init?.method || 'GET' });
-    if (url.startsWith(`${VESTROIA}/feeds/posts/summary?`)) {
+    if (url.startsWith(`${VESTROIA}/feeds/posts/default?`)) {
       const query = decodeURIComponent(url.split('q=')[1].split('&')[0]);
       if (/kevin|home alone/i.test(query)) {
         return json({ feed: { entry: [{
           title: { $t: 'Kevin sam w domu (1990)' },
-          summary: { $t: 'Kevin sam w domu / Home Alone (1990) po polsku, dubbing.' },
+          content: { $t: KEVIN_HTML },
           link: [{ rel: 'alternate', type: 'text/html', href: POST_KEY }],
         }] } });
       }
       if (/harry/i.test(query)) {
-        return json({ feed: { entry: [{ title: { $t: 'Harry Potter (2026)' }, link: [{ rel: 'alternate', type: 'text/html', href: POST_HARRY }] }] } });
+        return json({ feed: { entry: [{
+          title: { $t: 'Harry Potter (2026)' },
+          content: { $t: HARRY_HTML },
+          link: [{ rel: 'alternate', type: 'text/html', href: POST_HARRY }],
+        }] } });
       }
       return json({ feed: { entry: [] } });
     }
@@ -131,10 +138,10 @@ test('puntuación del post: año, cobertura y secuelas', () => {
 
 test('sin prueba en el resumen no se acepta el post (mejor [] que otro título)', () => {
   const wanted = { title: 'Home Alone', year: '1990' };
-  const sinPrueba = [{ title: 'Kevin sam w domu (1990)', year: '1990', summary: 'Dubbing polski, jakość HD.' }];
+  const sinPrueba = [{ title: 'Kevin sam w domu (1990)', year: '1990', summary: 'Dubbing polski, jakość HD.', content: '<p>Dubbing polski, jakość HD.</p>' }];
   assert.equal(pickVestroiakrPost(sinPrueba, wanted), null);
   // El año del post contradice el pedido: tampoco.
-  const otroAno = [{ title: 'Kevin sam w domu (1990)', year: '1992', summary: 'Home Alone po polsku.' }];
+  const otroAno = [{ title: 'Kevin sam w domu (1990)', year: '1992', summary: 'Home Alone po polsku.', content: '<p>Home Alone po polsku.</p>' }];
   assert.equal(pickVestroiakrPost(otroAno, wanted), null);
 });
 
@@ -144,8 +151,8 @@ test('el feed de Blogger se lee con título, enlace y año', async () => {
   assert.equal(entries.length, 1);
   assert.equal(entries[0].url, POST_KEY);
   assert.equal(entries[0].year, '1990');
-  assert.match(entries[0].summary, /Home Alone/);
-  assert.match(mock.calls[0].url, /\/feeds\/posts\/summary\?alt=json&max-results=15&q=Kevin%20sam%20w%20domu$/);
+  assert.match(entries[0].content, /bysewihe\.com\/d\//);
+  assert.match(mock.calls[0].url, /\/feeds\/posts\/default\?alt=json&max-results=15&q=Kevin%20sam%20w%20domu$/);
 });
 
 test('Vestroia: película por título → post → Byse → HLS directo', async () => {
@@ -155,7 +162,8 @@ test('Vestroia: película por título → post → Byse → HLS directo', async 
   assert.equal(streams[0].url, PLAY);
   assert.match(streams[0].name, /^Vestroia · HLS/);
   assert.equal(mock.calls[0].url, `${CINEMETA}movie/tt0099785.json`);
-  assert.ok(mock.calls.some((call) => call.url === POST_KEY));
+  // El HTML sale del feed: la página del post no se pide (Blogspot da 429).
+  assert.equal(mock.calls.some((call) => call.url === POST_KEY), false);
   assert.ok(mock.calls.some((call) => call.url.endsWith('/embed/playback')));
 });
 
@@ -170,6 +178,14 @@ test('Vestroia: episodio por sufijo :S:E y por slug propio', async () => {
 
   const missing = vestroiaMock();
   assert.deepEqual(await resolveVestroiakr('series', 'vestroiakr:harry-potter-2026:9:9', { fetchImpl: missing.fetchImpl, trace: [] }), []);
+});
+
+test('una URL de post se resuelve por el feed: la página no se pide (429)', async () => {
+  const mock = vestroiaMock();
+  const streams = await resolveVestroiakr('movie', 'https://vestroiakr.blogspot.com/2022/12/kevin-sam-w-domu-1990.html', { fetchImpl: mock.fetchImpl, trace: [] });
+  assert.equal(streams.length, 1);
+  assert.equal(mock.calls.some((call) => call.url === POST_KEY), false);
+  assert.match(mock.calls[0].url, /q=kevin%20sam%20w%20domu%201990$/);
 });
 
 test('Vestroia: un título que no está en el blog no llega a tocar el post', async () => {

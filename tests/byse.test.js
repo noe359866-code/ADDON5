@@ -164,6 +164,31 @@ test('cadena completa: detalles → ajustes → captcha → token → playback �
   assert.deepEqual(playback.body, { fingerprint: {} });
 });
 
+test('la API se pide al origen del embed, no al del frame (verificado en vivo)', async () => {
+  // El frame vive en otro dominio y responde 403 «embedding from this domain is
+  // not allowed»; la API buena es la del embed.
+  const calls = [];
+  const parts = fixtureParts();
+  const fetchImpl = async (input, init = {}) => {
+    const url = String(input);
+    calls.push(url);
+    if (url === `${EMBED_HOST}/api/videos/${CODE}/embed/details`) {
+      return json({ id: CODE, embed_frame_url: `${FRAME_HOST}/is9/${CODE}` });
+    }
+    if (url === `${EMBED_HOST}/api/videos/${CODE}/embed/settings`) return json({ captcha_required: false });
+    if (url.startsWith(`${FRAME_HOST}/`)) return json({ error: 'embedding from this domain is not allowed for this video' }, 403);
+    if (url === `${EMBED_HOST}/api/videos/${CODE}/embed/playback`) {
+      return json({ playback: encryptedPlayback([{ url: PLAY, mime_type: 'application/vnd.apple.mpegurl' }], parts) });
+    }
+    return json({ error: 'not found' }, 404);
+  };
+  const trace = [];
+  const sources = await extractByse(`${EMBED_HOST}/e/${CODE}`, 'https://bajeczki24.pl/filmy/x/', { fetchImpl, trace });
+  assert.equal(sources.length, 1);
+  assert.equal(calls.some((url) => url.startsWith(FRAME_HOST)), false);
+  assert.ok(trace.some((line) => /fuentes=1/.test(line)));
+});
+
 test('sin captcha el servidor no recibe el reto; con atestación viaja la cookie de viewer', async () => {
   const plain = byseServer({ sources: [{ url: PLAY, mime_type: 'application/vnd.apple.mpegurl' }], captcha: false });
   const one = await extractByse(`${EMBED_HOST}/e/${CODE}`, 'https://site.example/movie/x/', { fetchImpl: plain.fetchImpl });

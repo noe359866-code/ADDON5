@@ -24,6 +24,14 @@
 //     reproductor usa un hash propio de 512 rondas. Se prueban los dos y manda
 //     la respuesta del servidor: si `verify` rechaza, se repite con el otro.
 //
+//   · La API vive en el origen del EMBED, no en el del frame: comprobado en
+//     vivo con un vídeo cuyo frame está en otro dominio (`settings` responde
+//     200 en el origen del embed y 403 «embedding from this domain is not
+//     allowed» en el del frame).
+//   · Desde IPs de centro de datos (GitHub Actions, 2026-12-26) los POST de
+//     `captcha` y `playback` los corta el WAF del sitio con un 403 de nginx;
+//     el protocolo está completo y probado sin red, pero ahí no hay medio.
+//
 // Sin medios verificados no se entrega nada (prohibido devolver el embed).
 import { createDecipheriv, createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { USER_AGENT, guardedFetch } from './http.js';
@@ -317,22 +325,41 @@ export async function extractByse(rawUrl, referer, opts = {}) {
   if (!/^https?:\/\//.test(frameUrl)) frameUrl = pageUrl;
   let frameOrigin;
   try { frameOrigin = new URL(frameUrl).origin; } catch { log('frame inválido'); return []; }
-  const api = `${frameOrigin}/api/videos/${code}/embed`;
   const frameHeaders = { ...embedHeaders(pageUrl, referer), Origin: frameOrigin, Referer: frameUrl };
 
-  // 2. Ajustes: si el vídeo no pide captcha, se salta el reto.
-  const settings = await jsonRequest(`${api}/settings`, { headers: frameHeaders, timeoutMs: timeout(), fetchImpl, trace, signal: opts.signal, deadlineAt });
+  // 2. Ajustes: si el vídeo no pide captcha, se salta el reto. La API vive en
+  // el origen del EMBED: comprobado en vivo (2026-12-26) contra Byse con frame
+  // en otro dominio, `settings` responde 200 ahí y 403 «embedding from this
+  // domain is not allowed» en el del frame. Se prueban los dos por si el sitio
+  // cambia de forma, empezando por el del embed.
+  let api = '';
+  let apiHeaders = frameHeaders;
+  let settings = null;
+  for (const candidate of [origin, frameOrigin]) {
+    if (!candidate || (api && candidate === api)) continue;
+    const headers = candidate === origin ? embedHeaders(pageUrl, referer) : frameHeaders;
+    const response = await jsonRequest(`${candidate}/api/videos/${code}/embed/settings`, {
+      headers, timeoutMs: timeout(), fetchImpl, trace, signal: opts.signal, deadlineAt,
+    });
+    if (!response) continue;
+    api = `${candidate}/api/videos/${code}/embed`;
+    apiHeaders = headers;
+    settings = response;
+    break;
+  }
+  if (!api) { log('sin ajustes'); return []; }
   const needsCaptcha = settings ? settings.captcha_required !== false : true;
 
   // 3. (Opcional) atestación: el navegador nuevo genera una clave ECDSA, firma
   // el nonce y recibe un viewer/device id con el que pide el captcha.
   let cookie = '';
   let fingerprint = {};
-  const challenge = await jsonRequest(`${frameOrigin}/api/videos/access/challenge`, {
-    method: 'POST', headers: { ...frameHeaders, 'Content-Length': '0' }, timeoutMs: timeout(), fetchImpl, signal: opts.signal, deadlineAt,
+  const challengeOrigin = new URL(api).origin;
+  const challenge = await jsonRequest(`${challengeOrigin}/api/videos/access/challenge`, {
+    method: 'POST', headers: { ...apiHeaders, 'Content-Length': '0' }, timeoutMs: timeout(), fetchImpl, signal: opts.signal, deadlineAt,
   }).catch(() => null);
   if (challenge && challenge.nonce && challenge.challenge_id) {
-    const attest = await attestAccess(frameOrigin, frameUrl, challenge, { timeoutMs: timeout(), fetchImpl, signal: opts.signal, trace, deadlineAt });
+    const attest = await attestAccess(challengeOrigin, frameUrl, challenge, { timeoutMs: timeout(), fetchImpl, signal: opts.signal, trace, deadlineAt });
     if (attest) {
       cookie = `byse_viewer_id=${attest.viewer_id}; byse_device_id=${attest.device_id}`;
       fingerprint = { token: attest.token, viewer_id: attest.viewer_id, device_id: attest.device_id, confidence: attest.confidence };
@@ -342,14 +369,14 @@ export async function extractByse(rawUrl, referer, opts = {}) {
   // 4. Captcha: reto + solución + token.
   let captchaToken = '';
   if (needsCaptcha) {
-    captchaToken = await solveCaptcha(api, frameHeaders, { cookie, fingerprint, timeout, fetchImpl, signal: opts.signal, deadlineAt, log, powBudgetMs: Number(opts.bysePowBudgetMs) || POW_DEFAULT_BUDGET });
+    captchaToken = await solveCaptcha(api, apiHeaders, { cookie, fingerprint, timeout, fetchImpl, signal: opts.signal, deadlineAt, log, powBudgetMs: Number(opts.bysePowBudgetMs) || POW_DEFAULT_BUDGET });
     if (!captchaToken) { log('captcha sin resolver'); return []; }
   }
 
   // 5. Playback: payload cifrado → JSON → fuentes.
   const playback = await jsonRequest(`${api}/playback`, {
     method: 'POST',
-    headers: { ...frameHeaders, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...(captchaToken ? { 'X-Captcha-Token': captchaToken } : {}) },
+    headers: { ...apiHeaders, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...(captchaToken ? { 'X-Captcha-Token': captchaToken } : {}) },
     body: JSON.stringify({ fingerprint }),
     timeoutMs: timeout(),
     fetchImpl,

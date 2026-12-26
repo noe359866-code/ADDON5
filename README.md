@@ -632,6 +632,16 @@ de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
 
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 
+> **Los dos van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
+> reproducción depende de Byse y el sitio bloquea los POST del reproductor
+> (`captcha`, `playback`) desde IPs de centro de datos —verificado desde GitHub
+> Actions el 2026-12-26: `settings` responde 200 con `captcha_required: true` y
+> `captcha`/`playback` devuelven `403` de nginx—. El protocolo está implementado
+> y probado sin red; se activan con
+> `STREAM_PROVIDERS=…,vestroiakr,bajeczki24` (o desde el selector de la web).
+> El blog de Vestroia además responde `429` a la página del post desde esas IPs:
+> por eso las fuentes se leen del feed JSON, que sí contesta.
+
 **Byse** (`src/byse.js`, compartido): reproductor SPA de hosts rotativos
 (`bysewihe.com`, `bysesayeveum.com`, `bysekoze.com`, `gn1r5n.org`…) que usan
 varios catálogos polacos. La página `/e/<code>` no lleva el vídeo: hay que pedir
@@ -818,7 +828,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus,vestroiakr,bajeczki24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -1024,7 +1034,8 @@ proveedor (llamadas, streams, vacíos y errores).
 En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
 Actions (que sí tiene salida a internet) para una película y una serie, y
 publica el informe como anotación del check run y artefacto descargable. Así se
-audita la aportación real de los 50 proveedores sin depender de la red local.
+audita la aportación real de los 48 proveedores por defecto (más `vestroiakr` y
+`bajeczki24` si se añaden a `STREAM_PROVIDERS`) sin depender de la red local.
 
 Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb
 convierten con Cinemeta antes de rendirse (`chillflix`, `bingebox`, `kissbae`,
