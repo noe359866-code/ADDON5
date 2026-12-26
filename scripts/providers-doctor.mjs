@@ -23,12 +23,12 @@ const extras = Object.keys(EXTRA_PROVIDERS).filter((name) => !only || name === o
 const primaries = PRIMARY_PROVIDER_IDS.filter((name) => !only || name === only);
 const targets = [...extras, ...primaries];
 
-async function probe(name) {
+async function probe(name, id = rawId) {
   const started = Date.now();
   resetProviderBreakers();
   const trace = [];
   try {
-    const streams = await resolveStreams(type, rawId, {
+    const streams = await resolveStreams(type, id, {
       // Sin el resto del fan-out y sin el primario salvo que sea su turno:
       // cada fila mide SOLO ese proveedor.
       providers: extras.includes(name) ? [name] : [],
@@ -38,9 +38,9 @@ async function probe(name) {
       deadlineMs: Math.max(providerMs + 2000, 12000),
       trace,
     });
-    return { name, streams: streams.length, ms: Date.now() - started, trace };
+    return { name, streams: streams.length, ms: Date.now() - started, trace, id };
   } catch (error) {
-    return { name, streams: 0, ms: Date.now() - started, trace: [...trace, `error: ${error?.message || error}`] };
+    return { name, streams: 0, ms: Date.now() - started, trace: [...trace, `error: ${error?.message || error}`], id };
   }
 }
 
@@ -67,7 +67,19 @@ async function worker() {
   while (cursor < targets.length) {
     const name = targets[cursor];
     cursor += 1;
-    const row = await probe(name);
+    let row = await probe(name);
+    // Varios proveedores solo entienden SU id («kissbae:tt…», «bingebox:…»,
+    // «cinemaos:<tmdb>»): con un id ajeno devuelven [] sin tocar la red en
+    // 1 ms. Si el vacío es instantáneo se reintenta con el prefijo propio
+    // antes de darlo por roto, y el informe lo dice.
+    if (row.streams === 0 && row.ms < 60) {
+      const own = await probe(name, `${name}:${rawId}`);
+      if (own.streams > 0) {
+        row = { ...own, trace: [...own.trace, `con id propio ${name}:${rawId}`] };
+      } else if (own.ms > 60) {
+        row = { ...own, trace: own.trace };
+      }
+    }
     rows.push(row);
     const note = noteOf(row);
     console.log(`${row.streams > 0 ? 'OK   ' : 'VACÍO'} ${name.padEnd(14)} ${String(row.streams).padStart(2)} stream(s)  ${String(row.ms).padStart(5)} ms  ${note}`);
