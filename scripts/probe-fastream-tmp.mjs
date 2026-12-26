@@ -41,14 +41,14 @@ const targets = [
 let cookie = '';
 const reportPlaylist = async (playlistUrl, referer) => {
   const probe = await textOf(playlistUrl, { headers: { Referer: referer, Accept: '*/*', ...(cookie ? { Cookie: cookie } : {}) } });
-  console.log(`playlist ${clean(playlistUrl)} -> HTTP ${probe.status} ${probe.type} len=${probe.text.length} inicio=${JSON.stringify(probe.text.slice(0, 220))}`);
+  console.log(`playlist ${playlistUrl} -> HTTP ${probe.status} ${probe.type} final=${probe.url} len=${probe.text.length} inicio=${JSON.stringify(probe.text.slice(0, 220))}`);
   if (probe.status !== 200 || !/#EXTM3U/.test(probe.text)) return;
   const lines = probe.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const variants = lines.filter((line) => !line.startsWith('#'));
   for (const variant of variants.slice(0, 4)) {
     const variantUrl = new URL(variant, playlistUrl).href;
     const vprobe = await textOf(variantUrl, { headers: { Referer: playlistUrl, Accept: '*/*', ...(cookie ? { Cookie: cookie } : {}) } });
-    console.log(`  variante ${clean(variantUrl)} -> HTTP ${vprobe.status} ${vprobe.type} len=${vprobe.text.length}`);
+    console.log(`  variante ${variantUrl} -> HTTP ${vprobe.status} ${vprobe.type} final=${vprobe.url} len=${vprobe.text.length}`);
     if (vprobe.status !== 200 || !/#EXTM3U/.test(vprobe.text)) continue;
     const segment = vprobe.text.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('#'));
     if (!segment) continue;
@@ -75,12 +75,13 @@ for (const [name, url, init] of targets) {
     const unpacked = unpackEval(page.text) || page.text;
     console.log(`desempaquetado:\n${unpacked.split('\n').filter((line) => /file|sources|m3u8|hls/i.test(line)).slice(0, 12).join('\n')}`);
     const extracted = await extractHostStream(embed, 'https://fastream.to/', {});
-    console.log(`extractor local: ${extracted ? `${clean(extracted.url)} altura=${extracted.height || 'desconocida'}` : 'sin stream'}`);
+    console.log(`extractor local: ${extracted ? `${extracted.url} altura=${extracted.height || 'desconocida'}` : 'sin stream'}`);
     const candidates = [...new Set([...urlsIn(unpacked), ...(extracted?.url ? [extracted.url] : [])])];
     for (const candidate of candidates) {
       for (const mode of ['original', 'sin-query']) {
         const candidateUrl = new URL(candidate);
         if (mode === 'sin-query') candidateUrl.search = '';
+        console.log(`candidato ${mode}: ${candidateUrl.href}`);
         await reportPlaylist(candidateUrl.href, embed);
       }
     }
