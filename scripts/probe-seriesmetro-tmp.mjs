@@ -15,14 +15,21 @@ const get = async (url, init = {}) => {
 };
 const clean = (value) => String(value || '').replace(/&amp;/g, '&').replace(/&#0?38;/g, '&').slice(0, 500);
 const snippets = (html) => String(html).split(/\r?\n/).filter((line) => /trembed|data-post|options-|trid|trtype|iframe|admin-ajax|capitulo|fastream/i.test(line)).slice(0, 35).map((line) => clean(line));
-const trembedUrls = (html, pageUrl) => [...new Set([...String(html).matchAll(/(?:https?:)?\/\/[^\s"'<>]*trembed=[^\s"'<>]+|\?trembed=[^\s"'<>]+/gi)].map((m) => clean(m[0]).replace(/&amp;/g, '&')))]
-  .map((value) => { try { return new URL(value, pageUrl).href; } catch { return null; } }).filter(Boolean);
+const trembedUrls = (html, pageUrl) => {
+  const raw = [...String(html).matchAll(/https?:\/\/[^\s"'<>]+|\?trembed=[^\s"'<>]+/gi)]
+    .map((m) => m[0]).filter((value) => value.includes('trembed='));
+  console.log(`TREMBED_RAW ${JSON.stringify(raw.slice(0, 12))}`);
+  return [...new Set(raw.map((value) => clean(value)).map((value) => {
+    try { return new URL(value, pageUrl).href; } catch { return null; }
+  }))].filter(Boolean);
+};
 const iframeUrls = (html) => [...new Set([...String(html).matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)].map((m) => clean(m[1])))];
 const reportPage = async (name, url, init) => {
   const page = await get(url, init);
   console.log(`\nPAGE ${name} ${url} -> ${page.status} ${page.type} len=${page.text.length} final=${page.url} ${page.error || ''}`);
   console.log(`TITLE ${(page.text.match(/<title[^>]*>([^<]+)/i) || [])[1] || ''}`);
   for (const line of snippets(page.text)) console.log(`HTML ${clean(line)}`);
+  console.log(`TREMBED_CONTEXT ${JSON.stringify((page.text.match(/.{0,120}trembed.{0,300}/gi) || []).slice(0, 8))}`);
   const trembed = trembedUrls(page.text, url);
   console.log(`TREMBED ${JSON.stringify(trembed)}`);
   const post = (page.text.match(/data-post=["'](\d+)["']/) || [])[1];
