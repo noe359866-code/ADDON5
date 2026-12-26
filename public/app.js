@@ -88,6 +88,7 @@
     { id: 'hackstore', name: 'Hackstore', initials: 'HS', color: 'teal', status: 'active', label: 'Activo', description: 'Latino por título (TMDB): API de hackstore.mx con embeds vimeos/voe/videoapp resueltos a directo.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'vimeus', name: 'Vimeus', initials: 'VM', color: 'indigo', status: 'active', label: 'Activo', description: 'Latino/Castellano por IMDb o TMDB: embeds de vimeus.net resueltos a directo; solo HLS, MP4, MKV o compatibles con Stremio.', formats: ['HLS', 'MP4', 'MKV'], example: 'tt0137523' },
     { id: 'bikiniflix', name: 'Bikiniflix', initials: 'BI', color: 'rose', status: 'active', label: 'Activo', description: 'HLS adaptativo por título, año e IMDb desde su API de media (media.bikiniflix.xyz), con subtítulos del sitio.', formats: ['HLS'], example: 'tt15239678' },
+    { id: 'playlatinsrc', name: 'PlayLatinSRC', initials: 'PLS', color: 'amber', status: 'active', label: 'Activo', description: 'Catálogo latino por IMDb: ficha con token, API de resolución y HLS/MP4 de dropload, supervideo, dood o mixdrop.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'hdplay4u', name: 'HDPlay4u', initials: 'HP4', color: 'teal', status: 'active', label: 'Activo', description: 'Catálogo por IMDb con audio inglés, hindi, tamil, telugu y malayalam: HLS de su CDN con Referer del sitio.', formats: ['HLS'], example: 'tt38686316' },
     { id: 'vestroiakr', name: 'Vestroia', initials: 'VK', color: 'rose', status: 'conditional', label: 'Condicional', description: 'Blog polaco de Blogspot: feed con el HTML del post y reproductores Byse/FileMoon. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'vestroiakr:kevin-sam-w-domu-1990' },
     { id: 'bajeczki24', name: 'Bajeczki24', initials: 'B24', color: 'pink', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco por slug o URL de ficha; reproductor Byse. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'bajeczki24:kevin-sam-w-domu' },
@@ -243,7 +244,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (un host nuevo no estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|movieboxonline\.net|7movies\.(?:mn|la|fyi)|cuevana3k\.pro|homecine\.to|unlimplay\.com|cinejoy\.pk|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|lamovie\.org|pelispanda\.org|entrepeliculasyseries\.nz|megadede\.mobi|embed69\.org|cinecalidad\.(?:org|am)|pelis182\.net|hackstore\.mx|vimeus\.net|hdplay4u\.(?:tv|net)|vestroiakr\.blogspot\.com|bajeczki24\.pl)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|movieboxonline\.net|7movies\.(?:mn|la|fyi)|cuevana3k\.pro|homecine\.to|unlimplay\.com|cinejoy\.pk|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|lamovie\.org|pelispanda\.org|entrepeliculasyseries\.nz|megadede\.mobi|embed69\.org|cinecalidad\.(?:org|am)|pelis182\.net|hackstore\.mx|vimeus\.net|hdplay4u\.(?:tv|net)|playlatinsrc\.co|vestroiakr\.blogspot\.com|bajeczki24\.pl)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -260,6 +261,7 @@
         if (host === 'lamovie.org' || host.endsWith('.lamovie.org')) return 'lamovie';
         if (host === 'pelispanda.org' || host.endsWith('.pelispanda.org')) return 'pelispanda';
         if (/^(?:www\.)?hdplay4u\.(?:tv|net)$/.test(host)) return 'hdplay4u';
+        if (/^(?:www\.)?playlatinsrc\.co$/.test(host)) return 'playlatinsrc';
         if (host === 'entrepeliculasyseries.nz' || host.endsWith('.entrepeliculasyseries.nz')) return 'entrepeliculas';
         if (host === 'megadede.mobi' || host.endsWith('.megadede.mobi')) return 'megadede';
         if (host === 'cinecalidad.org' || host.endsWith('.cinecalidad.org') || host === 'cinecalidad.am' || host.endsWith('.cinecalidad.am')) return 'cinecalidad';
@@ -326,7 +328,7 @@
   // MovieBox y DramaHQ buscan por título y necesitan un tt… o slug/URL propios.
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
-    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:',
+    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', playlatinsrc: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
@@ -361,8 +363,8 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|playlatinsrc|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|playlatinsrc|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
@@ -374,7 +376,7 @@
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|playlatinsrc|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|vestroiakr|bajeczki24):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error(t('errMismatch'));

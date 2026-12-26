@@ -142,6 +142,14 @@ Hackstore en la misma pasada, no un fallo del extractor: con el token entra el
 título de TMDB ES y el casado por `tmdb_id` es exacto. Comprobado a mano con
 el título español, el embed `vimeos.net` de «El Club de la Pelea» está ahí.
 
+**PlayLatinSRC** (`playlatinsrc.co`). Comprobado a mano el 2026-12-26 con la
+cadena completa: ficha `/custom/movie/tt0137523?lang=latino` → token →
+`POST /api/resolve` (`ok:true`, `imdb_id` idéntico al pedido) → embeds de
+`dr0pstream.com` y `superplayer.ws` → `master.m3u8` firmado en
+`r1.dropcdn.io` / `srv2.supercdn.ws` con `200 application/vnd.apple.mpegurl`.
+En series, tres casos (`tt0944947:1:1`, `tt0108778:2:3`, `tt0903747:1:1`)
+devuelven el episodio correcto en `title`.
+
 **HDPlay4u** (`hdplay4u.tv`, espejo `.net`). Comprobado a mano el 2026-12-26:
 `/watch/tt0137523` responde 200 con la ficha de «Fight Club» (poster de TMDb,
 1080p, audio «English, Hindi») y su portada lista portadas con etiquetas

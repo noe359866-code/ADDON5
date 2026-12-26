@@ -20,6 +20,7 @@ import { resolvePoseidonHD } from './poseidonhd.js';
 import { resolveLaMovie } from './lamovie.js';
 import { resolvePelispanda } from './pelispanda.js';
 import { resolveHdplay4u } from './hdplay4u.js';
+import { resolvePlaylatinsrc } from './playlatinsrc.js';
 import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
@@ -140,6 +141,7 @@ export const EXTRA_PROVIDERS = {
   lamovie: resolveLaMovie,
   pelispanda: resolvePelispanda,
   hdplay4u: resolveHdplay4u,
+  playlatinsrc: resolvePlaylatinsrc,
   entrepeliculas: resolveEntrePeliculas,
   megadede: resolveMegaDede,
   cinecalidad: resolveCineCalidad,
