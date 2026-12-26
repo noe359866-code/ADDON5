@@ -7,6 +7,7 @@ Estado tras añadir **Hackstore** (`hackstore.mx`, id `hackstore`). Solo se marc
 
 | Proveedor | Dominio | Vía | Estado |
 |---|---|---|---|
+| MovieMaster | demo.moviemaster.lat | `/api/suggest` → ficha con `data-pass` → `/api/player-pass` → `{papi}/embed` (PM_UI) → `/servers` → `/video` | **Verificado el 2026-12-26**: Matrix (13 servidores, HLS 720p), Endgame (480p), Spider-Verse (720p), Loki S1E1 (1080p), Attack on Titan S1E1 (1080p) y Prison Break S1E2 (720p), todas `200 application/vnd.apple.mpegurl` sin cabeceras |
 | PlayLatinSRC | playlatinsrc.co | `/custom/{movie\|serial}/<imdb>` + `POST /api/resolve` | **Verificado el 2026-12-26 desde el runner**: película (`tt0137523`) y episodios (`tt0944947:1:1`, `tt0108778:2:3`, `tt0903747:1:1`) devuelven sources latino de dropload/supervideo y el `master.m3u8` responde 200 `application/vnd.apple.mpegurl` con su `RESOLUTION=` |
 | Hackstore | hackstore.mx | `wp-api/v1` (search + player), motor de LaMovie | Verificado: búsqueda devuelve posts, player devuelve embeds `latino - inglés` (vimeos, videoapp, voe) |
 

@@ -21,6 +21,7 @@ import { resolveLaMovie } from './lamovie.js';
 import { resolvePelispanda } from './pelispanda.js';
 import { resolveHdplay4u } from './hdplay4u.js';
 import { resolvePlaylatinsrc } from './playlatinsrc.js';
+import { resolveMoviemaster } from './moviemaster.js';
 import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
@@ -142,6 +143,7 @@ export const EXTRA_PROVIDERS = {
   pelispanda: resolvePelispanda,
   hdplay4u: resolveHdplay4u,
   playlatinsrc: resolvePlaylatinsrc,
+  moviemaster: resolveMoviemaster,
   entrepeliculas: resolveEntrePeliculas,
   megadede: resolveMegaDede,
   cinecalidad: resolveCineCalidad,

@@ -142,6 +142,14 @@ Hackstore en la misma pasada, no un fallo del extractor: con el token entra el
 título de TMDB ES y el casado por `tmdb_id` es exacto. Comprobado a mano con
 el título español, el embed `vimeos.net` de «El Club de la Pelea» está ahí.
 
+**MovieMaster** (`demo.moviemaster.lat`). Comprobado a mano el 2026-12-26 con
+la cadena completa: `/api/suggest` → ficha con `data-pass` → `/api/player-pass`
+(200, pase de 177 caracteres) → `api-encrypted.moviemaster.lat/embed/…`
+(`PM_UI`) → `/servers` (7 servidores en la película de prueba) → `/video` → y la
+playlist responde `200 application/vnd.apple.mpegurl` **con y sin** `Referer`.
+Repetido en seis títulos distintos, con audios LAT/ESP y resoluciones de 480p a
+1080p.
+
 **PlayLatinSRC** (`playlatinsrc.co`). Comprobado a mano el 2026-12-26 con la
 cadena completa: ficha `/custom/movie/tt0137523?lang=latino` → token →
 `POST /api/resolve` (`ok:true`, `imdb_id` idéntico al pedido) → embeds de

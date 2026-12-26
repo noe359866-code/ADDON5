@@ -67,6 +67,16 @@ const casos = [
     id: 'pelispanda:tt0944947:1:1',
   },
   {
+    nombre: 'moviemaster · película (IMDb)',
+    type: 'movie',
+    id: 'moviemaster:tt0133093',
+  },
+  {
+    nombre: 'moviemaster · episodio (IMDb)',
+    type: 'series',
+    id: 'moviemaster:tt0455275:1:2',
+  },
+  {
     nombre: 'playlatinsrc · película (IMDb)',
     type: 'movie',
     id: 'playlatinsrc:tt0137523',
@@ -245,7 +255,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|playlatinsrc|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|playlatinsrc|moviemaster|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

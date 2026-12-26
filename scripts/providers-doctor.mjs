@@ -167,6 +167,7 @@ const LINKS = [
   ['pelispanda', 'https://pelispanda.org'],
   ['hdplay4u', 'https://hdplay4u.tv'],
   ['playlatinsrc', 'https://playlatinsrc.co'],
+  ['moviemaster', 'https://demo.moviemaster.lat'],
   ['entrepeliculas', 'https://entrepeliculasyseries.nz'],
   ['megadede', 'https://megadede.mobi'],
   ['embed69', 'https://embed69.org', 'api'],

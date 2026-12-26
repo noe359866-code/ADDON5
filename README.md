@@ -252,6 +252,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio HDPlay4u | `hdplay4u:tt0944947:1:2` |
 | Película PlayLatinSRC | `playlatinsrc:tt0137523` (latino/castellano, HLS o MP4 del hoster) |
 | Episodio PlayLatinSRC | `playlatinsrc:tt0944947:1:1` |
+| Película MovieMaster | `moviemaster:tt0133093` (CMS español por TMDB) |
+| Episodio MovieMaster | `moviemaster:tt0455275:1:2` |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
 | Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
 | Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
@@ -533,6 +535,20 @@ y `/movie|serie/{slug}/related` trae `embeds[{url,lang,quality,season,episode}]`
 vimeos/VOE, que hostextract lleva a HLS/MP4 directo; solo se entregan en
 Latino o Castellano. Base con `PELISPANDA_BASE`.
 
+**MovieMaster** (`demo.moviemaster.lat`, cualquier instalación con
+`MOVIEMASTER_BASE`): CMS español con reproductor propio (`money-player`) y una
+API aparte. Cadena: `/api/suggest?q=<título>` (sin credenciales) → ficha
+`/movie/<slug>` o `/series/<slug>/season/<s>/episode/<e>` → `data-pass`
+(`/api/player-pass?t=<tipo>:<tmdb>:<nonce>`, el nonce solo existe en la ficha)
+→ `pass` firmado → `{papi}/embed/<tipo>/<tmdb>?pass=…` que entrega `PM_UI` →
+`{papi}/servers?tmdb=…&ui=…` (con `pendiente` se vuelve a pedir) →
+`{papi}/video?…&noembed&r=1` → playlist HLS real, en el propio API
+(`api-encrypted…/s/…`, `mode:"directo"`) o en su proxy
+(`px1|px2.moviemaster.lat/n/…`). Esas playlists responden **sin cabeceras ni
+cookies**, así que los streams salen limpios. Declara audio LAT/ESP/ENG/SUB y
+varios servidores por título (Matrix: 13; Loki: 5); los que devuelven 502 o no
+contestan se descartan y solo se entrega lo que devuelve `#EXTM3U`.
+
 **PlayLatinSRC** (`playlatinsrc.co`): catálogo **latino indexado por IMDb**, en
 dos pasos. La ficha `/custom/movie/<imdb>?lang=latino` (o
 `/custom/serial/<imdb>/<temporada>/<episodio>`) incrusta un
@@ -775,7 +791,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,playlatinsrc` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,playlatinsrc,moviemaster` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -811,6 +827,7 @@ proxy no conserva ningún host reconocible.
 | `PELISPANDA_BASE` | `https://pelispanda.org` | Base de la API wpreact de Pelispanda |
 | `HDPLAY4U_BASE` | *(vacío)* | Base de HDPlay4u; por defecto prueba `hdplay4u.tv` y su espejo `hdplay4u.net` |
 | `PLAYLATINSRC_BASE` | `https://playlatinsrc.co` | Base de PlayLatinSRC (dominio que rota) |
+| `MOVIEMASTER_BASE` | `https://demo.moviemaster.lat` | Instalación de MovieMaster a usar (la demo sirve; cualquier sitio del CMS responde igual) |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |
 | `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
