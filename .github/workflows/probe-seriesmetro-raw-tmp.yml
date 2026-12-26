@@ -1,6 +1,9 @@
 name: Sonda temporal SeriesMetro raw
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'arena/**'
 jobs:
   sonda:
     runs-on: ubuntu-latest
