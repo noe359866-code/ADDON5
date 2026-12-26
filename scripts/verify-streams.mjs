@@ -2,6 +2,8 @@
 // que /stream/:type/:id devuelve enlaces reproducibles.
 // Se usa desde GitHub Actions, que sí tiene salida a internet. Incluye IDs
 // explícitos de 4movie, CinemaOS, SvStream y Cyneva, además del ID IMDb habitual de Stremio.
+import { sanitizeTrace as safe } from './trace-sanitize.mjs';
+
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:7000';
 const CHECK_STREAMS = process.env.CHECK_STREAMS === '1';
 
@@ -198,7 +200,7 @@ if (!(await waitForHealth())) {
   console.error('El add-on no respondió en /health');
   process.exit(1);
 }
-console.log(`Add-on activo en ${BASE}\n`);
+console.log(`Add-on activo en ${safe(BASE)}\n`);
 
 const disabled = ['videoapp:550', 'flystream:278', 'streamlyfun:278', 'ghostflix:550', 'youplex:550'];
 for (const id of disabled) {
@@ -277,8 +279,8 @@ for (const caso of casos) {
   }
   resultados.push(fila);
   console.log(`${fila.estado === 'ok' ? 'OK  ' : 'FALLO'} ${fila.caso}: ${fila.resueltos} stream(s)`);
-  if (fila.muestra) console.log(`      ${fila.muestra}`);
-  if (fila.sondeo) console.log(`      ${fila.sondeo}`);
+  if (fila.muestra) console.log(`      ${safe(fila.muestra)}`);
+  if (fila.sondeo) console.log(`      ${safe(fila.sondeo)}`);
 }
 
 // Aportación propia de los proveedores cuyo caso también lo resuelve el
@@ -321,9 +323,9 @@ for (const chequeo of aportaciones) {
       muestra: [propia || 'sin línea propia', fetchLine].filter(Boolean).join(' · ').slice(0, 110) + extra,
       sondeo: '',
     });
-    console.log(`${aporto ? 'OK  ' : 'FALLO'} ${chequeo.tag} · aportación: ${propia || 'sin datos'}${extra}`);
+    console.log(safe(`${aporto ? 'OK  ' : 'FALLO'} ${chequeo.tag} · aportación: ${propia || 'sin datos'}${extra}`));
   } catch (err) {
-    console.log(`AVISO comprobación ${chequeo.tag}: ${String(err && err.message ? err.message : err)}`);
+    console.log(safe(`AVISO comprobación ${chequeo.tag}: ${String(err && err.message ? err.message : err)}`));
   }
 }
 
@@ -331,15 +333,22 @@ const ok = resultados.filter((r) => r.estado === 'ok').length;
 console.log(`\nResumen: ${ok}/${resultados.length} casos resolvieron streams.`);
 
 // Reporte en markdown (se publica como resumen del check run para poder leerlo
-// sin acceder a los logs de Actions).
+// sin acceder a los logs de Actions). Las URLs se sanitizan antes de salir:
+// pueden contener firmas, tokens o query strings que no deben compartirse.
+const safeResultados = resultados.map((row) => ({
+  ...row,
+  caso: safe(row.caso),
+  muestra: safe(row.muestra),
+  sondeo: safe(row.sondeo),
+}));
 const lineas = [
   `# Verificación de streams en vivo`,
   '',
-  `Base: \`${BASE}\` · Fecha: ${new Date().toISOString()}`,
+  `Base: \`${safe(BASE)}\` · Fecha: ${new Date().toISOString()}`,
   '',
   '| Caso | Estado | Streams | Muestra | Sondeo |',
   '|---|---|---:|---|---|',
-  ...resultados.map((r) => `| ${r.caso} | ${r.estado === 'ok' ? 'OK' : 'fallo'} | ${r.resueltos} | ${r.muestra || ''} | ${r.sondeo || ''} |`),
+  ...safeResultados.map((r) => `| ${r.caso} | ${r.estado === 'ok' ? 'OK' : 'fallo'} | ${r.resueltos} | ${r.muestra || ''} | ${r.sondeo || ''} |`),
   '',
   `**Resumen: ${ok}/${resultados.length} casos resolvieron streams.**`,
 ];
