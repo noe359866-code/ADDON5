@@ -26,9 +26,11 @@ for (const item of cases) {
       console.log(`TRACE ${item.name} ${sanitizeTrace(trace.join('\n'))}`);
       continue;
     }
-    const verdict = await probeStream(streams[0], { timeoutMs: 15000 });
-    console.log(`VERDICT ${item.name} ${verdict}`);
-    if (verdict !== 'ok') failed = true;
+    for (const [index, stream] of streams.entries()) {
+      const verdict = await probeStream(stream, { timeoutMs: 15000 });
+      console.log(`VERDICT ${item.name} ${index} ${verdict}`);
+      if (verdict !== 'ok') failed = true;
+    }
   } catch (error) {
     failed = true;
     console.log(`ERROR ${item.name} ${String(error?.message || error).slice(0, 300)}`);
