@@ -1,6 +1,6 @@
 // Sonda temporal de Fastream; se retira después de la investigación.
 import { extractHostStream, unpackEval } from '../src/hostextract.js';
-import { probeStreamDetailed } from '../src/validate.js';
+import { probeStream } from '../src/validate.js';
 
 const embed = 'https://fastream.to/embed-lg1pxvbvk7s7.html';
 const logFetch = async (input, init = {}) => {
@@ -23,7 +23,7 @@ const extracted = await extractHostStream(embed, 'https://fastream.to/', { fetch
 console.log(`EXTRACTO ${JSON.stringify(extracted)}`);
 for (const [name, url] of [['master original', master], ['extractor', extracted?.url]]) {
   if (!url) continue;
-  const verdict = await probeStreamDetailed(
+  const verdict = await probeStream(
     { url, behaviorHints: { proxyHeaders: { request: { Referer: 'https://fastream.to/' } } } },
     { fetchImpl: logFetch, timeoutMs: 10000, allowRedirects: false },
   );
