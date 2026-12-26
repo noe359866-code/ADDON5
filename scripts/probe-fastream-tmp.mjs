@@ -1,41 +1,38 @@
 // Sonda temporal de Fastream; se retira después de la investigación.
-import { extractHostStream, unpackEval } from '../src/hostextract.js';
-import { probeStream } from '../src/validate.js';
+import { unpackEval } from '../src/hostextract.js';
+import { fetchText, defaultHeaders } from '../src/http.js';
 
 const embed = 'https://fastream.to/embed-lg1pxvbvk7s7.html';
 const masterFrom = (html) => (unpackEval(html) || html).match(/file:\s*["'](https:[^"']+)["']/)?.[1];
-const scenarios = [
-  ['strip-range', { strip: true, referer: 'original' }],
-  ['master-ref', { strip: false, referer: 'master' }],
-  ['both', { strip: true, referer: 'master' }],
-  ['master-url-both', { strip: true, referer: 'embed', useMaster: true }],
-];
-for (const [name, scenario] of scenarios) {
-  let master = '';
-  const captureFetch = async (input, init = {}) => {
-    const url = String(input);
-    const res = await fetch(url, { ...init, redirect: 'manual' });
-    if (url.includes('/embed-')) master = masterFrom(await res.clone().text()) || '';
-    return res;
-  };
-  const extracted = await extractHostStream(embed, 'https://fastream.to/', { fetchImpl: captureFetch });
-  const target = scenario.useMaster ? master : extracted?.url;
-  console.log(`\nSCENARIO ${name} MASTER ${master} TARGET ${target || 'ninguno'}`);
-  if (!target) continue;
-  const probeFetch = async (input, init = {}) => {
-    const url = String(input);
-    const headers = { ...(init.headers || {}) };
-    if (scenario.strip && /\.m3u8/i.test(url)) delete headers.Range;
-    if (scenario.referer === 'master') headers.Referer = master;
-    if (scenario.referer === 'embed') headers.Referer = embed;
-    const res = await fetch(url, { ...init, headers, redirect: 'manual' });
-    console.log(`PROBE ${name} ${url} -> ${res.status}`);
-    if (res.status === 200 && /\.m3u8/i.test(url)) console.log(`PLAYLIST ${name} ${JSON.stringify((await res.clone().text()).slice(0, 100))}`);
-    return res;
-  };
-  const verdict = await probeStream(
-    { url: target, behaviorHints: { proxyHeaders: { request: { Referer: 'https://fastream.to/' } } } },
-    { fetchImpl: probeFetch, timeoutMs: 10000 },
-  );
-  console.log(`VERDICT ${name}: ${verdict}`);
+for (const client of ['global', 'fetchText']) {
+  for (const pick of ['first', 'highest']) {
+    let master;
+    if (client === 'fetchText') {
+      const page = await fetchText(embed, { referer: 'https://fastream.to/' });
+      master = masterFrom(page?.text || '');
+    } else {
+      const page = await fetch(embed, { headers: defaultHeaders() });
+      master = masterFrom(await page.text());
+    }
+    const masterResult = client === 'fetchText'
+      ? await fetchText(master, { referer: 'https://fastream.to/' })
+      : await (async () => {
+          const res = await fetch(master, { headers: { ...defaultHeaders(), Referer: 'https://fastream.to/' }, redirect: 'manual' });
+          return { status: res.status, text: await res.text() };
+        })();
+    const variants = (masterResult?.text || '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+    const selected = pick === 'highest' ? variants.find((line) => line.includes('_n/')) || variants.at(-1) : variants[0];
+    console.log(`\nCASE ${client} ${pick} MASTER_STATUS ${masterResult?.status} VARIANTS ${variants.length}`);
+    if (!selected) continue;
+    const variantUrl = new URL(selected, master).href;
+    const variantResponse = await fetch(variantUrl, { headers: { ...defaultHeaders(), Referer: master }, redirect: 'manual' });
+    const variantText = await variantResponse.text();
+    console.log(`VARIANT ${pick} ${variantResponse.status} len=${variantText.length} inicio=${JSON.stringify(variantText.slice(0, 80))}`);
+    if (variantResponse.status !== 200 || !variantText.includes('#EXTM3U')) continue;
+    const segment = variantText.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('#'));
+    if (!segment) continue;
+    const segmentUrl = new URL(segment, variantUrl).href;
+    const segmentResponse = await fetch(segmentUrl, { headers: { ...defaultHeaders(), Referer: variantUrl, Range: 'bytes=0-255' }, redirect: 'manual' });
+    console.log(`SEGMENT ${pick} ${segmentResponse.status} ${segmentResponse.headers.get('content-type')} bytes=${(await segmentResponse.arrayBuffer()).byteLength}`);
+  }
 }
