@@ -20,6 +20,7 @@ jobs:
       - name: Fastream real
         run: set -o pipefail; node scripts/probe-fastream-tmp.mjs 2>&1 | tee probe-fastream-report.txt
       - name: Publicar reporte temporal
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
