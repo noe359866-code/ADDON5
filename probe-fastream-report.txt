@@ -1,18 +1,20 @@
-MASTER ORIGINAL https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=2K4ksdANEKlAbR442LYyfpJpcC1dzVrwbgAVlYL_pQg&s=1798276124&e=43200&v=222282&i=0.3&sp=0
-FETCH https://fastream.to/embed-lg1pxvbvk7s7.html -> 200 location=-
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 200 location=-
-PLAYLIST https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
-#EXTM3U
-#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
-https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
-#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1225270,RESOLUTION=852x480,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
-https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
 
-#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=32273,RESOLUTION=640x360,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/iframes-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0"
-#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=57184,RESOLUTION=852x480,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/iframes-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0"
+MODE plain MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=u_2COem4573cnInjDe4PZfbuuEQJNUcjUhfuV9ghnrw&s=1798276174&e=43200&v=222414&i=0.3&sp=0
+MASTER RESPONSE 200 application/vnd.apple.mpegurl len=1050 inicio="#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS=\"avc1.64001e,mp4a.40.2\"\nhttps://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/ind"
+VARIANT RESPONSE 200 application/vnd.apple.mpegurl len=60405
+SEGMENT RESPONSE 206 video/MP2T bytes=256
 
-EXTRACTO {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=2K4ksdANEKlAbR442LYyfpJpcC1dzVrwbgAVlYL_pQg&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 403 location=-
-VALIDADOR master original: inconclusive
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 403 location=-
-VALIDADOR extractor: inconclusive
+MODE range-playlist MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=eIr0Ty7Csf6QW2JHnG1SeIJPKiLQ9rKda3YkhiGnMSs&s=1798276176&e=43200&v=222414&i=0.3&sp=0
+MASTER RESPONSE 200 application/vnd.apple.mpegurl len=1050 inicio="#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS=\"avc1.64001e,mp4a.40.2\"\nhttps://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/ind"
+VARIANT RESPONSE 200 application/vnd.apple.mpegurl len=60405
+SEGMENT RESPONSE 206 video/MP2T bytes=256
+
+MODE root-referer MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=Rva4WyrpgDg53crCyWzWXh-16snIrbonGseTaTbVT0E&s=1798276178&e=43200&v=222414&i=0.3&sp=0
+MASTER RESPONSE 200 application/vnd.apple.mpegurl len=1050 inicio="#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS=\"avc1.64001e,mp4a.40.2\"\nhttps://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/ind"
+VARIANT RESPONSE 200 application/vnd.apple.mpegurl len=60405
+SEGMENT RESPONSE 206 video/MP2T bytes=256
+
+MODE origin MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=k-8aoCWqujdcoT9A5Am6B_7CZ5k1D3uh7hN7LX4QZzA&s=1798276180&e=43200&v=222414&i=0.3&sp=0
+MASTER RESPONSE 200 application/vnd.apple.mpegurl len=1050 inicio="#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS=\"avc1.64001e,mp4a.40.2\"\nhttps://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/ind"
+VARIANT RESPONSE 200 application/vnd.apple.mpegurl len=60405
+SEGMENT RESPONSE 206 video/MP2T bytes=256
