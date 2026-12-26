@@ -1,0 +1,21 @@
+name: Sonda temporal SeriesMetro raw
+on:
+  workflow_dispatch:
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: SeriesMetro real acotado
+        run: set -o pipefail; node scripts/probe-seriesmetro-raw-tmp.mjs 2>&1 | tee probe-seriesmetro-raw-report.txt
+      - name: Anotar reporte temporal
+        if: always()
+        env:
+          REPORTE_FILE: probe-seriesmetro-raw-report.txt
+        run: node scripts/annotate.mjs
