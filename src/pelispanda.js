@@ -14,12 +14,12 @@
 import { extractHostStream } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
-import { lamovieLanguage, scoreLamovieTitle } from './lamovie.js';
+import { lamovieLanguage, localizedTitleAliases, scoreLamoviePost, titleInfoFromSlug } from './lamovie.js';
 import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
-const MAX_KEYWORD = 16;
+const MAX_KEYWORD = 80;
 const LANG_PRIORITY = { Latino: 0, Castellano: 1 };
 
 /** Umbral de aceptación del score de título (el mismo criterio que LaMovie). */
@@ -107,10 +107,8 @@ async function searchItems(base, keyword, opts) {
   return Array.isArray(resp?.results) ? resp.results : [];
 }
 
-/** Ficha del sitio que corresponde al título pedido (tmdb_id exacto o score). */
-export async function findPelispandaItem(base, info, kind, opts = {}) {
+async function findPelispandaItemInNames(base, info, kind, names, opts) {
   const wanted = pelispandaItemType(kind);
-  const names = [...new Set((info?.names || []).filter(Boolean))];
   const tmdbId = info?.tmdbId ? String(info.tmdbId) : '';
   const items = [];
   const seen = new Set();
@@ -131,13 +129,26 @@ export async function findPelispandaItem(base, info, kind, opts = {}) {
   if (exact) return exact;
   let best = null;
   for (const item of items) {
-    const score = Math.max(
-      scoreLamovieTitle(String(item.title || ''), names[0], names[1] || names[0], info?.year),
-      scoreLamovieTitle(String(item.original_title || ''), names[0], names[1] || names[0], info?.year),
-    );
+    const score = scoreLamoviePost(item, info, names);
     if (!best || score > best.score) best = { item, score };
   }
   return best && best.score >= PELISPANDA_MIN_SCORE ? best.item : null;
+}
+
+/** Ficha del sitio que corresponde al título pedido (tmdb_id exacto o score). */
+export async function findPelispandaItem(base, info, kind, opts = {}) {
+  const names = [...new Set((info?.names || []).filter(Boolean))];
+  const direct = await findPelispandaItemInNames(base, info, kind, names, opts);
+  if (direct) return direct;
+  if (!(info?.imdbId || info?.tmdbId)) return null;
+
+  const aliases = await localizedTitleAliases(info, kind, opts);
+  for (const alias of aliases) {
+    if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
+    const item = await findPelispandaItemInNames(base, info, kind, [alias, ...names], opts);
+    if (item) return item;
+  }
+  return null;
 }
 
 export async function resolvePelispanda(type, rawId, opts = {}) {
@@ -151,9 +162,8 @@ export async function resolvePelispanda(type, rawId, opts = {}) {
 
   let info = null;
   if (parsed.slug) {
-    const words = parsed.slug.replace(/-/g, ' ').trim();
-    if (!words) return [];
-    info = { names: [words], year: undefined };
+    info = titleInfoFromSlug(parsed.slug);
+    if (!info.names.length) return [];
   } else if (parsed.imdbId) {
     info = await getTitleInfo(parsed.imdbId, kind, scoped);
   } else if (parsed.tmdbId) {
