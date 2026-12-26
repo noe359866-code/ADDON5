@@ -1041,8 +1041,13 @@ proveedor (llamadas, streams, vacíos y errores).
 
 En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
 Actions (que sí tiene salida a internet) para una película y una serie, y
-publica el informe como anotación del check run y artefacto descargable. Así se
-audita la aportación real de los 48 proveedores por defecto (más `vestroiakr` y
+publica el informe como anotación del check run y artefacto descargable. El
+mismo informe incluye ahora una **auditoría de enlaces**: pide cada base, API y
+espejo del código (78 URLs) y dice si responde, si hay muro anti-bot, si el
+dominio está aparcado o muerto y si redirige a otro host. La última pasada, con
+sus conclusiones, está en
+[`docs/auditoria-proveedores-2026-12.md`](docs/auditoria-proveedores-2026-12.md).
+Así se audita la aportación real de los 48 proveedores por defecto (más `vestroiakr` y
 `bajeczki24` si se añaden a `STREAM_PROVIDERS`) sin depender de la red local.
 
 Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb

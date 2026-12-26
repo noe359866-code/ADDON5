@@ -1,0 +1,120 @@
+# Auditoría de enlaces de proveedores (2026-12-26)
+
+Qué se midió, cómo y qué salió. Son datos reales de red: el sandbox de desarrollo
+no tiene salida a internet, así que la prueba corre en GitHub Actions
+(`scripts/providers-doctor.mjs`, workflow «Doctor de proveedores»).
+
+## Método
+
+- **78 enlaces** sondeados con `GET`, siguiendo redirecciones y con UA de
+  navegador: cada base, API y espejo que el código usa de verdad (`LINKS` en el
+  doctor). Se registran estado, `content-type`, host final y señales de Cloudflare
+  o de dominio aparcado.
+- **52 proveedores** resueltos de punta a punta con `tt0137523` (película) y
+  `tt0944947:1:1` (serie), un proveedor por fila, 9 s de presupuesto y el `fetch`
+  contado, para distinguir «no entendió el ID» de «el sitio falló».
+- Una base de API se marca como tal: un 404/401 en `/` ahí significa servicio vivo
+  sin ruta raíz, no enlace roto.
+
+Reproducirlo: `npm run doctor` (local, con red) o Actions → «Doctor de proveedores»
+→ Run workflow. El informe se anota en el check run.
+
+## Resumen
+
+| | |
+|---|---|
+| Enlaces que responden bien | 56/78 (51 `200` + 5 APIs vivas sin ruta raíz) |
+| Enlaces con muro anti-bot desde el runner | 14 (403/429) |
+| Dominios muertos (sin DNS) | 5: `vidspark.to`, `vidora.stream`, `r1.zxcstream.xyz`, `zxcprime.xyz`, `mp4hydra.top` |
+| Enlaces rotos | 2: `vidsrc.pm` (404) y `new.vidnest.fun` (523) |
+| Proveedores con streams reales | 14/52 |
+
+**Veredicto de construcción**: ninguna plantilla de URL está mal formada. Los
+títulos y slugs pasan por `encodeURIComponent`, los IDs numéricos van tal cual (ya
+validados) y no hay `http://` en el código (el único que aparece es el namespace
+del sitemap). Todo lo que falla es estado del sitio: dominios muertos, muros
+anti-bot, un origen caído y un sitio que cambió de rutas.
+
+## Proveedor por proveedor
+
+| Proveedor | Enlaces | Peli | Serie | Veredicto |
+|---|---|---:|---:|---|
+| oneflow | oneflow 200 ok, vidzee 200 ok | 14 | 14 | URLs correctas y streams reales |
+| movy | movy 200 ok, wecollege 403 403/429 muro | 10 | 10 | URLs correctas y streams reales |
+| 4movie | 4movie 200 ok | 3 | 6 | URLs correctas y streams reales |
+| cyneva | cyneva 200 ok, cyneva-api 404 API viva | 5 | 3 | URLs correctas y streams reales |
+| svstream | svstream 200 ok, svstream-api 404 API viva | 4 | 4 | URLs correctas y streams reales |
+| vidprime | vidprime 200 ok | 3 | 3 | URLs correctas y streams reales |
+| moanatv | moanatv-api 403 403/429 muro, moanatv-scrapper 200 ok, sin HTML (bloqueo?) | 2 | 3 | URLs correctas; el sitio responde 403/429 a la IP del runner (resuelve igual) |
+| bikiniflix | bikiniflix 200 ok, bikiniflix-media 404 API viva | 1 | 1 | URLs correctas y streams reales |
+| cinejoy | cinejoy 200 ok, cinejoy-api 200 ok | 1 | 1 | URLs correctas y streams reales |
+| framextv | framextv 200 ok, framextv-api 200 ok | 1 | 1 | URLs correctas y streams reales |
+| kaizoku | kaizoku 200 ok, kaizoku-api 200 ok | 1 | 1 | URLs correctas y streams reales |
+| moviebox | moviebox 200 ok, moviebox-api 404 API viva | 1 | 1 | URLs correctas y streams reales |
+| vixsrc | vixsrc 200 ok | 1 | 1 | URLs correctas y streams reales |
+| cinemaos | cinemaos 403 403/429 muro | 0 | 1 | URLs correctas; el sitio responde 403/429 a la IP del runner (resuelve igual) |
+| 2embed | 2embed 200 ok, redirige a www.2embed.cc | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| bajeczki24 | bajeczki24 200 ok | 0 | 0 | verificado aparte con sus IDs propios (Kevin sam w domu) |
+| bingebox | bingebox 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| chillflix | chillflix 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| cinecalidad | cinecalidad 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| cinesrc | cinesrc 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| cuevana | cuevana 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| cuevana3k | cuevana3k 200 ok, redirige a cuevana3d.pro | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| dramahq | dramahq 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| entrepeliculas | entrepeliculas 200 ok, embed69 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| ghostflix | ghostflix 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| gnulahd | gnulahd 200 ok | 0 | 0 | solo con su ID propio (por diseño): no se sondeó su API |
+| hackstore | hackstore 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| homecine | homecine 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| kissbae | kissbae 403 403/429 muro, vidbolt 200 ok | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| lamovie | lamovie 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| mapple | mapple 200 ok, mapple-subs 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| maxvod | maxvod 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| megadede | megadede 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| movienerds | movienerds 200 ok, movienerds-api 200 ok, redirige a movienerds.site | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| mp4hydra | mp4hydra 200 ok, mp4hydra-top TypeError sin DNS | 0 | 0 | `.org` en «back soon» y `.top` sin DNS: 0 hoy |
+| pelis182 | pelis182 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| pelisplus | pelisplus 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| poseidonhd | poseidonhd 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| seriesflix | seriesflix 200 ok, redirige a seriesflixhd.homes | 0 | 0 | el dominio salta a seriesflixhd.homes, que ya usa `/serie/…`: todas las rutas dan 404 |
+| sevenmovies | sevenmovies 200 ok, vidlink 200 ok, enc-dec 200 ok | 0 | 0 | la cadena enc-dec → VidLink se agotó a 5 s en el runner (enc-dec responde en 0,1 s desde otra red) |
+| sololatino | sololatino 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| tungtube | tungtube 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| uniquestream | uniquestream 200 ok | 0 | 0 | solo con su ID propio (por diseño): no se sondeó su API |
+| unlimplay | unlimplay 200 reto anti-bot | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| vestroiakr | vestroiakr 429 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| vidnest | vidnest 200 ok, vidnest-api 523 error 523, vidnest-w1 200 ok | 0 | 0 | API en 523 (origen de Cloudflare caído): siempre 0 |
+| vidspark | vidspark TypeError sin DNS, vidora TypeError sin DNS | 0 | 0 | dominio muerto: no resuelve DNS, siempre 0 |
+| vidsrc | vidsrc 200 ok, vidsrc-to 200 ok, vidsrc-pm 404 roto 404 | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| vimeus | vimeus 200 ok | 0 | 0 | URLs correctas; 0 streams porque el título pedido no está en su catálogo |
+| youplex | youplex 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| zoryva | zoryva 403 403/429 muro | 0 | 0 | URLs correctas; el sitio responde 403/429 a la IP del runner |
+| zxcstream | zxcstream TypeError sin DNS, zxcstream-com 200 ok, zxcprime TypeError sin DNS | 0 | 0 | dominio muerto: no resuelve DNS, siempre 0 |
+
+## Lo que se arregló en esta pasada
+
+1. `vidsrc.pm` fuera de los espejos: 404 en la raíz y 500 en `/embed/movie/550`;
+   costaba una petición muerta por resolución.
+2. La cabecera de proveedores de la web cuenta activos, condicionales y no activos
+   desde el catálogo (decía «31 activos · 1 condicional» a mano y contaba 2 no
+   activos habiendo 3; ahora 46 · 3 · 3, y traducido a los 8 idiomas).
+3. El propio doctor: clasificación de bases de API y tabla de enlaces dentro del
+   informe que ya se anota en el check run.
+
+## Pendiente (no tocado aquí)
+
+- **seriesflix**: portar el scraper a `seriesflixhd.homes` (`/serie/<slug>/`) o
+  marcarlo como no activo. Hoy toda petición acaba en 404.
+- **vidspark, zxcstream**: sus dominios ya no resuelven. Mientras no haya dominio
+  nuevo, o se marcan «no activos» o se quitan del fan-out.
+- **vidnest**: el sitio vive, su API (`new.vidnest.fun`) devuelve 523. Es del
+  origen; se recupera solo si ellos lo levantan.
+- **mp4hydra**: `.org` está en «back soon» y `.top` sin DNS. Nada que tocar.
+- **sevenmovies**: la primera petición (enc-dec) se agotó a 5 s desde el runner
+  aunque el endpoint responde en 0,1 s desde otra red. Si se repite, subir ese
+  timeout o ir directo al fallback `/api/downloads`.
+- **pelisplus, sololatino, cuevana, dramahq, tungtube, chillflix, kissbae, bingebox,
+  zoryva, moanatv, cinemaos**: el 403 es de su WAF contra IP de centro de datos.
+  `pelisplushd.la` devuelve la búsqueda correcta (`/search?s=`) desde una IP
+  residencial, así que la URL está bien construida.
