@@ -222,8 +222,14 @@
   function renderProviders() {
     const visible = providers.filter((provider) => (settings.disabled || provider.status !== 'disabled' || state.providerFilter === 'disabled') && (state.providerFilter === 'all' || provider.status === state.providerFilter));
     const grid = $('provider-grid'); grid.replaceChildren();
-    const count = providers.filter((provider) => provider.status === 'active').length;
-    $('provider-summary').textContent = `${t('providersActiveN', { n: count })} · ${t('providersConditionalN')}${settings.disabled || state.providerFilter === 'disabled' ? ` · ${t('providersInactiveN', { n: 2 })}` : ''}`;
+    // Los tres números salen del propio catálogo: el HTML llevaba «31
+    // activos · 1 condicional» escrito a mano y el resumen contaba 2 no
+    // activos aunque hay 3.
+    const countBy = (status) => providers.filter((provider) => provider.status === status).length;
+    const count = countBy('active');
+    const summary = [t('providersActiveN', { n: count }), t('providersConditionalN', { n: countBy('conditional') })];
+    if (settings.disabled || state.providerFilter === 'disabled') summary.push(t('providersInactiveN', { n: countBy('disabled') }));
+    $('provider-summary').textContent = summary.join(' · ');
     $('provider-toggle').replaceChildren(document.createTextNode(`${t(settings.disabled ? 'hideInactive' : 'showInactive')} `), icon('arrow'));
     const statCount = $('stat-providers-count'); if (statCount) statCount.textContent = String(count);
     const navCount = $('nav-providers-count'); if (navCount) navCount.textContent = String(count);

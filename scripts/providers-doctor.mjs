@@ -124,24 +124,24 @@ const LINKS = [
   ['4movie', 'https://4movie.in'],
   ['cinemaos', 'https://cinemaos.live'],
   ['svstream', 'https://svstream.cc'],
-  ['svstream-api', 'https://streamstart.cfd'],
+  ['svstream-api', 'https://streamstart.cfd', 'api'],
   ['cyneva', 'https://cyneva.space'],
-  ['cyneva-api', 'https://api.cyneva.space'],
+  ['cyneva-api', 'https://api.cyneva.space', 'api'],
   ['uniquestream', 'https://anime.uniquestream.net'],
   ['gnulahd', 'https://ww3.gnulahd.nu'],
   ['sevenmovies', 'https://7movies.mn'],
   ['vidlink', 'https://vidlink.pro'],
-  ['enc-dec', 'https://enc-dec.app'],
+  ['enc-dec', 'https://enc-dec.app', 'api'],
   ['dramahq', 'https://dramahq.tv'],
   ['movy', 'https://www.movy.sc'],
-  ['wecollege', 'https://api.wecollege.net'],
+  ['wecollege', 'https://api.wecollege.net', 'api'],
   ['oneflow', 'https://www.1flow.st'],
-  ['vidzee', 'https://player.vidzee.wtf'],
+  ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['mp4hydra', 'https://mp4hydra.org'],
   ['mp4hydra-top', 'https://mp4hydra.top'],
   ['tungtube', 'https://media.tung.download'],
   ['moviebox', 'https://movieboxonline.net'],
-  ['moviebox-api', 'https://h5-api.aoneroom.com'],
+  ['moviebox-api', 'https://h5-api.aoneroom.com', 'api'],
   ['cuevana3k', 'https://cuevana3k.pro'],
   ['homecine', 'https://www3.homecine.to'],
   ['cuevana', 'https://www3.cuevana3.is'],
@@ -150,35 +150,35 @@ const LINKS = [
   ['vidsrc-pm', 'https://vidsrc.pm'],
   ['2embed', 'https://2embed.cc'],
   ['cinejoy', 'https://cinejoy.pk'],
-  ['cinejoy-api', 'https://api.wing.st'],
+  ['cinejoy-api', 'https://api.wing.st', 'api'],
   ['kaizoku', 'https://kaizoku.site'],
-  ['kaizoku-api', 'https://api.kaizoku.site'],
+  ['kaizoku-api', 'https://api.kaizoku.site', 'api'],
   ['framextv', 'https://framextv.app'],
-  ['framextv-api', 'https://api.framextv.cc'],
+  ['framextv-api', 'https://api.framextv.cc', 'api'],
   ['mapple', 'https://mapple.fun'],
-  ['mapple-subs', 'https://sub.wyzie.io'],
+  ['mapple-subs', 'https://sub.wyzie.io', 'api'],
   ['cinesrc', 'https://cinesrc.st'],
   ['zoryva', 'https://zoryva.me'],
   ['unlimplay', 'https://unlimplay.com'],
-  ['moanatv-api', 'https://stream.lfmx.app/api/v'],
-  ['moanatv-scrapper', 'https://scrapper.rivestream.app'],
+  ['moanatv-api', 'https://stream.lfmx.app/api/v', 'api'],
+  ['moanatv-scrapper', 'https://scrapper.rivestream.app', 'api'],
   ['chillflix', 'https://www.chillflix.pw'],
   ['kissbae', 'https://kissbae.com'],
-  ['vidbolt', 'https://vidbolt.pro'],
+  ['vidbolt', 'https://vidbolt.pro', 'api'],
   ['bingebox', 'https://popcornmovies.st'],
   ['zxcstream', 'https://r1.zxcstream.xyz'],
   ['zxcstream-com', 'https://zxcstream.com'],
   ['zxcprime', 'https://zxcprime.xyz'],
   ['bikiniflix', 'https://bikiniflix.xyz'],
-  ['bikiniflix-media', 'https://media.bikiniflix.xyz'],
+  ['bikiniflix-media', 'https://media.bikiniflix.xyz', 'api'],
   ['movienerds', 'https://movienerds.site'],
-  ['movienerds-api', 'https://api.movienerds.online'],
+  ['movienerds-api', 'https://api.movienerds.online', 'api'],
   ['vixsrc', 'https://vixsrc.to'],
   ['vidprime', 'https://vidprime.top'],
   ['vidspark', 'https://vidspark.to'],
   ['vidnest', 'https://vidnest.fun'],
-  ['vidnest-api', 'https://new.vidnest.fun'],
-  ['vidnest-w1', 'https://long-night-d802.streamed-5.workers.dev'],
+  ['vidnest-api', 'https://new.vidnest.fun', 'api'],
+  ['vidnest-w1', 'https://long-night-d802.streamed-5.workers.dev', 'api'],
   ['vidora', 'https://vidora.stream'],
   ['poseidonhd', 'https://www.poseidonhd2.co'],
   ['pelisplus', 'https://www.pelisplushd.la'],
@@ -186,7 +186,7 @@ const LINKS = [
   ['entrepeliculas', 'https://entrepeliculasyseries.nz'],
   ['megadede', 'https://megadede.mobi'],
   ['sololatino', 'https://sololatino.net'],
-  ['embed69', 'https://embed69.org'],
+  ['embed69', 'https://embed69.org', 'api'],
   ['cinecalidad', 'https://cinecalidad.org'],
   ['pelis182', 'https://pelis182.net'],
   ['seriesflix', 'https://seriesflixhd.casa'],
@@ -197,18 +197,22 @@ const LINKS = [
   ['maxvod', 'https://maxvod.tv'],
   ['ghostflix', 'https://ghostflix.st'],
   ['youplex', 'https://youplex.site'],
-  ['cinemeta', 'https://v3-cinemeta.strem.io/meta/movie/tt0137523.json'],
-  ['tmdb', 'https://api.themoviedb.org/3/movie/550'],
+  ['cinemeta', 'https://v3-cinemeta.strem.io/meta/movie/tt0137523.json', 'api'],
+  ['tmdb', 'https://api.themoviedb.org/3/movie/550', 'api'],
 ];
 
 const AUDIT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const PARKED = /domain (?:is |name is )?(?:for sale|available)|buy this domain|this domain (?:may be|is) for sale|sedoparking|afternic|hugedomains|parkingpage/i;
 const CHALLENGE = /just a moment|cf-browser-verification|challenge-platform|attention required|cf_chl_/i;
 
-function verdictOf({ status, type, body, finalHost, host }) {
+function verdictOf({ status, type, body, finalHost, host, kind }) {
   if (!status) return 'sin respuesta';
   if (status === 403 || status === 429 || status === 503 || status === 1020) return 'muro (WAF)';
   if (status >= 500) return `error ${status}`;
+  // En una base de API un 404/401 en «/» solo dice que no hay ruta raíz: el
+  // servicio está vivo. Contarlo como enlace roto daba falsos positivos.
+  if (status === 401 && kind === 'api') return 'API viva (pide token)';
+  if (status === 404 && kind === 'api') return 'API viva (sin ruta en la raiz)';
   if (status >= 400) return `roto ${status}`;
   if (PARKED.test(body)) return 'dominio aparcado';
   if (CHALLENGE.test(body)) return 'ok (reto anti-bot)';
@@ -217,7 +221,7 @@ function verdictOf({ status, type, body, finalHost, host }) {
   return 'ok';
 }
 
-async function auditLink([name, url]) {
+async function auditLink([name, url, kind = 'site']) {
   const started = Date.now();
   const host = new URL(url).hostname.toLowerCase();
   try {
@@ -230,9 +234,9 @@ async function auditLink([name, url]) {
     let body = '';
     try { body = (await response.text()).slice(0, 60000); } catch { /* cuerpo no legible */ }
     const finalHost = response.url ? new URL(response.url).hostname.toLowerCase() : host;
-    return { name, url, status: response.status, type, body, finalHost, host, ms: Date.now() - started };
+    return { name, url, kind, status: response.status, type, body, finalHost, host, ms: Date.now() - started };
   } catch (error) {
-    return { name, url, status: 0, type: '-', body: '', finalHost: host, host, ms: Date.now() - started, error: error?.name || 'fetch error' };
+    return { name, url, kind, status: 0, type: '-', body: '', finalHost: host, host, ms: Date.now() - started, error: error?.name || 'fetch error' };
   }
 }
 

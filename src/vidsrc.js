@@ -12,7 +12,8 @@ import { tmdbIdFor } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { cappedTimeoutMs, leftMs, normalizeSubtitles, mediaFormat, providerDeadlineAt, streamDisplayName } from './provider-common.js';
 
-const DEFAULT_MIRRORS = ['vidsrcme.ru', 'vidsrc.to', 'vidsrc.pm'];
+// vidsrc.pm fuera: 404 en la raiz y 500 en /embed (auditoria 2026-12-26).
+const DEFAULT_MIRRORS = ['vidsrcme.ru', 'vidsrc.to'];
 const SITE_RE = /^https?:\/\/(?:www\.)?(?:vidsrc[\w.-]*\.(?:to|pm|me|ru|su|io|xyz|cc|top|in|nl)|vid-src\.top)\/(?:embed\/)?(movie|tv|series)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?/i;
 const MIRROR_RE = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
 const M3U8_RE = /https?:\/\/[^"'\\\s]+\.m3u8(?:\?[^"'\\\s]*)?/i;
