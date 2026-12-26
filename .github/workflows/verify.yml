@@ -22,7 +22,13 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Ejecutar pruebas
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: Detalle de fallos sanitizado
+        if: failure()
+        run: node scripts/ci-test-failures.mjs
 
   resolver:
     name: Resolución real
