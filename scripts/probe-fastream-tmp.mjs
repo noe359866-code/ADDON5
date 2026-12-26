@@ -56,5 +56,15 @@ for (const [name, url, init] of targets) {
   if (name === 'embed actual') {
     const extracted = await extractHostStream(url, 'https://fastream.to/', {});
     console.log(`extractor local: ${extracted ? clean(extracted.url) : 'sin stream'}`);
+    if (extracted?.url) {
+      const playlist = await textOf(extracted.url, { headers: { Referer: 'https://fastream.to/', Accept: '*/*' } });
+      console.log(`playlist extraída -> HTTP ${playlist.status} ${playlist.type} len=${playlist.text.length} inicio=${JSON.stringify(playlist.text.slice(0, 180))}`);
+      const segment = (playlist.text.match(/^([^#\s][^\n]+)$/m) || [])[1];
+      if (segment) {
+        const segmentUrl = new URL(segment, extracted.url).href;
+        const seg = await textOf(segmentUrl, { headers: { Referer: extracted.url, Range: 'bytes=0-255' } });
+        console.log(`segmento extraído ${clean(segmentUrl)} -> HTTP ${seg.status} ${seg.type} len=${seg.text.length} inicio=${JSON.stringify(seg.text.slice(0, 40))}`);
+      }
+    }
   }
 }
