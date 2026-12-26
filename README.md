@@ -650,8 +650,14 @@ sobre la config del usuario). La selección es **estricta**: solo corren los pro
 elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
 slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
 si no está en la lista. `cinemaos` y `svstream` corren además como proveedores extra:
-con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan su API, así que
-también aportan sin escribir el prefijo. Solo se aceptan proveedores del servidor (los extras activos por
+con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan la misma API que
+su primario, así que aceptan `tt…` sin escribir el prefijo. `svstream` va en la
+lista por defecto (responde en ~0,4 s); `cinemaos` no, porque su reproductor
+renderizado necesita hasta 15 s y el corte por proveedor (7 s) lo dejaría cortado
+en cada título — eso marca la respuesta como parcial y acorta la caché de todos
+los títulos, así que se activa con `providers=cinemaos` y un
+`STREAM_PROVIDER_MAX_MS` holgado.
+Solo se aceptan proveedores del servidor (los extras activos por
 `STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
 válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
 campo `providers` de la configuración acepta los mismos IDs separados por comas.

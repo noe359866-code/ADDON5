@@ -88,7 +88,12 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cinemaos,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus')
+// `cinemaos` no va en la lista por defecto: su extractor (reproductor +
+// lector renderizado, 15 s de presupuesto) no cabe en el corte por proveedor
+// (7 s por defecto), y un proveedor cortado marca la respuesta como parcial
+// y le baja el TTL de caché a 60 s para TODOS los títulos. Quien lo quiera
+// activa `providers=cinemaos` (y un STREAM_PROVIDER_MAX_MS holgado).
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);

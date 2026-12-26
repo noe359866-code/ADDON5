@@ -56,7 +56,7 @@
 
   const providers = [
     { id: '4movie', name: '4movie', initials: '4', color: 'violet', status: 'active', label: 'Activo', description: 'IMDb y TMDb. Fuentes EARTH, STAR y MARS.', formats: ['HLS', 'MP4', 'MKV'], example: '4movie:550' },
-    { id: 'cinemaos', name: 'CinemaOS', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'IMDb o TMDb: reproductor público con múltiples fuentes.', formats: ['HLS', 'MP4', 'MKV'], example: 'tt0137523' },
+    { id: 'cinemaos', name: 'CinemaOS', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'IMDb o TMDb: reproductor público con múltiples fuentes.', formats: ['HLS', 'MP4', 'MKV'], example: 'cinemaos:550' },
     { id: 'svstream', name: 'SvStream', initials: 'S', color: 'pink', status: 'active', label: 'Activo', description: 'IMDb o TMDb (Cinemeta): HLS y archivos de sus servidores.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'cyneva', name: 'Cyneva', initials: 'C', color: 'orange', status: 'active', label: 'Activo', description: 'Calidad según el manifiesto HLS cuando esté disponible.', formats: ['HLS', 'MP4'], example: 'cyneva:550' },
     { id: 'gnulahd', name: 'GnulaHD', initials: 'G', color: 'violet', status: 'active', label: 'Activo', description: 'Enlaces y slugs de GnulaHD; solo medios compatibles.', formats: ['HLS', 'MP4', 'MKV'], example: 'gnulahd:el-club-de-la-pelea' },
