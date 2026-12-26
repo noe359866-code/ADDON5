@@ -692,10 +692,15 @@ renderizado necesita hasta 15 s y el corte por proveedor (7 s) lo dejaría corta
 en cada título — eso marca la respuesta como parcial y acorta la caché de todos
 los títulos, así que se activa con `providers=cinemaos` y un
 `STREAM_PROVIDER_MAX_MS` holgado.
-Solo se aceptan proveedores del servidor (los extras activos por
-`STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
-válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
-campo `providers` de la configuración acepta los mismos IDs separados por comas.
+Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
+proveedores condicionales `vestroiakr` y `bajeczki24`, pero estos dos solo si el
+usuario los elige explícitamente; sin selección válida se usa la lista completa
+del servidor y ambos quedan apagados. Si una URL antigua mezcla nombres válidos
+con proveedores retirados, se conservan los extras válidos y se restaura el
+primario compatible con el ID como recuperación; los nombres retirados no se
+reactivan y una selección válida y limpia sigue siendo estricta. En el propio
+Stremio, el campo `providers` de la configuración acepta los mismos IDs separados
+por comas.
 
 ### Idiomas de audio
 
