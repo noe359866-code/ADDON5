@@ -132,6 +132,16 @@ activos, 3 condicionales (UniqueStream, Vestroia, Bajeczki24) y 3 inactivos
   2:09:11, la de Matrix Revoluciones): la familia vimeos sigue viva y
   `hostextract` la resuelve como StreamWish (JWPlayer empaquetado).
 
+Primera pasada del doctor en CI (2026-12-26, commit `0fcd4cb`): el sitio
+responde `200` en la auditoría de enlaces y el proveedor hace sus dos
+peticiones (Cinemeta + `search`), pero entrega 0 streams para `tt0137523` y
+`tt0944947:1:1` **porque el runner no tiene `TMDB_TOKEN`**: su buscador indexa
+títulos en español («El Club de la Pelea») y Cinemeta solo devuelve el inglés
+(«Fight Club»). Es el mismo comportamiento que LaMovie, CineCalidad y
+Hackstore en la misma pasada, no un fallo del extractor: con el token entra el
+título de TMDB ES y el casado por `tmdb_id` es exacto. Comprobado a mano con
+el título español, el embed `vimeos.net` de «El Club de la Pelea» está ahí.
+
 Descartados en la misma ronda por no poder entregar medio directo: VideoApp
 (`videoapp.mov` responde «La sesión del reproductor expiró»), Cuevana3 en su
 dominio nuevo (`cuevanas3.pro`: misma API `wp-api/v1`, pero sus embeds son

@@ -75,6 +75,12 @@ export function providerConfigHints(env = process.env) {
   }
   if (!String(env.TMDB_TOKEN || env.TMDB_API_KEY || '').trim()) {
     hints.push({ provider: 'movienerds/bikiniflix', env: 'TMDB_TOKEN', note: 'con un TMDb pelado hay que adivinar título y año; con IMDb se resuelve vía Cinemeta', how });
+    hints.push({
+      provider: 'lamovie/cinecalidad/hackstore/pelispanda',
+      env: 'TMDB_TOKEN',
+      note: 'buscan por el título del sitio (español) y Cinemeta solo da el inglés: con el token llega el título de TMDB ES y aciertan; sin él solo responden con su slug o su ID',
+      how,
+    });
   }
   return hints;
 }
