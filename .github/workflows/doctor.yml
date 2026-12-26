@@ -7,7 +7,8 @@ name: Doctor de proveedores
 # del sitio o el título que no está en su catálogo).
 #
 # Se dispara solo (push que toque este workflow o el script) y también a mano
-# desde la pestaña Actions → «Doctor de proveedores» → Run workflow.
+# desde la pestaña Actions → «Doctor de proveedores» → Run workflow, donde se
+# puede cambiar el título, el tipo o limitarlo a un proveedor.
 on:
   workflow_dispatch:
     inputs:

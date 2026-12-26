@@ -939,11 +939,22 @@ npm run doctor -- tt0944947:1:1 movy  # solo un proveedor y un episodio
 
 `npm run doctor` resuelve el título contra cada proveedor por separado y
 muestra streams, milisegundos y el motivo del vacío (variable sin configurar,
-presupuesto agotado, sin fuentes). Es la forma rápida de saber qué proveedor
-«no da streams» y por qué; el arranque del servidor avisa en el log de los que
-necesitan configuración (`BINGEBOX_CF_CLEARANCE`, `MOANATV_PASS`, `TMDB_TOKEN`)
-y `/api/metrics` desglosa `providerYield` por proveedor (llamadas, streams,
-vacíos y errores).
+presupuesto agotado, 403 del sitio, sin fuentes). Es la forma rápida de saber
+qué proveedor «no da streams» y por qué; el arranque del servidor avisa en el
+log de los que necesitan configuración (`BINGEBOX_CF_CLEARANCE`,
+`MOANATV_PASS`, `TMDB_TOKEN`) y `/api/metrics` desglosa `providerYield` por
+proveedor (llamadas, streams, vacíos y errores).
+
+En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
+Actions (que sí tiene salida a internet) para una película y una serie, y
+publica el informe como anotación del check run y artefacto descargable. Así se
+audita la aportación real de los 48 proveedores sin depender de la red local.
+
+Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb
+convierten con Cinemeta antes de rendirse (`chillflix`, `bingebox`, `kissbae`,
+`moanatv`, `zxcstream`, `cinesrc`, `movienerds`…). Sin esa conversión devolvían
+`[]` en 1 ms y no aportaban nada en la app real — es justo lo que detectó el
+doctor.
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
