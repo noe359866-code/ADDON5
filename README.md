@@ -51,8 +51,10 @@ manifiesto tiene esta forma:
 `https://<hash>-addon5.baby-beamup.club/manifest.json`. Instala esa URL en
 Stremio. `beamup.json` se genera localmente y está ignorado por Git.
 
-También está incluido el workflow manual **Desplegar en Beamup** en GitHub
-Actions. No usa claves estáticas: en cada ejecución genera una clave SSH
+También está incluido el workflow **Desplegar en Beamup** en GitHub Actions.
+Se ejecuta automáticamente con pushes a `main` y a las ramas de preview
+`arena/**`, y también puede dispararse manualmente. No usa claves estáticas:
+en cada ejecución genera una clave SSH
 efímera, la registra en tu cuenta (Beamup la autoriza leyendo
 `https://github.com/<usuario>.keys`), empuja el commit y revoca la clave al
 terminar, aunque el despliegue falle.
@@ -60,14 +62,16 @@ terminar, aunque el despliegue falle.
 Configúralo una sola vez: crea un PAT — fine-grained con permiso de cuenta
 **Git SSH keys → Read and write** y _Resource owner_ tu usuario, o clásico con
 el scope `admin:public_key` — y guárdalo como secreto `BEAMUP_GH_TOKEN` en
-Settings → Secrets and variables → Actions; después ejecuta el workflow
-manualmente. **Sin variables que configurar**: el host
+Settings → Secrets and variables → Actions; después, los pushes a `main` o
+`arena/**` lo ejecutarán (el `workflow_dispatch` sirve para reintentos).
+**Sin variables que configurar**: el host
 (`a.baby-beamup.club`), el propietario del repo y el proyecto (`addon5`) van
 fijos en el workflow, y el logo y el fondo del manifiesto tampoco necesitan
 ninguna variable —la app reconstruye sola el dominio público de Beamup
 (`<hash>-addon5.baby-beamup.club`) desde el Host interno con el que le llega
 la petición (ver `requestOrigin` en `src/index.js`). El workflow ejecuta las
-pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
+pruebas, despliega y comprueba `/manifest.json`; los pushes a `main` y
+`arena/**` lo disparan automáticamente.
 
 **Variables en Beamup: no hay que tocar ningún panel.** El panel de Beamup no
 tiene sección de variables de entorno, así que el add-on **no depende de que
