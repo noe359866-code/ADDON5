@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { providerConfigHints, providerRetirements, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
+import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
@@ -502,18 +502,31 @@ export function createApp(options = {}) {
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
       // Selector de proveedores: la config del usuario manda sobre el
       // servidor; ?providers= de la web manda sobre ambas. La selección se
-      // valida contra el universo del servidor (extras activos + primarios)
-      // y es estricta: también descarta el primario si no se pidió. Sin
+      // valida contra el universo (extras activos, condicionales opt-in y
+      // primarios) y es estricta: también descarta el primario si no se pidió. Sin
       // selección válida manda la lista del servidor (extras + primario).
       const queryProviders = parseProvidersValue(req.query?.providers || '');
       const wantedProviders = queryProviders.length ? queryProviders
         : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
       if (Array.isArray(wantedProviders) && wantedProviders.length) {
-        const universe = [...providerList, ...PRIMARY_PROVIDER_IDS];
+        const availableProviders = [...providerList, ...CONDITIONAL_PROVIDERS.filter((name) => !providerList.includes(name))];
+        const universe = [...availableProviders, ...PRIMARY_PROVIDER_IDS];
         const validWanted = wantedProviders.filter((name) => universe.includes(name));
+        const invalidWanted = wantedProviders.filter((name) => !universe.includes(name));
         if (validWanted.length) {
-          opts.providers = providerList.filter((name) => validWanted.includes(name));
+          opts.providers = availableProviders.filter((name) => validWanted.includes(name));
           opts.strictProviders = validWanted;
+          // Las URLs antiguas pueden mezclar extras válidos con proveedores
+          // retirados. No dejemos que esa configuración rota omita el primario
+          // compatible con el ID: lo restauramos sin reactivar los nombres
+          // retirados ni cambiar las selecciones limpias y estrictas.
+          if (invalidWanted.length) {
+            let primarySite = '';
+            try { primarySite = parseTarget(type, id).site || ''; } catch { /* ID no reconocible */ }
+            if (primarySite && primarySite !== 'unsupported' && !opts.strictProviders.includes(primarySite)) {
+              opts.strictProviders.push(primarySite);
+            }
+          }
         }
       }
       if (queryLanguages.length) opts.languages = queryLanguages;

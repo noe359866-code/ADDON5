@@ -369,9 +369,18 @@ test('selector de proveedores: config de usuario, ?providers= y prioridad', asyn
     await fetch(`${base}/${seg2}/stream/movie/tt0111161.json?providers=movy`);
     assert.deepEqual(seen.at(-1), ['movy']);
 
-    // Sin selección manda la lista del servidor, que incluye bikiniflix.
+    // Sin selección manda la lista del servidor, que incluye bikiniflix;
+    // los condicionales polacos siguen apagados por defecto.
     await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.ok(seen.at(-1).includes('bikiniflix'));
+    assert.ok(!seen.at(-1).includes('vestroiakr'));
+    assert.ok(!seen.at(-1).includes('bajeczki24'));
+
+    // El selector web sí puede activar los proveedores condicionales:
+    // son implementados y el usuario los elige explícitamente.
+    const conditional = encodeURIComponent(JSON.stringify({ providers: 'vestroiakr,bajeczki24' }));
+    await fetch(`${base}/${conditional}/stream/movie/tt0099785.json`);
+    assert.deepEqual(seen.at(-1), ['vestroiakr', 'bajeczki24']);
 
     // Un proveedor apagado en el servidor no se habilita vía config.
     const seg3 = encodeURIComponent(JSON.stringify({ providers: 'ghostflix' }));
@@ -410,5 +419,41 @@ test('selector estricto: la selección también descarta (o conserva) el primari
     await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.equal(seen.at(-1).strict, null);
     assert.ok(seen.at(-1).providers.includes('lamovie'));
+  }, { resolve: fakeResolve });
+});
+
+test('una configuración antigua con proveedores retirados restaura el primario compatible', async () => {
+  const seen = [];
+  const fakeResolve = async (type, id, opts) => {
+    seen.push({
+      providers: [...(opts.providers || [])],
+      strict: [...(opts.strictProviders || [])],
+      languages: opts.languages,
+      onlyLanguages: opts.onlyLanguages,
+    });
+    return opts.strictProviders?.includes('4movie')
+      ? [{ name: '4movie', url: 'https://cdn.example/movie.m3u8' }]
+      : [];
+  };
+  const config = {
+    languages: 'es',
+    onlyLanguages: 'es',
+    providers: 'gnulahd,cuevana3k,homecine,poseidonhd,pelisplus,lamovie,centrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix',
+  };
+  const segment = encodeURIComponent(JSON.stringify(config));
+  await withServer(async (base) => {
+    const response = await fetch(`${base}/${segment}/stream/movie/tt0111161.json`);
+    assert.equal(response.status, 200);
+    assert.equal(seen.length, 1);
+    const body = await response.json();
+    assert.equal(body.streams.length, 1, 'el primario restaurado vuelve a entregar streams');
+    assert.equal(body.streams[0].url, 'https://cdn.example/movie.m3u8');
+    assert.deepEqual(seen[0].providers, ['cuevana3k', 'homecine', 'poseidonhd', 'lamovie', 'megadede', 'cinecalidad', 'pelis182']);
+    assert.ok(seen[0].strict.includes('4movie'), 'el primario de IMDb no se pierde por nombres antiguos');
+    for (const retired of ['pelisplus', 'centrepeliculas', 'sololatino', 'seriesflix']) {
+      assert.ok(!seen[0].strict.includes(retired), `no se reactiva ${retired}`);
+    }
+    assert.deepEqual(seen[0].languages, ['es']);
+    assert.deepEqual(seen[0].onlyLanguages, ['es']);
   }, { resolve: fakeResolve });
 });
