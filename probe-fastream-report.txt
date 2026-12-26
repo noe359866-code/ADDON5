@@ -1,16 +1,2 @@
-
-MODE full EXTRACTED {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=g1xPMFAt0aNmRjIPgm2ykZwlJxcq3nIqf4Cqe9Lnphg&s=1798276454&e=43200&v=223134&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
-PROBE full https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=g1xPMFAt0aNmRjIPgm2ykZwlJxcq3nIqf4Cqe9Lnphg&s=1798276454&e=43200&v=223134&i=0.3&sp=0 -> headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36","Accept-Language":"es-ES,es;q=0.9,en;q=0.5","Referer":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=g1xPMFAt0aNmRjIPgm2ykZwlJxcq3nIqf4Cqe9Lnphg&s=1798276454&e=43200&v=223134&i=0.3&sp=0"}
-RESPONSE full 200
-PLAYLIST full "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-ALLOW-CACHE:YES\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#E"
-PROBE full https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/seg-1-v1-a1.ts?t=g1xPMFAt0aNmRjIPgm2ykZwlJxcq3nIqf4Cqe9Lnphg&s=1798276454&e=43200&v=223134&i=0.3&sp=0 -> headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36","Accept-Language":"es-ES,es;q=0.9,en;q=0.5","Referer":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=g1xPMFAt0aNmRjIPgm2ykZwlJxcq3nIqf4Cqe9Lnphg&s=1798276454&e=43200&v=223134&i=0.3&sp=0","Range":"bytes=0-1023"}
-RESPONSE full 206
-VERDICT full: ok
-
-MODE accept-language EXTRACTED {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=zLop479-ahHkJ1ap07ZyzGkHhB4pQt0Zg0Egsn_2P4M&s=1798276456&e=43200&v=223134&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
-PROBE accept-language https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=zLop479-ahHkJ1ap07ZyzGkHhB4pQt0Zg0Egsn_2P4M&s=1798276456&e=43200&v=223134&i=0.3&sp=0 -> headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36","Accept-Language":"es-ES,es;q=0.9,en;q=0.5","Referer":"https://fastream.to/","Range":"bytes=0-65535"}
-RESPONSE accept-language 200
-PLAYLIST accept-language "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-ALLOW-CACHE:YES\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#E"
-PROBE accept-language https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/seg-1-v1-a1.ts?t=zLop479-ahHkJ1ap07ZyzGkHhB4pQt0Zg0Egsn_2P4M&s=1798276456&e=43200&v=223134&i=0.3&sp=0 -> headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36","Accept-Language":"es-ES,es;q=0.9,en;q=0.5","Referer":"https://fastream.to/","Range":"bytes=0-1023"}
-RESPONSE accept-language 206
-VERDICT accept-language: ok
+EXTRACTED {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LSm9h-52Vm0Y5DmH4nBBg3oKaz64gT32wPrrQ9hh9gg&s=1798276518&e=43200&v=223336&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
+VERDICT ok
