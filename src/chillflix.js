@@ -12,7 +12,7 @@
 import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
-import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { mediaFormat, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?chillflix\.(?:lol|pw)\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -123,7 +123,10 @@ function payloadStreams(payload, target, base) {
 async function tryChillflixDirect(target, opts) {
   const base = chillflixBase(opts);
   const timeoutMs = opts.chillflixTimeoutMs || 3000;
-  const budgetMs = opts.chillflixBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.chillflixBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
   const embedUrl = chillflixEmbedUrl(base, target.tmdbId, target.kind, target.season, target.episode);

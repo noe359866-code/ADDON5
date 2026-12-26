@@ -16,7 +16,7 @@ import { guardedFetch } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
-import { formatOf, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { formatOf, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?kissbae\.com\/(?:movie|watch|tv)\/([a-z0-9][a-z0-9-]*)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -362,7 +362,10 @@ async function embedEntries(embedUrl, target, request) {
 async function tryKissbaeDirect(target, opts) {
   const site = kissbaeBase(opts);
   const timeoutMs = opts.kissbaeTimeoutMs || 3000;
-  const budgetMs = opts.kissbaeBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.kissbaeBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, opts, deadlineAt: startedAt + budgetMs };
   const entries = [];

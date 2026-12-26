@@ -18,7 +18,7 @@
 import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
-import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { mediaFormat, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?moanatv\.live\/(?:beta\/)?(?:movie|tv|title)\/(\d{1,10})(?:[-/?#]|$)/i;
@@ -190,7 +190,10 @@ async function tryMoanaDirect(target, opts) {
   const site = moanatvBase(opts);
   const api = moanaApiBase(opts);
   const timeoutMs = opts.moanatvTimeoutMs || 3000;
-  const budgetMs = opts.moanatvBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.moanatvBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
   const siteHeaders = { 'User-Agent': UA, Origin: site, Referer: `${site}/` };

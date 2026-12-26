@@ -16,7 +16,7 @@
 import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
-import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { mediaFormat, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
@@ -124,7 +124,10 @@ async function tryBingeboxDirect(target, opts) {
   const site = bingeboxBase(opts);
   const referer = `${site}/`;
   const timeoutMs = opts.bingeboxTimeoutMs || 3000;
-  const budgetMs = opts.bingeboxBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.bingeboxBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
   const clearance = String(opts.bingeboxCfClearance || process.env.BINGEBOX_CF_CLEARANCE || '').trim();

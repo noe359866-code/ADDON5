@@ -19,7 +19,7 @@ import { guardedFetch } from './http.js';
 import { createHash } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { normalizeSubtitles, publicUrl, streamOf, streamDisplayName } from './provider-common.js';
+import { normalizeSubtitles, providerDeadlineAt, publicUrl, streamDisplayName, streamOf } from './provider-common.js';
 
 // Acepta ficha (/movie|tv/{id}), watch de película (/watch/movie/{id}) y de
 // episodio en sus dos formas: /watch/tv/{id}/{s}/{e} y la canónica
@@ -162,7 +162,10 @@ async function tryMappleDirect(target, opts) {
   const base = mappleBase(opts);
   const timeoutMs = opts.mappleTimeoutMs || 2500;
   const startedAt = Date.now();
-  const budgetMs = opts.mappleBudgetMs || 8000;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.mappleBudgetMs || 8000, providerDeadlineAt(opts, 8000) - Date.now()));
   const isSeries = target.kind === 'series';
   const mediaType = isSeries ? 'tv' : 'movie';
   const season = target.season ?? 1;

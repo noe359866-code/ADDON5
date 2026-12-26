@@ -9,7 +9,7 @@
 import { guardedFetch } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl, streamOf, subtitleLanguage } from './provider-common.js';
+import { providerDeadlineAt, publicUrl, streamOf, subtitleLanguage } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?zoryva\.me\/embed\/(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
@@ -219,7 +219,10 @@ async function fetchZoryva(url, { timeoutMs = 3000, fetchImpl, trace } = {}) {
 async function tryZoryvaDirect(target, opts) {
   const base = zoryvaBase(opts);
   const timeoutMs = opts.zoryvaTimeoutMs || 3500;
-  const budgetMs = opts.zoryvaBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.zoryvaBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const pageUrl = zoryvaUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const mediaType = target.kind === 'series' ? 'tv' : 'movie';
