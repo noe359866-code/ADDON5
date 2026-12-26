@@ -213,8 +213,14 @@ for (const caso of casos) {
       const base = `solo externos (sin URL directa): ${streams.map((x) => x.name).join(', ')}`;
       try {
         const debug = await fetchDebug(caso.type, caso.id);
-        const tag = caso.id.split(':')[0];
-        const lineas = debug && Array.isArray(debug.trace) ? debug.trace.filter((l) => String(l).toLowerCase().includes(tag)) : [];
+        // Los casos con URL (codificada) no llevan prefijo de proveedor: ahí el
+        // nombre del caso («vestroiakr · …») sí identifica la traza.
+        const tag = /^https?:/i.test(caso.id) || /^https?%3A/i.test(caso.id)
+          ? caso.nombre.split(' · ')[0]
+          : caso.id.split(':')[0];
+        const lineas = debug && Array.isArray(debug.trace)
+          ? debug.trace.filter((l) => String(l).toLowerCase().includes(String(tag).toLowerCase()))
+          : [];
         fila.muestra = `${base} | trace: ${lineas.join(' | ') || 'sin detalles'}`.slice(0, 240);
       } catch {
         fila.muestra = base.slice(0, 130);
