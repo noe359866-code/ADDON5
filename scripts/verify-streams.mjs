@@ -92,6 +92,18 @@ const casos = [
     type: 'movie',
     id: 'dramahq:ramayana-rise-of-a-legend',
   },
+  // Catálogos polacos: su reproductor es Byse. Se les pasa la ficha por URL
+  // para medir el extractor (PoW + AES) sin depender del casado por título.
+  {
+    nombre: 'vestroiakr · película (post del blog)',
+    type: 'movie',
+    id: encodeURIComponent('https://vestroiakr.blogspot.com/2022/12/kevin-sam-w-domu-1990.html'),
+  },
+  {
+    nombre: 'bajeczki24 · película (ficha del sitemap)',
+    type: 'movie',
+    id: encodeURIComponent('https://bajeczki24.pl/filmy/swiateczne/kevin-sam-w-domu/'),
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
