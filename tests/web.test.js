@@ -288,6 +288,17 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
 });
 
 
+test('el manifiesto anuncia los presets de español, inglés y polaco', () => {
+  const manifest = JSON.parse(read('../manifest.json'));
+  const fields = Object.fromEntries(manifest.config.map((field) => [field.key, field]));
+  for (const value of ['es', 'en', 'pl', 'pl,en']) {
+    assert.ok(fields.languages.options.includes(value), `presets de preferencia: ${value}`);
+  }
+  for (const value of ['es', 'en', 'pl']) {
+    assert.ok(fields.onlyLanguages.options.includes(value), `filtro de idioma: ${value}`);
+  }
+});
+
 test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido', () => {
   const html = read('../public/index.html');
   const script = read('../public/app.js');
