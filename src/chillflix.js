@@ -75,8 +75,8 @@ export function isAdvertisePayload(payload) {
   } catch { return false; }
 }
 
-async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const res = await guardedFetch(url, { method, headers, timeoutMs, capBytes: 4194304, fetchImpl, trace });
+async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000, fetchImpl, trace, deadlineAt } = {}) {
+  const res = await guardedFetch(url, { method, headers, timeoutMs, deadlineAt, capBytes: 4194304, fetchImpl, trace });
   return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, cookies: res.cookies };
 }
 
@@ -128,7 +128,11 @@ async function tryChillflixDirect(target, opts) {
   // había descartado su resultado, y sus streams no llegaban nunca.
   const budgetMs = Math.max(0, Math.min(opts.chillflixBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
-  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
+  // Cada petición se acota al presupuesto restante (no solo entre intentos):
+  // el bucle hacía 1 sesión + 5 intentos de hasta 3 s y se pasaba del corte,
+  // así que su resultado siempre llegaba tarde y se descartaba.
+  const deadlineAt = startedAt + budgetMs;
+  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, deadlineAt };
   const embedUrl = chillflixEmbedUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const type = target.kind === 'series' ? 'tv' : 'movie';
   const tail = `type=${type}&tmdbId=${encodeURIComponent(target.tmdbId)}`
