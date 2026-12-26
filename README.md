@@ -27,9 +27,12 @@ Las fuentes entregan solo HLS, MP4 u otros archivos compatibles con
 Stremio: está prohibido entregar embeds o enlaces externos (`externalUrl`),
 así que un proveedor sin medio directo no entrega nada. No incluye catálogo. 4movie
 acepta los IDs IMDb habituales de Stremio y también sus enlaces y aliases;
-CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos; los proveedores nuevos
-también entienden los IDs IMDb (Cinemeta los convierte a TMDb o a título).
-GnulaHD usa los identificadores indicados abajo.
+CinemaOS, SvStream y Cyneva se indexan por TMDb, pero aceptan tanto su
+prefijo (`cinemaos:550`) como los IDs IMDb/TMDb genéricos de Stremio, que se
+convierten con Cinemeta; los proveedores nuevos también entienden los IDs
+IMDb (Cinemeta los convierte a TMDb o a título).
+GnulaHD y UniqueStream usan los identificadores indicados abajo (su ID propio
+o su enlace: no tienen búsqueda pública verificada por IMDb).
 
 ## Instalación
 
@@ -646,7 +649,9 @@ la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream`
 sobre la config del usuario). La selección es **estricta**: solo corren los proveedores
 elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
 slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
-si no está en la lista. Solo se aceptan proveedores del servidor (los extras activos por
+si no está en la lista. `cinemaos` y `svstream` corren además como proveedores extra:
+con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan su API, así que
+también aportan sin escribir el prefijo. Solo se aceptan proveedores del servidor (los extras activos por
 `STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
 válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
 campo `providers` de la configuración acepta los mismos IDs separados por comas.
@@ -966,9 +971,11 @@ audita la aportación real de los 48 proveedores sin depender de la red local.
 
 Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb
 convierten con Cinemeta antes de rendirse (`chillflix`, `bingebox`, `kissbae`,
-`moanatv`, `zxcstream`, `cinesrc`, `movienerds`…). Sin esa conversión devolvían
-`[]` en 1 ms y no aportaban nada en la app real — es justo lo que detectó el
-doctor.
+`moanatv`, `zxcstream`, `cinesrc`, `movienerds`, `cinemaos`, `svstream`…). Sin esa
+conversión devolvían `[]` en 1 ms y no aportaban nada en la app real — es justo lo
+que detectó el doctor. Cuando el vacío es por diseño (un proveedor que solo
+entiende su propio ID), el informe ya no lo mezcla con los fallos: lo dice con
+`providerIdHints()` («solo con su ID → …») en vez de «no entiende el id».
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de

@@ -56,8 +56,8 @@
 
   const providers = [
     { id: '4movie', name: '4movie', initials: '4', color: 'violet', status: 'active', label: 'Activo', description: 'IMDb y TMDb. Fuentes EARTH, STAR y MARS.', formats: ['HLS', 'MP4', 'MKV'], example: '4movie:550' },
-    { id: 'cinemaos', name: 'CinemaOS', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'Reproductor público con múltiples fuentes.', formats: ['HLS', 'MP4', 'MKV'], example: 'cinemaos:550' },
-    { id: 'svstream', name: 'SvStream', initials: 'S', color: 'pink', status: 'active', label: 'Activo', description: 'Streams por ID TMDb y enlaces admitidos.', formats: ['HLS', 'MP4'], example: 'svstream:550' },
+    { id: 'cinemaos', name: 'CinemaOS', initials: 'C', color: 'cyan', status: 'active', label: 'Activo', description: 'IMDb o TMDb: reproductor público con múltiples fuentes.', formats: ['HLS', 'MP4', 'MKV'], example: 'tt0137523' },
+    { id: 'svstream', name: 'SvStream', initials: 'S', color: 'pink', status: 'active', label: 'Activo', description: 'IMDb o TMDb (Cinemeta): HLS y archivos de sus servidores.', formats: ['HLS', 'MP4'], example: 'tt0137523' },
     { id: 'cyneva', name: 'Cyneva', initials: 'C', color: 'orange', status: 'active', label: 'Activo', description: 'Calidad según el manifiesto HLS cuando esté disponible.', formats: ['HLS', 'MP4'], example: 'cyneva:550' },
     { id: 'gnulahd', name: 'GnulaHD', initials: 'G', color: 'violet', status: 'active', label: 'Activo', description: 'Enlaces y slugs de GnulaHD; solo medios compatibles.', formats: ['HLS', 'MP4', 'MKV'], example: 'gnulahd:el-club-de-la-pelea' },
     { id: 'sevenmovies', name: '7movies', initials: '7', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs IMDb/TMDb; VidLink con calidades MP4, HLS y subtítulos.', formats: ['HLS', 'MP4'], example: 'tmdb:693134' },
@@ -380,7 +380,8 @@
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
-      if (['cinemaos', 'svstream', 'cyneva'].includes(provider)) throw new Error(t('errTmdbNeeded'));
+      // CinemaOS, SvStream y Cyneva ya aceptan IMDb: lo convierten a TMDb con
+      // Cinemeta en el servidor (antes exigían el número a mano).
       if (provider === 'gnulahd') throw new Error(t('errGnuImdb'));
       if (provider === 'uniquestream') throw new Error(t('errUniqOwn'));
     }

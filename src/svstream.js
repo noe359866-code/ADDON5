@@ -1,4 +1,6 @@
 import { USER_AGENT } from './http.js';
+import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { budgetOf, dedupeStreams, fetchJson, headersOf, hlsInfo, mediaFormat, mediaIsTrailer, normalizeSubtitles, plain, qualityOf, streamOf } from './provider-common.js';
 
 export const SVSTREAM_BASE = 'https://svstream.cc';
@@ -56,4 +58,31 @@ export async function resolveSvStream(target, opts = {}) {
   const headers = { Referer: `${SVSTREAM_BASE}/`, Origin: SVSTREAM_BASE };
   const data = await fetchJson(apiUrl(target, opts.svstreamApiBase), { headers, timeoutMs: timeout, fetchImpl: opts.fetchImpl, trace: opts.trace });
   return extractSvStream(data, target);
+}
+
+/**
+ * Adaptador para el fan-out: SvStream solo indexa por ID TMDb, así que un ID
+ * genérico de Stremio (`tt…`, `tmdb:…`) se convierte con Cinemeta y se
+ * consulta la misma API que en el primario. Antes, sin el prefijo `svstream:`,
+ * el proveedor devolvía [] sin una sola petición («sin fuentes» falso).
+ * Con el prefijo o la URL del sitio devuelve []: ahí manda el primario y se
+ * evita pagar la misma consulta dos veces.
+ */
+export async function resolveSvStreamExtra(type, rawId, opts = {}) {
+  const raw = String(rawId ?? '').trim();
+  if (/^svstream:/i.test(raw) || /^https?:\/\/(?:www\.)?svstream\.cc(?:[/?#]|$)/i.test(raw)) return [];
+  const generic = parseGenericId(raw, type);
+  if (!generic) return [];
+  let tmdbId = generic.tmdbId || '';
+  if (!tmdbId && generic.imdbId) {
+    const meta = await cinemetaMeta(generic.kind, generic.imdbId, opts);
+    tmdbId = meta ? meta.tmdbId : '';
+  }
+  if (!tmdbId) return [];
+  const target = { site: 'svstream', kind: generic.kind, tmdbId };
+  if (generic.kind === 'series') {
+    target.season = generic.season ?? 1;
+    target.episode = generic.episode ?? 1;
+  }
+  return resolveSvStream(target, opts);
 }

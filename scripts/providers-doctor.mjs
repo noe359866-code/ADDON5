@@ -9,7 +9,7 @@
 //
 // Habla con las webs reales: necesita salida a internet. No forma parte de
 // las pruebas (`npm test`), que nunca tocan la red.
-import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
+import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, providerIdHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
 
 const args = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const rawId = args[0] || 'tt0137523';
@@ -19,6 +19,8 @@ const CONCURRENCY = Number(process.env.DOCTOR_CONCURRENCY) || 4;
 const providerMs = Number(process.env.DOCTOR_PROVIDER_MS) || 9000;
 
 const hints = new Map(providerConfigHints().map((hint) => [hint.provider.split('/')[0], `${hint.env} (opcional): ${hint.note}`]));
+// Proveedores de ID propio: un [] instantáneo ahí es por diseño, no un fallo.
+const idHints = new Map(providerIdHints().map((hint) => [hint.provider, hint.note]));
 const extras = Object.keys(EXTRA_PROVIDERS).filter((name) => !only || name === only);
 const primaries = PRIMARY_PROVIDER_IDS.filter((name) => !only || name === only);
 const targets = [...extras, ...primaries];
@@ -59,6 +61,9 @@ function noteOf(row) {
   const discarded = row.trace.find((line) => line.startsWith('entrega: descartados'));
   if (row.streams > 0) return discarded || row.trace.find((line) => line.startsWith('entrega:')) || '';
   if (hints.has(row.name)) return `sin configurar → ${hints.get(row.name)}`;
+  // Sin una sola petición y con ID propio conocido, el vacío es del ID pedido,
+  // no del sitio: se dice qué ID acepta antes de culpar a la red.
+  if (idHints.has(row.name) && !row.net) return `solo con su ID → ${idHints.get(row.name)}`;
   const budget = row.trace.find((line) => line.includes('proveedor lento') || line.includes('breaker'));
   if (budget) return budget;
   const fetchError = row.trace.find((line) => line.startsWith('fetch ') || line.startsWith('fetch error'));

@@ -1,9 +1,9 @@
 // Normalización de IDs de Stremio y despacho únicamente a las fuentes activas.
 import { resolveGnulahd } from './gnulahd.js';
 import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmovie.js';
-import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
+import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs, resolveCinemaOsExtra } from './cinemaos.js';
 import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
-import { resolveSvStream } from './svstream.js';
+import { resolveSvStream, resolveSvStreamExtra } from './svstream.js';
 import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
 import { resolveCinejoy } from './cinejoy.js';
 import { resolveKaizoku } from './kaizoku.js';
@@ -114,6 +114,30 @@ export function providerConfigHints(env = process.env) {
   return hints;
 }
 
+/**
+ * Proveedores que solo entienden un ID de su propio sitio: con un IMDb/TMDb
+ * genérico devuelven [] sin tocar la red. No es un fallo, pero el doctor lo
+ * pintaba como «no entiende el id o falta configuración»; aquí va el motivo
+ * exacto y el ID que sí aceptan. (`cinemaos` y `svstream` ya no están: se
+ * consultan también como extra con IDs genéricos vía Cinemeta.)
+ */
+export function providerIdHints() {
+  return [
+    {
+      provider: 'uniquestream',
+      note: 'solo con su ID propio o enlace del sitio (`uniquestream:watch:<id>`, `uniquestream:series:<id>:<S>:<E>`); su API no tiene búsqueda pública verificada',
+    },
+    {
+      provider: 'gnulahd',
+      note: 'solo con slug o enlace de ficha (`gnulahd:<slug>`, `https://ww3.gnulahd.nu/ver/<slug>/`); no se busca por IMDb',
+    },
+    {
+      provider: 'mp4hydra',
+      note: 'solo películas por diseño: en series devuelve [] sin consultar la red',
+    },
+  ];
+}
+
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
   dramahq: resolveDramaHQ,
@@ -128,6 +152,8 @@ export const EXTRA_PROVIDERS = {
   vidsrc: resolveVidSrc,
   '2embed': resolveTwoEmbed,
   cinejoy: resolveCinejoy,
+  cinemaos: resolveCinemaOsExtra,
+  svstream: resolveSvStreamExtra,
   cyneva: resolveCynevaExtra,
   kaizoku: resolveKaizoku,
   framextv: resolveFrameXTV,

@@ -560,9 +560,9 @@ window.RAPTOR_I18N = {
 window.RAPTOR_PROVIDER_TEXT = {
   es: {
     '4movie': 'IMDb y TMDb. Fuentes EARTH, STAR y MARS.',
-    cinemaos: 'Reproductor público con múltiples fuentes.',
-    svstream: 'Streams por ID TMDb y enlaces admitidos.',
-    cyneva: 'Calidad según el manifiesto HLS cuando esté disponible.',
+    cinemaos: 'IMDb o TMDb (Cinemeta): reproductor público con múltiples fuentes.',
+    svstream: 'IMDb o TMDb (Cinemeta): HLS y archivos de sus servidores.',
+    cyneva: 'IMDb o TMDb (Cinemeta): calidad según el manifiesto HLS.',
     gnulahd: 'Enlaces y slugs de GnulaHD; solo medios compatibles.',
     sevenmovies: 'IDs IMDb/TMDb; VidLink con calidades MP4, HLS y subtítulos.',
     dramahq: 'Películas, doramas y animes; m3u8/MP4 de la página de watch.',
@@ -611,9 +611,9 @@ window.RAPTOR_PROVIDER_TEXT = {
   },
   en: {
     '4movie': 'IMDb and TMDB. EARTH, STAR and MARS sources.',
-    cinemaos: 'Public player with multiple sources.',
-    svstream: 'Streams by TMDB ID and supported links.',
-    cyneva: 'Quality from the HLS manifest when available.',
+    cinemaos: 'IMDb or TMDB (Cinemeta): public player with multiple sources.',
+    svstream: 'IMDb or TMDB (Cinemeta): HLS and files from its servers.',
+    cyneva: 'IMDb or TMDB (Cinemeta): quality from the HLS manifest.',
     gnulahd: 'GnulaHD links and slugs; compatible media only.',
     sevenmovies: 'IMDb/TMDB IDs; VidLink with MP4/HLS qualities and subtitles.',
     dramahq: 'Movies, dramas and anime; m3u8/MP4 from the watch page.',
