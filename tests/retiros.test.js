@@ -135,9 +135,11 @@ test('el retiro caduca: al vencer el enfriamiento se vuelve a probar', async () 
   const registro = [];
   providerThatFetchesHome(registro);
   try {
-    await resolveStreams('movie', 'tmdb:278', { ...opts(), retiredCooldownMs: 1, fetchImpl: async () => new Response('', { status: 410 }) });
+    // Enfriamiento corto pero con holgura: con 1 ms el propio `await` podía
+    // consumirlo antes de la aserción en un runner cargado (fallo solo en CI).
+    await resolveStreams('movie', 'tmdb:278', { ...opts(), retiredCooldownMs: 400, fetchImpl: async () => new Response('', { status: 410 }) });
     assert.equal(providerRetirements().length, 1);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 450));
     assert.equal(providerRetirements().length, 0);
     await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: async () => new Response('', { status: 200 }) });
     assert.equal(registro.length, 2, 'vuelve a sondearse tras el enfriamiento');
