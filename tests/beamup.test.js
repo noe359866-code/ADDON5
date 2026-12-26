@@ -36,7 +36,7 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   assert.doesNotMatch(workflow, /BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/);
   // Crea la clave, la autoriza en Beamup, la usa y la revoca siempre.
   assert.match(workflow, /beamup-deploy\.js register/);
-  // Las variables de la app (DEBUG_TOKEN, TMDB_TOKEN, BINGEBOX_CF_CLEARANCE…)
+  // Las variables de la app (DEBUG_TOKEN, TMDB_TOKEN, MOANATV_PASS…)
   // llegan como secretos de GitHub o como un único ADDON_ENV, y el workflow las
   // aplica con `dokku config:set --no-restart` antes del push: el panel de
   // Beamup no tiene variables, así que nada se configura a mano. beamup-env.js

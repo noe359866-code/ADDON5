@@ -67,23 +67,6 @@ test('mediaFormat sin evidencia no devuelve formato', () => {
   assert.equal(mediaFormat('https://cdn.example/blob9f2')?.format || '', '');
 });
 
-test('mp4hydra sin label no inventa 1080p: usa el formato real de la URL', async () => {
-  const info = {
-    playlist: [{ src: '/video/abc123.mp4' }],
-    servers: { srv1: 'https://mp4hydra.org', auto: 'srv1' },
-  };
-  const { fetchImpl } = router({
-    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': json({ meta: { name: 'The Matrix', moviedb_id: '603' } }),
-    'mp4hydra.org/search': html('<div class="search-details"><a href="https://mp4hydra.org/watch/the-matrix-1999">The Matrix (1999)</a></div>'),
-    'mp4hydra.org/info2': json(info),
-    'mp4hydra.org/video/abc123.mp4': () => new Response(mp4Bytes(), { status: 206, headers: { 'content-type': 'video/mp4' } }),
-  });
-  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['mp4hydra'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('MP4Hydra'));
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].name, 'MP4Hydra · MP4');
-});
-
 test('1flow vidzee con URL opaca no anuncia 1080p ni HLS inventados', async () => {
   const { fetchImpl } = router({
     'api.wecollege.net/seed': json({ error: 'boom' }, 500),
@@ -98,19 +81,4 @@ test('1flow vidzee con URL opaca no anuncia 1080p ni HLS inventados', async () =
   const mine = streams.filter((s) => s.name.startsWith('1Flow'));
   assert.equal(mine.length, 1);
   assert.equal(mine[0].name, '1Flow · Peak');
-});
-
-test('dramahq no convierte un segmento de año de la URL en calidad', async () => {
-  const watchPath = '/watch/drama/test-film/season-1/episode-1';
-  const { fetchImpl } = router({
-    'v3-cinemeta.strem.io/meta/series/tt0000001.json': json({ meta: { name: 'Test Film', moviedb_id: '55' } }),
-    'dramahq.tv/search': html('<html><body><a href="/drama/test-film">Test Film</a></body></html>'),
-    [`dramahq.tv${watchPath}`]: html('<video src="https://cdn.dhq.example/2024/movie.mp4"></video>'),
-    'cdn.dhq.example/2024/movie.mp4': () => new Response(mp4Bytes(), { status: 200, headers: { 'content-type': 'video/mp4' } }),
-  });
-  const streams = await resolveStreams('series', 'tt0000001:1:1', { providers: ['dramahq'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('DramaHQ'));
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].name, 'DramaHQ · MP4');
-  assert.ok(!mine[0].name.includes('2024'));
 });

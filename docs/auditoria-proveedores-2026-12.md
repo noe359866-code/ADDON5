@@ -102,15 +102,27 @@ anti-bot, un origen caído y un sitio que cambió de rutas.
 3. El propio doctor: clasificación de bases de API y tabla de enlaces dentro del
    informe que ya se anota en el check run.
 
+## Aplicado el mismo día
+
+Los 15 proveedores con dominio muerto, muro anti-bot inapelable o enlaces
+rotos se han **retirado del add-on**: fuera del registro (`EXTRA_PROVIDERS`),
+de `STREAM_PROVIDERS` por defecto, del manifiesto (`idPrefixes`), de la web
+(tarjeta y selector del resolver), de los textos por proveedor en los 8
+idiomas y de las pruebas. El código de cada extractor se ha borrado; el
+motivo de cada uno queda en la tabla de retirados del README.
+
+Retirados: `dramahq`, `mp4hydra`, `tungtube`, `cuevana`, `2embed`, `zoryva`,
+`chillflix`, `kissbae`, `bingebox`, `zxcstream`, `vidspark`, `vidnest`,
+`pelisplus`, `sololatino` y `seriesflix`. El catálogo queda en 31 proveedores
+activos, 3 condicionales (UniqueStream, Vestroia, Bajeczki24) y 3 inactivos
+(MaxVOD, Ghostflix, Youplex).
+
 ## Pendiente (no tocado aquí)
 
-- **seriesflix**: portar el scraper a `seriesflixhd.homes` (`/serie/<slug>/`) o
-  marcarlo como no activo. Hoy toda petición acaba en 404.
-- **vidspark, zxcstream**: sus dominios ya no resuelven. Mientras no haya dominio
-  nuevo, o se marcan «no activos» o se quitan del fan-out.
-- **vidnest**: el sitio vive, su API (`new.vidnest.fun`) devuelve 523. Es del
-  origen; se recupera solo si ellos lo levantan.
-- **mp4hydra**: `.org` está en «back soon» y `.top` sin DNS. Nada que tocar.
+- **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a
+  `seriesflixhd.homes` (`/serie/<slug>/`) antes de reactivarlo.
+- **vidnest**: el sitio vive, su API devuelve 523; puede volver si levantan el
+  origen.
 - **sevenmovies**: la primera petición (enc-dec) se agotó a 5 s desde el runner
   aunque el endpoint responde en 0,1 s desde otra red. Si se repite, subir ese
   timeout o ir directo al fallback `/api/downloads`.

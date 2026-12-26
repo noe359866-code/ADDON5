@@ -37,7 +37,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
   // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
   assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
-  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'cinesrc', 'zoryva', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie']) {
+  for (const provider of ['sevenmovies', 'moviebox', 'cuevana3k', 'homecine', 'vidsrc', 'cinesrc', 'unlimplay', 'poseidonhd', 'lamovie']) {
     assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
   }
   assert.match(html, /lang="es"/);
@@ -305,9 +305,9 @@ test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 52);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 52);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 52);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 37);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 37);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 37);
   assert.match(shim.RAPTOR_I18N.pl.installTitle, /Stremio/, 'el polaco traduce la interfaz, no copia el inglés');
   assert.match(shim.RAPTOR_I18N.pl.foundMany, /\{n\}/, 'los marcadores sobreviven a la traducción');
   // El manifiesto se configura en polaco: el resolver y el instalador
@@ -386,18 +386,18 @@ test('selector estricto: la selección también descarta (o conserva) el primari
     assert.deepEqual(seen.at(-1), { providers: [], strict: ['gnulahd'] });
 
     // Extra + primario: el extra se conserva en orden del servidor.
-    const segMixed = encodeURIComponent(JSON.stringify({ providers: 'pelisplus,gnulahd' }));
+    const segMixed = encodeURIComponent(JSON.stringify({ providers: 'lamovie,gnulahd' }));
     await fetch(`${base}/${segMixed}/stream/movie/tt0111161.json`);
-    assert.deepEqual(seen.at(-1).providers, ['pelisplus']);
-    assert.deepEqual(seen.at(-1).strict, ['pelisplus', 'gnulahd']);
+    assert.deepEqual(seen.at(-1).providers, ['lamovie']);
+    assert.deepEqual(seen.at(-1).strict, ['lamovie', 'gnulahd']);
 
     // ?providers= de la web también es estricto.
-    await fetch(`${base}/stream/movie/tt0111161.json?providers=pelisplus`);
-    assert.deepEqual(seen.at(-1), { providers: ['pelisplus'], strict: ['pelisplus'] });
+    await fetch(`${base}/stream/movie/tt0111161.json?providers=lamovie`);
+    assert.deepEqual(seen.at(-1), { providers: ['lamovie'], strict: ['lamovie'] });
 
     // Sin selección: nada estricto (manda la lista del servidor).
     await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.equal(seen.at(-1).strict, null);
-    assert.ok(seen.at(-1).providers.includes('pelisplus'));
+    assert.ok(seen.at(-1).providers.includes('lamovie'));
   }, { resolve: fakeResolve });
 });

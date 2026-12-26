@@ -11,7 +11,6 @@ import {
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
 import { resolveUnlimplay, extractFinalizePlayerEntries } from '../src/unlimplay.js';
-import { parseZoryvaExtract } from '../src/zoryva.js';
 
 test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
   const cases = [
@@ -169,17 +168,6 @@ test('Unlimplay: la categoría de finalizePlayer fija el idioma de cada servidor
     { url: 'https://filemoon.example/e/bbb', language: 'en' },
     { url: 'https://wish.example/e/ccc', language: 'es' },
   ]);
-});
-
-test('Zoryva: audioLabel Hindi/Tamil se conserva como código', () => {
-  const { entries } = parseZoryvaExtract({
-    videos: [
-      { url: 'https://cdn.zv.example/hi.mkv', type: 'mkv', audioLabel: 'Hindi' },
-      { url: 'https://cdn.zv.example/ta.mp4', type: 'mp4', audioLanguage: 'ta' },
-      { url: 'https://cdn.zv.example/x.mp4', type: 'mp4' },
-    ],
-  }, 'https://zoryva.me');
-  assert.deepEqual(entries.map((e) => e.language), ['hi', 'ta', '']);
 });
 
 test('Unlimplay directo: subtitulado→English y latino→Latino tras el resolver', async () => {

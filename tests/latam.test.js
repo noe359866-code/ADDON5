@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { resolveStreams, EXTRA_PROVIDERS } from '../src/resolve.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
-import { resolveTwoEmbed } from '../src/twoembed.js';
 import { resolveUnlimplay } from '../src/unlimplay.js';
 import { resolveVimeus, vimeusEmbedUrl, parseVimeusData, vimeusSpanishEmbeds, isStremioCompatibleUrl } from '../src/vimeus.js';
 import { createHash, createCipheriv } from 'node:crypto';
@@ -115,8 +114,8 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
   assert.equal(await getTitleInfoByTmdb('550', 'movie', { fetchImpl }), null);
 });
 
-test('EXTRA_PROVIDERS registra los latinos, VidSrc, 2Embed y Unlimplay', () => {
-  for (const name of ['cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie', 'entrepeliculas', 'megadede', 'sololatino', 'cinecalidad', 'pelis182', 'seriesflix', 'hackstore', 'vimeus']) {
+test('EXTRA_PROVIDERS registra los latinos, VidSrc y Unlimplay', () => {
+  for (const name of ['cuevana3k', 'homecine', 'vidsrc', 'unlimplay', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -211,34 +210,6 @@ test('HomeCine: oldtitle → pestañas Latino/Castellano con Fastream y FileMoon
 
 /* --------------------------------- Cuevana -------------------------------- */
 
-test('Cuevana3: goto_ddh decodificado a FileMoon y VOE legacy directo', async () => {
-  const master = 'https://cdnfm.example/cue1/master.m3u8';
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www3.cuevana3.is/search/Fight%20Club/': '<a href="https://www3.cuevana3.is/pelicula/fight-club"><h2 class="Title">Fight Club (1999)</h2></a>',
-    'www3.cuevana3.is/pelicula/fight-club': `
-      <div class="open_submenu"><div class="sub-tab-lang"><span>Idioma Latino</span>
-        <li class="clili" data-tr="https://www3.cuevana3.is/ir/goto_ddh.php?h=abc123">Servidor 1</li>
-        <li class="clili" data-tr="https://voeunited.com/e/voeC1">VOE</li>
-      </div></div>`,
-    'www3.cuevana3.is/ir/goto_ddh.php': "var url = 'https://filemoon.sx/e/fmCue1';",
-    'filemoon.sx/d/fmCue1': packEval(`file:"${master}";`, [master, 'file']),
-    'cdnfm.example/cue1/master.m3u8': MASTER,
-    'voeunited.com/e/voeC1': '<script>var o = {"hls":"https://cdn.voe.example/cue1.m3u8"};</script>',
-  });
-
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('Cuevana3'));
-
-  const fm = mine.find((s) => s.url === 'https://cdnfm.example/cue1/high.m3u8');
-  assert.ok(fm, JSON.stringify(mine));
-  assert.match(fm.title, /Latino · FileMoon/);
-
-  const voe = mine.find((s) => s.url === 'https://cdn.voe.example/cue1.m3u8');
-  assert.ok(voe, JSON.stringify(mine));
-  assert.match(voe.title, /Latino · VOE/);
-});
-
 /* ---------------------------------- VidSrc -------------------------------- */
 
 test('VidSrc: cadena RCP desempaquetada con m3u8 y subtítulo', async () => {
@@ -275,29 +246,6 @@ test('VidSrc sin cadena RCP: sin directo no entrega el embed (prohibido)', async
 });
 
 /* -------------------------------- filmmakers ------------------------------ */
-
-test('2Embed: sin m3u8 en el HTML no entrega el embed (prohibido)', async () => {
-  const { fetchImpl } = mock({
-    '2embed.cc/embed/tt0137523': '<html><body><div id="player"></div></body></html>',
-  });
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['2embed'], fetchImpl, validateMs: 0 });
-  assert.equal(streams.filter((s) => s.name.startsWith('2Embed')).length, 0, JSON.stringify(streams));
-});
-
-test('2Embed: con m3u8 en el HTML lo sirve directo', async () => {
-  const { fetchImpl } = mock({
-    '2embed.cc/embedtv/tt0944947/1/2': '<script>var s = "https://cdn2e.example/h/master.m3u8?x=1";</script>',
-  });
-  const streams = await resolveTwoEmbed('series', 'tt0944947:1:2', { fetchImpl });
-  assert.equal(streams.length, 1);
-  assert.equal(streams[0].url, 'https://cdn2e.example/h/master.m3u8?x=1');
-  assert.match(streams[0].title, /S01E02/);
-});
-
-test('2Embed sin IMDb (numérico pelado) no resuelve', async () => {
-  const streams = await resolveTwoEmbed('movie', 'tmdb:550', { fetchImpl: async () => { throw new Error('red'); } });
-  assert.deepEqual(streams, []);
-});
 
 test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
   const noNet = async () => { throw new Error('sin red'); };
@@ -368,56 +316,6 @@ test('PoseidonHD serie: episodio desde la ficha (temporada/episodio) con FileMoo
   assert.equal(mine.length, 1, JSON.stringify(mine));
   assert.equal(mine[0].url, 'https://cdnpos.example/ep1.mp4');
   assert.match(mine[0].title, /Latino · FileMoon/);
-  assert.match(mine[0].title, /S01E01/);
-});
-
-test('PelisPlus película: li.playurl Latino/Castellano; Subtitulado se descarta', async () => {
-  const { calls, fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Fight Club" href="https://www.pelisplushd.la/pelicula/fight-club-1999"><div class="listing-content"><p>Fight Club</p></div></a>',
-    'www.pelisplushd.la/pelicula/fight-club-1999': `<ul>
-      <li class="playurl" data-url="https://hlswish.com/e/ppLat" data-name="Latino"><a>StreamWish</a></li>
-      <li class="playurl" data-url="https://hlswish.com/e/ppCast" data-name="Castellano"><a>StreamWish</a></li>
-      <li class="playurl" data-url="https://hlswish.com/e/ppSub" data-name="Subtitulado"><a>StreamWish</a></li>
-    </ul>`,
-    'hlswish.com/e/ppLat': packEval('var links={"hls4":"https://cdnpp.example/hls/master.m3u8"};', ['https://cdnpp.example/hls/master.m3u8', 'hls4']),
-    'hlswish.com/e/ppCast': packEval('file:"https://cdnpp.example/cast.mp4";', ['https://cdnpp.example/cast.mp4', 'file']),
-    'hlswish.com/e/ppSub': packEval('file:"https://cdnpp.example/sub.mp4";', ['https://cdnpp.example/sub.mp4', 'file']),
-    'cdnpp.example/hls/master.m3u8': MASTER,
-  });
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['pelisplus'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('PelisPlus'));
-  assert.equal(mine.length, 2, JSON.stringify(mine));
-
-  const lat = mine.find((s) => s.url === 'https://cdnpp.example/hls/high.m3u8');
-  assert.ok(lat, JSON.stringify(mine));
-  assert.equal(lat.name, 'PelisPlus · Latino · 1080p · HLS');
-  assert.match(lat.title, /Latino · Streamwish/);
-
-  const cast = mine.find((s) => s.url === 'https://cdnpp.example/cast.mp4');
-  assert.ok(cast, JSON.stringify(mine));
-  assert.match(cast.name, /Castellano/);
-  assert.match(cast.title, /Castellano · Streamwish/);
-
-  assert.ok(!mine.some((s) => s.externalUrl));
-  assert.ok(!calls.some((c) => String(c.url).includes('ppSub')), 'el subtitulado ni se pide');
-});
-
-test('PelisPlus serie: enlace de episodio + #link_url moderno (span lid)', async () => {
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
-    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Game of Thrones" href="https://www.pelisplushd.la/serie/game-of-thrones"><div class="listing-content"><p>Game of Thrones</p></div></a>',
-    'www.pelisplushd.la/serie/game-of-thrones': '<a href="https://www.pelisplushd.la/serie/game-of-thrones/temporada/1/capitulo/1">Episodio 1</a>',
-    'www.pelisplushd.la/serie/game-of-thrones/temporada/1/capitulo/1': `<ul class="TbVideoNv"><li data-id="7">StreamWish</li></ul>
-      <div id="link_url"><span lid="7" url="https://hlswish.com/e/ppEp" data-name="Latino"></span></div>`,
-    'hlswish.com/e/ppEp': packEval('var links={"hls4":"https://cdnpp.example/ep/master.m3u8"};', ['https://cdnpp.example/ep/master.m3u8', 'hls4']),
-    'cdnpp.example/ep/master.m3u8': MASTER,
-  });
-  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['pelisplus'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('PelisPlus'));
-  assert.equal(mine.length, 1, JSON.stringify(mine));
-  assert.equal(mine[0].url, 'https://cdnpp.example/ep/high.m3u8');
-  assert.match(mine[0].title, /Latino · Streamwish/);
   assert.match(mine[0].title, /S01E01/);
 });
 
@@ -555,30 +453,6 @@ test('MegaDede serie: /vidurl/<imdb>-1x01 Castellano vía FileMoon', async () =>
   assert.match(mine[0].name, /Castellano/);
   assert.match(mine[0].title, /Castellano · FileMoon/);
   assert.match(mine[0].title, /S01E01/);
-});
-
-test('SoloLatino: tarjeta del buscador + embed69.org/f/<imdb> (AES y JWT-like)', async () => {
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'sololatino.net/buscar': [
-      '<div class="card"><a href="/serie/fight-club"><img alt="Fight Club"></a><div>x</div></div></a>',
-      '<div class="card"><a href="/pelicula/fight-club"><img alt="Fight Club"></a><div>x</div></div></a>',
-    ].join(''),
-    'sololatino.net/pelicula/fight-club': '<a href="https://www.imdb.com/title/tt0137523/">IMDb</a>',
-    'embed69.org/f/tt0137523': embed69Page([
-      { video_language: 'LAT', sortedEmbeds: [{ link: embed69Token('https://hlswish.com/e/slLat'), servername: 'StreamWish' }] },
-      { video_language: 'ESP', sortedEmbeds: [{ link: jwtLikeLink('https://hlswish.com/e/slCast'), servername: 'StreamWish' }] },
-    ]),
-    'hlswish.com/e/slLat': packEval('var links={"hls4":"https://cdnsl.example/hls/master.m3u8"};', ['https://cdnsl.example/hls/master.m3u8', 'hls4']),
-    'hlswish.com/e/slCast': packEval('file:"https://cdnsl.example/cast.mp4";', ['https://cdnsl.example/cast.mp4', 'file']),
-    'cdnsl.example/hls/master.m3u8': MASTER,
-  });
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['sololatino'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('SoloLatino'));
-  assert.equal(mine.length, 2, JSON.stringify(mine));
-  assert.ok(mine.some((s) => s.url === 'https://cdnsl.example/hls/high.m3u8' && /Latino/.test(s.name)), JSON.stringify(mine));
-  assert.ok(mine.some((s) => s.url === 'https://cdnsl.example/cast.mp4' && /Castellano/.test(s.name)), JSON.stringify(mine));
-  assert.ok(!mine.some((s) => s.externalUrl));
 });
 
 test('CineCalidad: misma API wp-api que LaMovie (search + player Latino)', async () => {
@@ -811,44 +685,25 @@ test('Pelis182 serie: botones por episodio (Ep 1 Latino) con FileMoon', async ()
   assert.match(mine[0].title, /S01E01/);
 });
 
-test('SeriesFlix película: slug + año de ficha + fila LATINO en base64', async () => {
-  const b64 = (v) => Buffer.from(v, 'utf8').toString('base64');
-  const { calls, fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'seriesflixhd.casa/pelicula/fight-club/': `<span class="Date">1999</span><div class="drpdn"><span>LATINO<span>Idioma</span></span><div data-url="${b64('https://hlswish.com/e/sfLat')}"><span>x<span>HD 1080p•StreamWish</span></span></div></div><div class="drpdn"><span>SUBTITULADO<span>Idioma</span></span><div data-url="${b64('https://hlswish.com/e/sfSub')}"><span>x<span>HD•StreamWish</span></span></div></div>`,
-    'hlswish.com/e/sfLat': packEval('var links={"hls4":"https://cdnsf.example/hls/master.m3u8"};', ['https://cdnsf.example/hls/master.m3u8', 'hls4']),
-    'hlswish.com/e/sfSub': packEval('file:"https://cdnsf.example/sub.mp4";', ['https://cdnsf.example/sub.mp4', 'file']),
-    'cdnsf.example/hls/master.m3u8': MASTER,
-  });
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['seriesflix'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('SeriesFlix'));
-  assert.equal(mine.length, 1, JSON.stringify(mine));
-  assert.equal(mine[0].name, 'SeriesFlix · Latino · 1080p · HLS');
-  assert.equal(mine[0].url, 'https://cdnsf.example/hls/high.m3u8');
-  assert.ok(!calls.some((c) => String(c.url).includes('sfSub')), 'el subtitulado ni se pide');
-});
-
 test('selección estricta: el primario por ID se omite si no está elegido', async () => {
+  const master = 'https://cdnvix.example/m/master.m3u8';
   const routes = {
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www.pelisplushd.la/search': '<a class="Posters-link" data-title="Fight Club" href="https://www.pelisplushd.la/pelicula/fight-club-1999"><div class="listing-content"><p>Fight Club</p></div></a>',
-    'www.pelisplushd.la/pelicula/fight-club-1999': '<li class="playurl" data-url="https://hlswish.com/e/stLat" data-name="Latino"><a>StreamWish</a></li>',
-    'hlswish.com/e/stLat': packEval('var links={"hls4":"https://cdnst.example/hls/master.m3u8"};', ['https://cdnst.example/hls/master.m3u8', 'hls4']),
-    'cdnst.example/hls/master.m3u8': MASTER,
+    'vixsrc.to/api/movie/550': () => json({ src: '/embed/170060?token=tok&expires=99' }),
+    'vixsrc.to/embed/170060': `{"token":"tok","expires":"99","masterPlaylist":{"url":"${master}"}}`,
   };
   const traceStrict = [];
-  const strictStreams = await resolveStreams('movie', 'tt0137523', {
-    providers: ['pelisplus'], strictProviders: ['pelisplus'], fetchImpl: mock(routes).fetchImpl, trace: traceStrict,
+  const strictStreams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vixsrc'], strictProviders: ['vixsrc'], fetchImpl: mock(routes).fetchImpl, trace: traceStrict,
   });
-  assert.ok(strictStreams.length >= 1 && strictStreams.every((s) => s.name.startsWith('PelisPlus')), JSON.stringify(strictStreams));
+  assert.ok(strictStreams.length >= 1 && strictStreams.every((s) => s.name.startsWith('VixSrc')), JSON.stringify(strictStreams));
   assert.ok(
     traceStrict.some((t) => /primario omitido por selección: 4movie/.test(t)),
     `se esperaba la omisión del primario 4movie en la traza: ${JSON.stringify(traceStrict)}`,
   );
 
   const tracePlain = [];
-  await resolveStreams('movie', 'tt0137523', {
-    providers: ['pelisplus'], fetchImpl: mock(routes).fetchImpl, trace: tracePlain,
+  await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vixsrc'], fetchImpl: mock(routes).fetchImpl, trace: tracePlain,
   });
   assert.ok(!tracePlain.some((t) => /primario omitido/.test(t)), 'sin modo estricto el primario no se omite');
 });

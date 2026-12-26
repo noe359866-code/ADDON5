@@ -10,21 +10,13 @@ import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
 import { resolveMapple } from './mapple.js';
 import { resolveCineSrc } from './cinesrc.js';
-import { resolveZoryva } from './zoryva.js';
 import { resolveUnlimplay } from './unlimplay.js';
 import { resolveMoanaTV } from './moanatv.js';
-import { resolveChillflix } from './chillflix.js';
-import { resolveKissbae } from './kissbae.js';
-import { resolveBingeBox } from './bingebox.js';
-import { resolveZxcStream } from './zxcstream.js';
 import { resolveBikiniflix } from './bikiniflix.js';
 import { resolveMovieNerds } from './movienerds.js';
 import { resolveVixsrc } from './vixsrc.js';
 import { resolveVidprime } from './vidprime.js';
-import { resolveVidspark } from './vidspark.js';
-import { resolveVidnest } from './vidnest.js';
 import { resolvePoseidonHD } from './poseidonhd.js';
-import { resolvePelisPlus } from './pelisplus.js';
 import { resolveLaMovie } from './lamovie.js';
 import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
@@ -33,20 +25,14 @@ import { resolveVimeus } from './vimeus.js';
 import { resolveVestroiakr } from './vestroiakr.js';
 import { resolveBajeczki24 } from './bajeczki24.js';
 import { resolvePelis182 } from './pelis182.js';
-import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
-import { resolveDramaHQ } from './dramahq.js';
 import { resolveMovy } from './movy.js';
 import { resolveOneFlow } from './oneflow.js';
-import { resolveMp4Hydra } from './mp4hydra.js';
-import { resolveTungTube } from './tungtube.js';
 import { resolveMovieBox } from './moviebox.js';
 import { resolveCuevana3K } from './cuevana3k.js';
 import { resolveHomeCine } from './homecine.js';
-import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
-import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
 import { enforceDeliveryPolicy } from './delivery.js';
 import { providerRequestContext } from './http.js';
@@ -75,7 +61,7 @@ import { applyLanguageConfig } from './languages.js';
 // y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
 // BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
 // /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
-// para la IP del servidor (BINGEBOX_CF_CLEARANCE), sin ella no aporta.
+// para la IP del servidor, sin ella no aportan.
 // ZXCStream descubre su backend por los portales (base cacheada 10 min),
 // pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
 // entre despliegues, así que puede dejar de aportar sin aviso.
@@ -104,9 +90,6 @@ export function providerConfigHints(env = process.env) {
   // hace falta panel ni configuración manual: el workflow de despliegue los
   // fija solo si existe el secreto en el repositorio (scripts/beamup-env.js).
   const how = 'opcional; si el despliegue lo tiene como secreto del repo se fija solo';
-  if (!String(env.BINGEBOX_CF_CLEARANCE || '').trim()) {
-    hints.push({ provider: 'bingebox', env: 'BINGEBOX_CF_CLEARANCE', note: 'cookie cf_clearance de Cloudflare, atada a la IP del servidor: sin ella el sitio responde 403', how });
-  }
   if (!String(env.MOANATV_PASS || '').trim()) {
     hints.push({ provider: 'moanatv', env: 'MOANATV_PASS', note: 'pase anti-bot de ~2 h: sin él solo responde el servidor Levi', how });
   }
@@ -134,10 +117,6 @@ export function providerIdHints() {
       note: 'solo con slug o enlace de ficha (`gnulahd:<slug>`, `https://ww3.gnulahd.nu/ver/<slug>/`); no se busca por IMDb',
     },
     {
-      provider: 'mp4hydra',
-      note: 'solo películas por diseño: en series devuelve [] sin consultar la red',
-    },
-    {
       provider: 'vestroiakr',
       note: 'blog polaco: con IMDb/TMDb casa por el feed de Blogger y exige que el post nombre el título pedido; con `vestroiakr:<slug>` o la URL del post va directo',
     },
@@ -150,17 +129,12 @@ export function providerIdHints() {
 
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
-  dramahq: resolveDramaHQ,
   movy: resolveMovy,
   oneflow: resolveOneFlow,
-  mp4hydra: resolveMp4Hydra,
-  tungtube: resolveTungTube,
   moviebox: resolveMovieBox,
   cuevana3k: resolveCuevana3K,
   homecine: resolveHomeCine,
-  cuevana: resolveCuevana,
   vidsrc: resolveVidSrc,
-  '2embed': resolveTwoEmbed,
   cinejoy: resolveCinejoy,
   cinemaos: resolveCinemaOsExtra,
   svstream: resolveSvStreamExtra,
@@ -169,28 +143,18 @@ export const EXTRA_PROVIDERS = {
   framextv: resolveFrameXTV,
   mapple: resolveMapple,
   cinesrc: resolveCineSrc,
-  zoryva: resolveZoryva,
   unlimplay: resolveUnlimplay,
   moanatv: resolveMoanaTV,
-  chillflix: resolveChillflix,
-  kissbae: resolveKissbae,
-  bingebox: resolveBingeBox,
-  zxcstream: resolveZxcStream,
   bikiniflix: resolveBikiniflix,
   movienerds: resolveMovieNerds,
   vixsrc: resolveVixsrc,
   vidprime: resolveVidprime,
-  vidspark: resolveVidspark,
-  vidnest: resolveVidnest,
   poseidonhd: resolvePoseidonHD,
-  pelisplus: resolvePelisPlus,
   lamovie: resolveLaMovie,
   entrepeliculas: resolveEntrePeliculas,
   megadede: resolveMegaDede,
-  sololatino: resolveSoloLatino,
   cinecalidad: resolveCineCalidad,
   pelis182: resolvePelis182,
-  seriesflix: resolveSeriesFlix,
   hackstore: resolveHackstore,
   vimeus: resolveVimeus,
   vestroiakr: resolveVestroiakr,

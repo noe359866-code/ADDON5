@@ -110,7 +110,7 @@ test('CinemaOS y SvStream quedan registrados como extra sin perder su rol de pri
 test('el diagnóstico explica qué proveedores exigen su propio ID', () => {
   const hints = providerIdHints();
   const byProvider = new Map(hints.map((hint) => [hint.provider, hint.note]));
-  for (const name of ['uniquestream', 'gnulahd', 'mp4hydra']) {
+  for (const name of ['uniquestream', 'gnulahd', 'bajeczki24']) {
     assert.ok(byProvider.has(name), `falta la pista de ${name}`);
     assert.match(byProvider.get(name), /solo/);
   }
