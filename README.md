@@ -73,38 +73,52 @@ ninguna variable —la app reconstruye sola el dominio público de Beamup
 la petición (ver `requestOrigin` en `src/index.js`). El workflow ejecuta las
 pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 
-**Variables en Beamup (p. ej. `DEBUG_TOKEN`).** El panel de Beamup no tiene
-sección de variables de entorno, pero la app corre sobre Dokku y admite las
-dos vías siguientes, sin tocar el panel:
+**Variables en Beamup: no hay que tocar ningún panel.** El panel de Beamup no
+tiene sección de variables de entorno, así que el add-on **no depende de que
+fijes nada**: sin configuración arranca con los valores por defecto (los
+proveedores que necesitan un dato opcional —`TMDB_TOKEN`, `BINGEBOX_CF_CLEARANCE`,
+`MOANATV_PASS`…— simplemente se saltan y el resto sigue aportando; el `/debug`
+usa un token temporal del log de arranque). Si algún día quieres fijar alguna,
+la app corre sobre Dokku y el workflow **Desplegar en Beamup** ya lo hace solo:
 
-1. **Secreto de GitHub (recomendado para un token fijo).** Crea el secreto
-   `DEBUG_TOKEN` en Settings → Secrets and variables → Actions (un valor
-   largo y aleatorio). El workflow **Desplegar en Beamup** lo fija en la app
-   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…` y el push
-   posterior lo aplica. En el primer
-   despliegue la app aún no existe y el paso avisa: re-ejecuta el workflow
-   para fijarlo. El nombre `<app>` es el primer segmento del subdominio
-   (p. ej. `abc123-addon5` en `https://abc123-addon5.baby-beamup.club`).
-2. **Token temporal por arranque (sin configurar nada).** Si no hay
-   `DEBUG_TOKEN`, al arrancar el servidor genera uno efímero y lo imprime
-   una sola vez en su log (`[addon] token temporal de /debug…`). Cópialo
-   del log de la app en Beamup —o con
-   `ssh dokku@a.baby-beamup.club logs <app>`— y úsalo al momento, p. ej.:
+```text
+Settings → Secrets and variables → Actions
+  · un secreto por variable (TMDB_TOKEN, BINGEBOX_CF_CLEARANCE, MOANATV_PASS,
+    DEBUG_TOKEN, METRICS_TOKEN, VIMEUS_VIEW_KEY…), o
+  · un único secreto ADDON_ENV con líneas CLAVE=valor (acepta comentarios con #)
+```
 
-   ```bash
-   curl -H "Authorization: Bearer <token-del-log>" \
-     https://<tu-host>/debug/movie/tt0111161
-   ```
+En cada despliegue el paso «Fijar variables del add-on» reúne esos secretos con
+`node scripts/beamup-env.js` y los aplica con
+`dokku config:set --no-restart <app> …` **antes** del push, así que entran en
+esa misma versión. Los valores se enmascaran en el log (`::add-mask::`) y solo
+se imprimen los nombres; en el primer despliegue la app todavía no existe y el
+paso deja un aviso —re-ejecuta el workflow y quedan fijadas—. El nombre `<app>`
+es el primer segmento del subdominio (`abc123-addon5` en
+`https://abc123-addon5.baby-beamup.club`).
 
-   Rota en cada reinicio/despliegue. Quien tenga ese token puede usar
-   `/debug` hasta el siguiente arranque: no compartas el log con el token.
-
-El equivalente manual a mano (con tu clave SSH de Beamup ya registrada) es:
+Para verlas o fijarlas a mano (por ejemplo desde tu máquina, con tu clave SSH de
+Beamup ya registrada):
 
 ```bash
-ssh dokku@a.baby-beamup.club config:set <app> DEBUG_TOKEN=<token-largo>
+npm run beamup:env -- --file .env.beamup      # resumen: qué se fijaría (sin valores)
+BEAMUP_URL=https://<tu-host> BEAMUP_SSH_KEY=~/.ssh/id_ed25519 \
+  npm run beamup:env -- --apply               # aplica por SSH con dokku config:set
+ssh dokku@a.baby-beamup.club config:set <app> TMDB_TOKEN=<valor>
 # config:set reinicia la app salvo --no-restart; el token aplica al instante
 ```
+
+Y si prefieres no configurar `DEBUG_TOKEN`, sigue disponible el token temporal:
+al arrancar, el servidor genera uno efímero y lo imprime una sola vez en su log
+(`[addon] token temporal de /debug…`). Cópialo del log de la app
+(`ssh dokku@a.baby-beamup.club logs <app>`) y úsalo al momento:
+
+```bash
+curl -H "Authorization: Bearer <token-del-log>" \
+  https://<tu-host>/debug/movie/tt0111161
+```
+
+Rota en cada reinicio/despliegue: no compartas el log con el token.
 
 ### Local o Render
 
@@ -282,11 +296,12 @@ el primario, sin pagar la misma consulta dos veces.
 
 ## Resolución
 
-El primer resultado de `/stream` es siempre la invitación a la comunidad de
-Discord (`https://discord.gg/4kaAgKnCku`): «Únete a nuestro grupo de
-Discord», donde se puede pedir contenido. Después van los streams resueltos.
-Se antepone al responder (no entra en caché ni lo pisa la validación) y se
-puede desactivar o cambiar con `DISCORD_PROMO` / `DISCORD_INVITE_URL`.
+La lista de `/stream` empieza por una fuente real: **no lleva anuncios**. La
+invitación a la comunidad de Discord (`https://discord.gg/4kaAgKnCku`) es
+opcional y está **apagada por defecto** (`DISCORD_PROMO=1` la enciende, y
+`DISCORD_INVITE_URL` cambia el enlace): si se activa, se antepone al responder
+—no entra en caché ni la pisa la validación—, así que tampoco hay que esperar
+a que el resolver la filtre.
 
 **4movie**: consulta en paralelo solo Castle (`castle` / EARTH), STAR (`cb`) y
 Mars (`mars`, solo películas). Castle y Mars devolvieron HLS; STAR devolvió
@@ -419,9 +434,38 @@ primero y el resto después. Dominios oficiales `.org` y `.top` con failover
 automático (`MP4HYDRA_BASE` fija uno). Solo películas: las series devuelven
 lista vacía.
 
-Cada stream incluye `behaviorHints.notWebReady` y las cabeceras de
-reproducción requeridas. Antes de entregar, cada URL directa se sondea
-con un presupuesto corto (`STREAM_VALIDATE_MS`, 2 s) y sin seguir
+### Política de entrega (la misma para todos los proveedores)
+
+Todo lo que devuelve un proveedor —primario incluido— pasa por una única
+aduana antes de llegar a Stremio (`src/delivery.js`), para que la lista no
+mezcle criterios:
+
+- **Sin embeds**: cualquier `externalUrl` (página o reproductor de terceros)
+  se descarta; un proveedor que solo sabe dar un enlace no entrega nada.
+- **Sin anuncios**: se descartan los enlaces a redes de publicidad
+  (doubleclick, popads, propellerads, adsterra, exoclick…), las rutas de
+  anuncio (`/ads/`, `/preroll/`, `/promo/`…) y los streams cuyo nombre, título
+  o `filename` dicen «advertisement/commercial/pre-roll/sponsor/promo». Los
+  avances y muestras (`.trailer.`, `.sample.`…) tampoco se entregan, y una URL
+  que es una página (`/embed/`, `/watch/`, `.html`, `.json`…) se cae salvo que
+  tenga extensión de medio.
+- **Sin enlaces no entregables**: solo `http(s)`, sin credenciales y nunca a
+  la red interna (la misma guarda SSRF del `fetch`).
+- **`behaviorHints.notWebReady` se recalcula** con un criterio único: `true`
+  solo con DASH o con cabeceras que el navegador no puede enviar
+  (`Referer`, `Origin`, un `User-Agent` que no es de navegador…). Así Stremio
+  Web deja de ocultar HLS directos que sí puede reproducir.
+- **DASH al final** y anunciado en el nombre (`… · DASH`): el reproductor del
+  navegador no lo abre, así que nunca va delante de un HLS/MP4 equivalente.
+  `STREAM_DROP_DASH=1` los elimina del todo.
+- Las cabeceras de reproducción se sanean (fuera `Host`/`Range`/CRLF) y los
+  subtítulos solo se publican si su URL es pública, con `lang` siempre
+  presente.
+
+### Validación previa a la entrega
+
+Antes de entregar, cada URL directa se sondea con un presupuesto corto
+(`STREAM_VALIDATE_MS`, 3 s, 12 sondas en paralelo) y sin seguir
 redirecciones. Solo se entregan archivos compatibles servidos
 directamente: HLS, MKV, MP4 y demás contenedores son verificados por la
 sonda (magia de contenedor, playlist con segmento vivo o manifiesto
@@ -433,10 +477,16 @@ playlist sin segmentos o segmento caído), los que redirigen (cualquier
 `STREAM_KEEP_UNVERIFIED=1` los no verificados se conservan detrás de
 los verificados —para hosts que bloquean IPs de datacenter pero sirven
 bien al usuario final— y con `STREAM_ALLOW_REDIRECTS=1` se aceptan las
-redirecciones. Los embeds están prohibidos: cualquier `externalUrl` se
-descarta antes de entregar (en el resolver, vengan del primario o de un
-extra), así que un proveedor que solo sabe dar un enlace no entrega nada. Los archivos directos como MP4 o MKV se entregan sin
-un proxy del add-on cuando la fuente los publica directamente. El conjunto de
+redirecciones.
+
+**Último recurso** (defecto): si el modo estricto dejaría la lista *vacía*
+porque todos los candidatos son dudosos, se entregan esos dudosos en vez de
+nada —el muerto objetivo nunca entra por ahí—. Es lo que evita el «este
+título no da streams» cuando el CDN responde 403 a la IP del servidor pero
+sirve bien al dispositivo. `STREAM_STRICT_FALLBACK=0` lo desactiva.
+
+Los archivos directos como MP4 o MKV se entregan sin un proxy del add-on
+cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten el corte por proveedor de 7 s
 (`STREAM_PROVIDER_MAX_MS`).
@@ -717,8 +767,10 @@ proxy no conserva ningún host reconocible.
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
 | `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
-| `STREAM_VALIDATE_MS` | `2000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
+| `STREAM_VALIDATE_MS` | `3000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones, 12 en paralelo) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
 | `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
+| `STREAM_STRICT_FALLBACK` | `1` | Último recurso de la validación: si en modo estricto la lista quedaría vacía, se entregan los dudosos en vez de nada (los muertos objetivos nunca). `0` lo desactiva |
+| `STREAM_DROP_DASH` | `0` | Con `1`, los streams DASH (`.mpd`) no se entregan; por defecto se entregan al final y marcados, porque el reproductor del navegador no los abre |
 | `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |
 | `WEB_CONCURRENCY` | `1` | Workers del clúster (máx. 16): reparte el socket entre procesos para usar varias CPU. Cada worker tiene su propia caché/límites/métricas; el token de `/debug` se comparte |
 | `CACHE_MAX_CONCURRENT` | `64` | Resoluciones simultáneas de títulos distintos; por encima se sirve stale o se corta sin cachear (ver «resiliencia») |
@@ -772,7 +824,7 @@ proxy no conserva ningún host reconocible.
 | `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
-| `DISCORD_PROMO` | *(activo)* | `0` oculta la invitación a Discord que encabeza `/stream` |
+| `DISCORD_PROMO` | `0` | Con `1` se antepone la invitación a Discord al principio de `/stream` (por defecto está apagada: es un enlace que no reproduce y desplaza la primera fuente real) |
 | `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
 | `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxy de UniqueStream); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
@@ -893,9 +945,30 @@ El servidor está preparado para servir a muchos clientes a la vez:
 
 ```bash
 npm run check   # sintaxis de todos los módulos de src/
-npm test        # suite completa
+npm test        # suite completa (sin red)
 npm run verify  # ambas, como en CI
+npm run doctor -- tt0137523           # en vivo: qué aporta cada proveedor
+npm run doctor -- tt0944947:1:1 movy  # solo un proveedor y un episodio
 ```
+
+`npm run doctor` resuelve el título contra cada proveedor por separado y
+muestra streams, milisegundos y el motivo del vacío (variable sin configurar,
+presupuesto agotado, 403 del sitio, sin fuentes). Es la forma rápida de saber
+qué proveedor «no da streams» y por qué; el arranque del servidor avisa en el
+log de los que necesitan configuración (`BINGEBOX_CF_CLEARANCE`,
+`MOANATV_PASS`, `TMDB_TOKEN`) y `/api/metrics` desglosa `providerYield` por
+proveedor (llamadas, streams, vacíos y errores).
+
+En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
+Actions (que sí tiene salida a internet) para una película y una serie, y
+publica el informe como anotación del check run y artefacto descargable. Así se
+audita la aportación real de los 48 proveedores sin depender de la red local.
+
+Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb
+convierten con Cinemeta antes de rendirse (`chillflix`, `bingebox`, `kissbae`,
+`moanatv`, `zxcstream`, `cinesrc`, `movienerds`…). Sin esa conversión devolvían
+`[]` en 1 ms y no aportaban nada en la app real — es justo lo que detectó el
+doctor.
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de

@@ -13,9 +13,10 @@
 // falta una cookie cf_clearance válida para la IP y el User-Agent del
 // servidor (BINGEBOX_CF_CLEARANCE + BINGEBOX_UA). Sin ella, 403 y no se
 // entrega nada (sin embeds).
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { cinemetaMeta } from './tmdbmap.js';
+import { mediaFormat, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36';
@@ -95,24 +96,8 @@ function widthToLabel(width, height) {
 }
 
 async function fetchBinge(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 8388608);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { headers, timeoutMs, capBytes: 8388608, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
 }
 
 function cleanSubtitles(list, base) {
@@ -139,7 +124,10 @@ async function tryBingeboxDirect(target, opts) {
   const site = bingeboxBase(opts);
   const referer = `${site}/`;
   const timeoutMs = opts.bingeboxTimeoutMs || 3000;
-  const budgetMs = opts.bingeboxBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.bingeboxBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
   const clearance = String(opts.bingeboxCfClearance || process.env.BINGEBOX_CF_CLEARANCE || '').trim();
@@ -233,11 +221,13 @@ export async function resolveBingeBox(type, rawId, opts = {}) {
     episode = site.episode;
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb: sin esto devolvía [] con cualquier ID de Stremio.
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 

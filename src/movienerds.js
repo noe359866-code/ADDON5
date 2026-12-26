@@ -12,7 +12,7 @@
 // aguas arriba (vidzee-*, cinejoy-*, vidrock-*): se entregan tal cual por
 // el proxy (playlists limpias), con muestras de mejor calidad primero.
 // Sin filas utilizables se devuelve [] (nunca el embed).
-import { fetchJson, mediaFormat, publicUrl, streamOf, streamDisplayName, knownHeightLabel, normalizeSubtitles } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, mediaFormat, providerDeadlineAt, publicUrl, streamOf, streamDisplayName, knownHeightLabel, normalizeSubtitles } from './provider-common.js';
 import { parsePrefixedId } from './genericids.js';
 import { cinemetaMeta } from './tmdbmap.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
@@ -62,7 +62,10 @@ async function identityOf(generic, opts) {
     if (token.startsWith('ey')) headers.Authorization = `Bearer ${token}`;
     else url.searchParams.set('api_key', token);
     const details = await fetchJson(url.href, {
-      headers, timeoutMs: opts.movienerdsTimeoutMs || 6000, fetchImpl: opts.fetchImpl, trace: opts.trace,
+      headers,
+      timeoutMs: cappedTimeoutMs(opts.movienerdsTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
+      fetchImpl: opts.fetchImpl,
+      trace: opts.trace,
     }).catch(() => null);
     const title = String(details?.title || details?.name || '').trim();
     const yearMatch = String(details?.release_date || details?.first_air_date || '').match(/\d{4}/);
@@ -162,7 +165,12 @@ export async function resolveMovieNerds(type, rawId, opts = {}) {
     Accept: 'application/json',
   };
   const data = await fetchJson(`${apiBase}/api/stream?${params}`, {
-    headers, timeoutMs: opts.movienerdsTimeoutMs || 6000, fetchImpl: opts.fetchImpl, trace: opts.trace,
+    headers,
+    // Acotado al deadline del resolver: sin esto la petición seguía viva
+    // después de que su proveedor ya estuviera cortado.
+    timeoutMs: cappedTimeoutMs(opts.movienerdsTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
   }).catch(() => null);
   const rows = extractMovieNerdsSources(data, apiBase);
   if (!rows.length) return [];

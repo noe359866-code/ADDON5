@@ -13,10 +13,11 @@
 //     Los enlaces piden Referer/Origin del reproductor al reproducir.
 // El backend rota nombres/salt: los valores de aquí son la última
 // versión pública; si el token deja de validarse no se entrega nada.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { formatOf, publicUrl, streamOf } from './provider-common.js';
+import { cinemetaMeta } from './tmdbmap.js';
+import { formatOf, providerDeadlineAt, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:zxcstream\.(?:com|xyz)|zxcprime\.xyz)\/(?:player\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
@@ -96,29 +97,8 @@ function heightOf(label) {
 }
 
 async function fetchZxc(url, { method = 'GET', headers = {}, body, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const init = { method, headers, signal: controller.signal };
-    if (body !== undefined) init.body = body;
-    const res = await fetchGuarded(String(url), init, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 4194304);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return {
-      status: res.status, ok: res.status >= 200 && res.status < 300,
-      text, json: payload, finalUrl: String(res.url || url),
-    };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, headers, body, timeoutMs, capBytes: 4194304, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, finalUrl: res.url };
 }
 
 function sha512Slice64(data) {
@@ -270,7 +250,10 @@ async function fetchServerLinks(base, server, target, meta, tokenData, referer, 
 
 async function tryZxcDirect(target, opts) {
   const timeoutMs = opts.zxcTimeoutMs || 3000;
-  const budgetMs = opts.zxcBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.zxcBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const remainingMs = () => budgetMs - (Date.now() - startedAt);
   const cappedRequest = () => ({ ...request, timeoutMs: Math.min(timeoutMs, Math.max(1, remainingMs())) });
@@ -357,12 +340,13 @@ export async function resolveZxcStream(type, rawId, opts = {}) {
     episode = site.episode;
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     imdbId = generic.imdbId || '';
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb (lo que manda Stremio) para no devolver [] siempre.
+    tmdbId = generic.tmdbId || (imdbId ? String((await cinemetaMeta(kind, imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 

@@ -262,6 +262,93 @@ export async function readTextTruncated(res, maxBytes = MAX_BODY_BYTES) {
   return (await readBytesTruncated(res, maxBytes)).toString('utf8');
 }
 
+// Cookies de `Set-Cookie` de una respuesta, en crudo y normalizadas. Stubs
+// de prueba sin cabeceras devuelven [].
+function setCookieLinesOf(res) {
+  const headers = res?.headers;
+  try {
+    if (typeof headers?.getSetCookie === 'function') {
+      const lines = headers.getSetCookie();
+      if (Array.isArray(lines) && lines.length) return lines.map((line) => String(line));
+    }
+  } catch { /* cae a la cabecera combinada */ }
+  try {
+    const combined = typeof headers?.get === 'function' ? headers.get('set-cookie') : '';
+    return combined ? [String(combined)] : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Transporte acotado común de los proveedores que necesitan la respuesta tal
+ * cual (status, cabeceras, cookies o bytes cifrados) en vez del parseo de
+ * fetchText/postJson. Concentra el patrón que cada proveedor copiaba a mano:
+ * timeout propio acotado al deadline del resolver, señal del contexto (para
+ * que el presupuesto aborte el fetch en vuelo), tope de cuerpo y nunca
+ * lanzar. Devuelve null si no hay respuesta o falla la red.
+ *
+ * `{ status, ok, text, json, bytes, cookies, setCookies, url, headers }`
+ *  - text/json: cuerpo como texto y su parseo (json: false lo omite).
+ *  - bytes: solo con `binary: true` (WASM, respuestas cifradas).
+ *  - cookies: `a=1; b=2` listo para la cabecera Cookie.
+ */
+export async function guardedFetch(url, {
+  method = 'GET',
+  body,
+  headers = {},
+  timeoutMs = 3000,
+  capBytes = MAX_BODY_BYTES,
+  fetchImpl = globalThis.fetch,
+  trace,
+  signal,
+  deadlineAt,
+  binary = false,
+  json = true,
+} = {}) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  if (typeof doFetch !== 'function') return null;
+  let budget = Math.max(1, Number(timeoutMs) || 1);
+  if (Number.isFinite(deadlineAt)) budget = Math.min(budget, deadlineAt - Date.now());
+  // Sin margen restante no se lanza la petición: gastaría un fetch que el
+  // presupuesto del proveedor va a abortar de todos modos.
+  if (!(budget > 0)) return null;
+  const controller = new AbortController();
+  const cleanupAbort = relayAbortSignal(signal || currentProviderSignal(), controller);
+  const timer = setTimeout(() => controller.abort(), budget);
+  if (typeof timer.unref === 'function') timer.unref();
+  try {
+    const init = { method, headers, signal: controller.signal };
+    if (body !== undefined) init.body = body;
+    const res = await fetchGuarded(String(url), init, { fetchImpl: doFetch });
+    if (!res || typeof res.status !== 'number') return null;
+    const raw = binary ? await readBytesTruncated(res, capBytes) : await readTextTruncated(res, capBytes);
+    const text = binary ? '' : String(raw);
+    let payload = null;
+    if (!binary && json && text) {
+      try { payload = JSON.parse(text); } catch { payload = null; }
+    }
+    const setCookies = setCookieLinesOf(res);
+    return {
+      status: res.status,
+      ok: res.status >= 200 && res.status < 300,
+      text,
+      json: payload,
+      ...(binary ? { bytes: raw } : {}),
+      setCookies,
+      cookies: setCookies.map((line) => line.split(';')[0].trim()).filter(Boolean).join('; '),
+      url: String(res.url || url),
+      headers: res.headers,
+    };
+  } catch (error) {
+    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
+    return null;
+  } finally {
+    cleanupAbort();
+    clearTimeout(timer);
+  }
+}
+
 // Devuelve { text, status, url, headers } o null. Nunca lanza.
 export async function fetchText(url, opts = {}) {
   const {

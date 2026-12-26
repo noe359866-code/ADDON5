@@ -10,9 +10,9 @@
 // sale no se entrega nada: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). El host bloquea datacenters, así que en CI puede
 // venir vacío; en residencial funciona.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { parsePrefixedId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { providerDeadlineAt, publicUrl, streamOf } from './provider-common.js';
 import { normalizeLanguage } from './languages.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?unlimplay\.com\/f\/embed\/(movie|tv)\/(tt\d{6,12})(?:\/(\d{1,4})\/(\d{1,4}))?/i;
@@ -173,24 +173,8 @@ export function extractProviderUrls(html, embedUrl) {
 // ——— Extracción por proveedor vía /f.php?_hlsextract=1 ———
 
 async function fetchUlp(url, { method = 'GET', headers = {}, body, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 4194304);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, headers, body, timeoutMs, capBytes: 4194304, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
 }
 
 function unlimplayFormat(url) {
@@ -209,7 +193,10 @@ function unlimplayFormat(url) {
 async function tryUnlimplayDirect(target, opts) {
   const base = unlimplayBase(opts);
   const timeoutMs = opts.unlimplayTimeoutMs || 3000;
-  const budgetMs = opts.unlimplayBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.unlimplayBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const embedUrl = unlimplayUrl(base, target.imdbId, target.kind, target.season, target.episode);
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };

@@ -12,11 +12,11 @@
 // Servidores en orden: Nebula, Storm, Frost, Breeze, Rain, Mist. Si nada
 // sale no se entrega nada: el resolver descarta cualquier externalUrl
 // (embeds prohibidos). Los IDs IMDb pasan por Cinemeta.
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { constants, createCipheriv, createDecipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 import { cinemetaMeta } from './tmdbmap.js';
 import { parseGenericId } from './genericids.js';
-import { publicUrl, streamOf } from './provider-common.js';
+import { providerDeadlineAt, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?cinesrc\.st\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36';
@@ -80,24 +80,8 @@ export function cinesrcUrl(base, tmdbId, kind, season, episode) {
 // ——— Transporte POST acotado (el resto del repo corre en GET) ———
 
 async function fetchCs(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { method, body, headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 2097152);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, { method, body, headers, timeoutMs, capBytes: 2097152, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
 }
 
 async function fetchTextCs(url, opts, headers) {
@@ -229,7 +213,10 @@ function cinesrcQuality(entry) {
 async function tryCineSrcDirect(target, opts) {
   const base = cineSrcBase(opts);
   const timeoutMs = opts.cineSrcTimeoutMs || 3000;
-  const budgetMs = opts.cineSrcBudgetMs || 7000;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.cineSrcBudgetMs || 7000, providerDeadlineAt(opts, 7000) - Date.now()));
   const startedAt = Date.now();
   const embedUrl = cinesrcUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };

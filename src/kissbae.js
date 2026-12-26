@@ -12,10 +12,11 @@
 //     a veces cifrado AES-256-GCM).
 // KissBae solo indexa la temporada 1: temporada > 1 no entrega nada.
 // Sin fuentes directas no entrega nada (embeds prohibidos).
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
-import { formatOf, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { cinemetaMeta } from './tmdbmap.js';
+import { formatOf, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?kissbae\.com\/(?:movie|watch|tv)\/([a-z0-9][a-z0-9-]*)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -74,34 +75,15 @@ function hlsAttributes(line) {
 }
 
 async function fetchKiss(url, { headers = {}, timeoutMs = 3000, fetchImpl, trace, deadlineAt } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  if (Number.isFinite(deadlineAt)) {
-    timeoutMs = Math.min(timeoutMs, deadlineAt - Date.now());
-    if (timeoutMs <= 0) return null;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { headers: { 'User-Agent': UA, ...headers }, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 8388608);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    let cookies = '';
-    try {
-      const setCookie = typeof res.headers?.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-      cookies = (Array.isArray(setCookie) ? setCookie : [])
-        .map((line) => String(line).split(';')[0].trim()).filter(Boolean).join('; ');
-    } catch { cookies = ''; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload, cookies };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await guardedFetch(url, {
+    headers: { 'User-Agent': UA, ...headers },
+    timeoutMs,
+    deadlineAt,
+    capBytes: 8388608,
+    fetchImpl,
+    trace,
+  });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, cookies: res.cookies };
 }
 
 function cleanSubtitles(list, base) {
@@ -380,7 +362,10 @@ async function embedEntries(embedUrl, target, request) {
 async function tryKissbaeDirect(target, opts) {
   const site = kissbaeBase(opts);
   const timeoutMs = opts.kissbaeTimeoutMs || 3000;
-  const budgetMs = opts.kissbaeBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.kissbaeBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, opts, deadlineAt: startedAt + budgetMs };
   const entries = [];
@@ -462,11 +447,14 @@ export async function resolveKissbae(type, rawId, opts = {}) {
     if (type === 'series') { kind = 'series'; season = 1; episode = site.episode ?? 1; }
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb: KissBae resuelve por TMDb, así que sin esta conversión no
+    // aportaba nada con los IDs IMDb que manda Stremio.
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId && !slug) return [];
   // KissBae solo indexa la primera temporada.

@@ -274,18 +274,33 @@ function toStreams(server, data, generic) {
 
 /** Extractor directo de VidNest; sin directos utilizables devuelve []. */
 export async function resolveVidnest(type, rawId, opts = {}) {
-  const deadlineAt = providerDeadlineAt(opts, 10000);
+  const hardDeadline = providerDeadlineAt(opts, 10000);
+  // Margen blando: sus 11 backends van en paralelo y cada uno puede encadenar
+  // descubrimiento de secreto + reintento. Si se agota el presupuesto entero
+  // (7 s), el resolver descarta el resultado aunque llegue: por eso devuelve
+  // lo que tenga ~1 s antes del corte en vez de esperar al backend más lento.
+  const deadlineAt = Math.max(Date.now() + 200, hardDeadline - 1200);
   const generic = parseVidnestId(rawId, type);
   if (!generic || generic.slug) return [];
   const tmdbId = await tmdbOf(generic, opts);
   if (!tmdbId || leftMs(deadlineAt) <= 0) return [];
+  const collected = [];
   const jobs = Object.entries(SERVER_SEGMENTS).map(async ([server, segment]) => {
     try {
       const data = await fetchServerData(segment, generic, tmdbId, opts, deadlineAt);
-      return toStreams(server, data, generic);
-    } catch {
-      return [];
-    }
+      const list = toStreams(server, data, generic);
+      if (list.length) collected.push(...list);
+    } catch { /* siguiente servidor */ }
   });
-  return (await Promise.all(jobs)).flat().slice(0, MAX_STREAMS);
+  let timer;
+  const soft = new Promise((resolveSoft) => {
+    timer = setTimeout(() => resolveSoft(false), Math.max(1, leftMs(deadlineAt)));
+    timer.unref?.();
+  });
+  try {
+    await Promise.race([Promise.allSettled(jobs).then(() => true), soft]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return collected.slice(0, MAX_STREAMS);
 }

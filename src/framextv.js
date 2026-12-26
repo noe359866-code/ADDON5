@@ -14,7 +14,7 @@
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { USER_AGENT } from './http.js';
-import { fetchJson, mediaFormat, normalizeSubtitles, publicUrl, qualityOf, streamOf } from './provider-common.js';
+import { fetchJson, mediaFormat, normalizeSubtitles, providerDeadlineAt, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?framextv\.app\/(watch|movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const FRAMEX_FALLBACK = ['sparky', 'bowler', 'titan', 'giant', 'super_barbarian', 'executioner', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
@@ -96,7 +96,10 @@ async function tryFramextvDirect(target, opts) {
   const apiBase = framextvApiBase(opts);
   const siteBase = framextvSiteBase(opts);
   const timeoutMs = opts.framextvTimeoutMs || 2500;
-  const budgetMs = opts.framextvBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.framextvBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
   const remainingMs = () => budgetMs - (Date.now() - startedAt);
   const headers = { 'User-Agent': USER_AGENT, Referer: `${siteBase}/`, Origin: siteBase };

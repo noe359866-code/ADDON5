@@ -9,9 +9,10 @@
 // responde un par de fuentes «advertise» (playbackToken con scope
 // advertise); eso se descarta siempre — sin fuentes reales no se entrega
 // nada (sin embeds).
-import { fetchGuarded, readTextTruncated } from './http.js';
+import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
-import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
+import { cinemetaMeta } from './tmdbmap.js';
+import { mediaFormat, providerDeadlineAt, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?chillflix\.(?:lol|pw)\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -74,31 +75,9 @@ export function isAdvertisePayload(payload) {
   } catch { return false; }
 }
 
-async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000, fetchImpl, trace } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
-  try {
-    const res = await fetchGuarded(String(url), { method, headers, signal: controller.signal }, { fetchImpl: doFetch });
-    if (!res || typeof res.status !== 'number') return null;
-    let text = '';
-    text = await readTextTruncated(res, 4194304);
-    let payload = null;
-    try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-    let cookies = '';
-    try {
-      const setCookie = typeof res.headers?.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-      cookies = (Array.isArray(setCookie) ? setCookie : [])
-        .map((line) => String(line).split(';')[0].trim()).filter(Boolean).join('; ');
-    } catch { cookies = ''; }
-    return { status: res.status, ok: res.status >= 200 && res.status < 300, text, json: payload, cookies };
-  } catch (error) {
-    if (Array.isArray(trace)) trace.push(`fetch ${error?.message || error} ${url}`);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+async function fetchChill(url, { method = 'GET', headers = {}, timeoutMs = 3000, fetchImpl, trace, deadlineAt } = {}) {
+  const res = await guardedFetch(url, { method, headers, timeoutMs, deadlineAt, capBytes: 4194304, fetchImpl, trace });
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, cookies: res.cookies };
 }
 
 function cleanHeaders(value) {
@@ -144,9 +123,16 @@ function payloadStreams(payload, target, base) {
 async function tryChillflixDirect(target, opts) {
   const base = chillflixBase(opts);
   const timeoutMs = opts.chillflixTimeoutMs || 3000;
-  const budgetMs = opts.chillflixBudgetMs || 6500;
+  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
+  // había descartado su resultado, y sus streams no llegaban nunca.
+  const budgetMs = Math.max(0, Math.min(opts.chillflixBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
   const startedAt = Date.now();
-  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
+  // Cada petición se acota al presupuesto restante (no solo entre intentos):
+  // el bucle hacía 1 sesión + 5 intentos de hasta 3 s y se pasaba del corte,
+  // así que su resultado siempre llegaba tarde y se descartaba.
+  const deadlineAt = startedAt + budgetMs;
+  const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace, deadlineAt };
   const embedUrl = chillflixEmbedUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const type = target.kind === 'series' ? 'tv' : 'movie';
   const tail = `type=${type}&tmdbId=${encodeURIComponent(target.tmdbId)}`
@@ -194,11 +180,14 @@ export async function resolveChillflix(type, rawId, opts = {}) {
 
   if (!tmdbId) {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // Stremio manda IDs IMDb: sin esta conversión el proveedor no aportaba
+    // NUNCA con la app (devolvía [] sin tocar la red por falta de tmdbId).
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 
