@@ -19,6 +19,10 @@ name: Desplegar en Beamup
 # acaba de pasar las pruebas; workflow_dispatch sigue disponible para reintentos.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'arena/**'
 
 permissions:
   contents: read
