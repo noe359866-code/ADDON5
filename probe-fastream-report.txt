@@ -1,10 +1,18 @@
-file:///home/runner/work/ADDON5/ADDON5/scripts/probe-fastream-tmp.mjs:3
-import { probeStreamDetailed } from '../src/validate.js';
-         ^^^^^^^^^^^^^^^^^^^
-SyntaxError: The requested module '../src/validate.js' does not provide an export named 'probeStreamDetailed'
-    at ModuleJob._instantiate (node:internal/modules/esm/module_job:226:21)
-    at async ModuleJob.run (node:internal/modules/esm/module_job:335:5)
-    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
-    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+MASTER ORIGINAL https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=2K4ksdANEKlAbR442LYyfpJpcC1dzVrwbgAVlYL_pQg&s=1798276124&e=43200&v=222282&i=0.3&sp=0
+FETCH https://fastream.to/embed-lg1pxvbvk7s7.html -> 200 location=-
+FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 200 location=-
+PLAYLIST https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
+#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
+https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1225270,RESOLUTION=852x480,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
+https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0
 
-Node.js v22.24.0
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=32273,RESOLUTION=640x360,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/iframes-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0"
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=57184,RESOLUTION=852x480,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/iframes-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0"
+
+EXTRACTO {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
+FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=2K4ksdANEKlAbR442LYyfpJpcC1dzVrwbgAVlYL_pQg&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 403 location=-
+VALIDADOR master original: inconclusive
+FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=LJheaqvR6P9yg8qMMuv4-eMON6KD5vN5TEgHeTuznJM&s=1798276124&e=43200&v=222282&i=0.3&sp=0 -> 403 location=-
+VALIDADOR extractor: inconclusive
