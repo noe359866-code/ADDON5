@@ -14,6 +14,15 @@ const get = async (url, init = {}) => {
   }
 };
 const clean = (value) => String(value || '').replace(/&amp;/g, '&').replace(/&#0?38;/g, '&').slice(0, 500);
+const paramsOf = (value) => {
+  try {
+    return [...new URL(value).searchParams.entries()]
+      .filter(([key]) => ['trembed', 'trid', 'trtype'].includes(key))
+      .map(([key, val]) => `${key}=${val}`).join('&');
+  } catch { return ''; }
+};
+const optionLabels = (html) => [...String(html).matchAll(/href=["']#options-(\d+)["'][\s\S]*?<span class=["']server["']>([\s\S]*?)<\/span>/gi)]
+  .map((m) => `${m[1]}:${clean(m[2].replace(/<[^>]+>/g, ' '))}`).join('|');
 const snippets = (html) => String(html).split(/\r?\n/).filter((line) => /trembed|data-post|options-|trid|trtype|iframe|admin-ajax|capitulo|fastream/i.test(line)).slice(0, 35).map((line) => clean(line));
 const trembedUrls = (html, pageUrl) => {
   const raw = [...String(html).matchAll(/https?:\/\/[^\s"'<>]+|\?trembed=[^\s"'<>]+/gi)]
@@ -32,12 +41,15 @@ const reportPage = async (name, url, init) => {
   console.log(`TREMBED_CONTEXT ${JSON.stringify((page.text.match(/.{0,120}trembed.{0,300}/gi) || []).slice(0, 8))}`);
   const trembed = trembedUrls(page.text, url);
   console.log(`TREMBED ${JSON.stringify(trembed)}`);
+  console.log(`TREMBED_PARAMS ${trembed.map(paramsOf).join(' | ')}`);
+  console.log(`OPTIONS ${optionLabels(page.text)}`);
   const post = (page.text.match(/data-post=["'](\d+)["']/) || [])[1];
   console.log(`DATA_POST ${post || 'no'}`);
   return { page, trembed, post };
 };
 const probeEmbed = async (embedUrl, pageUrl) => {
   console.log(`\nEMBED ${embedUrl}`);
+  console.log(`EMBED_PARAMS ${paramsOf(embedUrl)}`);
   const embedPage = await get(embedUrl, { headers: { Referer: pageUrl } });
   console.log(`EMBED_PAGE -> ${embedPage.status} ${embedPage.type} len=${embedPage.text.length} ${embedPage.error || ''}`);
   for (const line of snippets(embedPage.text)) console.log(`EMBED_HTML ${clean(line)}`);
