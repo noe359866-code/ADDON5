@@ -1,20 +1,17 @@
-DIRECT MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=civkW7W09F1gtXsawkP5_cMUA2Gir0dlWgdLv6q5NfE&s=1798276220&e=43200&v=222554&i=0.3&sp=0
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=civkW7W09F1gtXsawkP5_cMUA2Gir0dlWgdLv6q5NfE&s=1798276220&e=43200&v=222554&i=0.3&sp=0 -> 403
-DIRECT VERDICT inconclusive
-CAPTURE FETCH https://fastream.to/embed-lg1pxvbvk7s7.html -> 200
-CAPTURED MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0
-CAPTURE FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0 -> 200
-CAPTURE PLAYLIST #EXTM3U
+FETCH https://fastream.to/embed-lg1pxvbvk7s7.html -> 200
+MASTER https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0
+FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0 -> 200
+PLAYLIST #EXTM3U
 #EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=597770,RESOLUTION=640x360,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
-https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/index-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0
+https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/index-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0
 #EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1225270,RESOLUTION=852x480,FRAME-RATE=23.974,CODECS="avc1.64001e,mp4a.40.2"
-https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0
+https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0
 
-#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=32273,RESOLUTION=640x360,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/iframes-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0"
-#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=57184,RESOLUTION=852x480,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/iframes-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0"
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=32273,RESOLUTION=640x360,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_l/iframes-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0"
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=57184,RESOLUTION=852x480,CODECS="avc1.64001e",URI="https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/iframes-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0"
 
-EXTRACTED {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_,l,n,.urlset/master.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0 -> 403
-CAPTURED MASTER VERDICT inconclusive
-FETCH https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=QH6ACPkgN2KRYZWiJ0k82QonmnDimrlmps53QHHx2H8&s=1798276221&e=43200&v=222554&i=0.3&sp=0 -> 403
-EXTRACTED VERDICT inconclusive
+EXTRACTED {"url":"https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0","label":"Fastream","height":480,"referer":"https://fastream.to/"}
+PROBE master https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0 -> 403
+VERDICT master: inconclusive
+PROBE embed https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8?t=f3n6tlY1HVN0YUDd0jDZeKQrJyF1lbFBZ2wFsOnCABg&s=1798276270&e=43200&v=222683&i=0.3&sp=0 -> 403
+VERDICT embed: inconclusive
