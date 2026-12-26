@@ -106,7 +106,7 @@ export function parseLanguageConfig(value) {
 
 // Afinidad de las fuentes latinas: su audio es español doblado salvo que
 // el servidor concreto diga otra cosa (Unlimplay «subtitulado» = inglés).
-const LATINO_AFFINITY = /^(?:Unlimplay|Cuevana3K|HomeCine|Cuevana3|GnulaHD|PoseidonHD|PelisPlus|LaMovie|EntrePeliculas|MegaDede|SoloLatino|CineCalidad|SeriesFlix)\b/i;
+const LATINO_AFFINITY = /^(?:Unlimplay|Cuevana3K|HomeCine|GnulaHD|PoseidonHD|LaMovie|Pelispanda|EntrePeliculas|MegaDede|CineCalidad)\b/i;
 
 // Palabras que delatan el idioma en un nombre/título ya montado.
 const LABEL_HINTS = [

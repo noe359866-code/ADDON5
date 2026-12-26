@@ -18,7 +18,8 @@ import { resolveVixsrc } from './vixsrc.js';
 import { resolveVidprime } from './vidprime.js';
 import { resolvePoseidonHD } from './poseidonhd.js';
 import { resolveLaMovie } from './lamovie.js';
-import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
+import { resolvePelispanda } from './pelispanda.js';
+import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
 import { resolveVimeus } from './vimeus.js';
@@ -38,45 +39,24 @@ import { enforceDeliveryPolicy } from './delivery.js';
 import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
-// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
-// MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales. Los latinos
-// (Cuevana3K, HomeCine, Cuevana3) buscan por título y extraen los hosts de
-// sus embeds (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su
-// cadena RCP y 2Embed extrae el medio directo de su página. Cyneva entra en
-// el fan-out con un adaptador (resolveCynevaExtra) que reutiliza su API
-// JSON con IDs genéricos, sin duplicar al primario cuando el ID ya es
-// cyneva:. Kaizoku y FrameXTV extraen HLS/MP4 de sus APIs JSON; Cinejoy,
-// el HLS de su puerta wing; Mapple, el de sus hosters tras sesión con PoW.
-// CineSrc, Zoryva y Unlimplay vuelven con extractores directos de su
-// reproductor (server actions de Next.js en CineSrc, /api/extract en
-// Zoryva, /f.php?_hlsextract=1 en Unlimplay): sin medio directo no
-// entregan nada. Cualquier externalUrl que otro proveedor genere como
-// respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
-// Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
-// entienden. MoanaTV extrae de su API stream.lfmx.app (tokens por servidor
-// + Levi vía Rivestream con doblajes etiquetados; sin pase anti-bot solo
-// responde Levi) y Chillflix de /api/stream-cache y /api/cinepro/sources
-// de chillflix.pw, descartando la respuesta señuelo «advertise».
-// KissBae resuelve vía VidBolt por TMDB (token de página → /api/resolve)
-// y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
-// BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
-// /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
-// para la IP del servidor, sin ella no aportan.
-// ZXCStream descubre su backend por los portales (base cacheada 10 min),
-// pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
-// entre despliegues, así que puede dejar de aportar sin aviso.
-// VidLy y VidLux, con sus cifrados). Solo temporada 1.
-// Nuevos (investigación 2026-12-25): VixSrc (API TMDB + embed firmado),
-// VidPrime y VidSpark (API vidora; VidSpark con clave rotativa
-// redescubierta) y VidNest (agregador cifrado AES-GCM con 11 backends y
-// secreto rotativo). Ninguno ejecuta código de terceros: todo es
-// fetch + parseo/descifrado propio, con presupuestos del resolver.
-// Latinos/castellano nuevos (2026-12-25): PoseidonHD (Next.js, TMDB en URL y
-// videos por idioma en __NEXT_DATA__ → player.php/r.php → hostextract),
-// PelisPlus (búsqueda por título; servidores li.playurl y #link_url) y
-// LaMovie (API JSON wp-api/v1 con score título+año). Solo entregan
-// Latino/Castellano con medio directo; el extractor StreamWish de
-// hostextract (familia JWPlayer empaquetado) los alimenta a todos.
+// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Todos
+// extraen HLS/MP4 reales: Movy, 1Flow, MovieBox, 7Movies, VidPrime, VixSrc,
+// Kaizoku, FrameXTV y MovieNerds desde sus APIs JSON; Cinejoy, Mapple y
+// Bikiniflix desde sus portales de media; los latinos (Cuevana3K, HomeCine,
+// PoseidonHD, LaMovie, Pelispanda, EntrePeliculas, MegaDede, CineCalidad,
+// Pelis182, Hackstore, Vimeus) buscan por título y extraen los hosts de sus
+// embeds (StreamWish/vimeos, VOE, FileMoon, Fastream…) con hostextract;
+// VidSrc sigue su cadena RCP, Unlimplay su /f.php?_hlsextract=1 y CineSrc las
+// server actions de Next.js. Cyneva, CinemaOS y SvStream entran también con
+// adaptadores que reutilizan su API con IDs genéricos, sin duplicar al
+// primario. Cualquier externalUrl que otro proveedor genere como respaldo se
+// descarta antes de entregar (ver el filtro tras el dedupe): parsean el ID
+// genérico por su cuenta y devuelven [] sin red si no lo entienden.
+// MoanaTV extrae de su API stream.lfmx.app (tokens por servidor + Levi vía
+// Rivestream con doblajes etiquetados; sin pase anti-bot solo responde Levi).
+// Vestroia y Bajeczki24 (catálogos polacos de Blogspot) van apagados por
+// defecto. Ninguno ejecuta código de terceros: todo es fetch + parseo y
+// descifrado propios, con presupuestos del resolver.
 // Proveedores que solo aportan con configuración extra (cookie anti-bot,
 // contraseña de su API, clave de TMDb): sin ella devuelven [] POR DISEÑO, no
 // porque su extractor esté roto. Lo usa el arranque del servidor para avisar
@@ -151,6 +131,7 @@ export const EXTRA_PROVIDERS = {
   vidprime: resolveVidprime,
   poseidonhd: resolvePoseidonHD,
   lamovie: resolveLaMovie,
+  pelispanda: resolvePelispanda,
   entrepeliculas: resolveEntrePeliculas,
   megadede: resolveMegaDede,
   cinecalidad: resolveCineCalidad,

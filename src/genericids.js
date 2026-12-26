@@ -3,7 +3,7 @@
 // `:temporada:episodio` que Stremio añade a las series. Las URLs de sitio se
 // parsean en cada proveedor (cada uno con su propio patrón).
 
-const TMDB_PREFIX = /^(?:tmdb|4movie|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|tungtube|moviebox|cuevana3k|cuevana|homecine|vidsrc|vidlink|2embed|unlimplay|cinejoy|zoryva|kaizoku|framextv|mapple|moanatv|chillflix|kissbae|bingebox|zxcstream|bikiniflix|movienerds|dramahq|vixsrc|vidprime|vidspark|vidnest|poseidonhd|pelisplus|lamovie|entrepeliculas|megadede|sololatino|cinecalidad|pelis182|seriesflix|hackstore|vimeus):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,10})$/i;
+const TMDB_PREFIX = /^(?:tmdb|4movie|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox3k|homecine|vidsrc|vidlink|unlimplay|cinejoy|kaizoku|framextv|mapple|moanatv|bikiniflix|movienerds|vixsrc|vidprime|poseidonhd|lamovie|pelispanda|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,10})$/i;
 const SITE_TMDB_URL = /^https?:\/\/(?:www\.)?4movie\.in\/(?:movie|tv|embed(?:\/(?:movie|tv))?)\/(\d{1,10})(?:[/?#]|$)/i;
 
 /**

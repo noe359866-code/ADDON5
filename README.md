@@ -247,6 +247,7 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película PoseidonHD | `poseidonhd:tt0137523` o `tt0137523` (TMDB en la URL; Latino/Castellano vía player.php) |
 | Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
 | Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
+| Película Pelispanda | `pelispanda:tt0137523` o `pelispanda:matrix` (API `wpreact/v1`) |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
 | Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
 | Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
@@ -505,21 +506,28 @@ proveedor original, umbral 45: sin coincidencia clara no entrega nada),
 `single/episodes/list` para el `_id` del episodio y `player?postId=…&demo=0` para los
 embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BASE`.
 
-**EntrePeliculas, MegaDede y SoloLatino** (familia embed69): port de esencial-providers.
-EntrePeliculas y MegaDede resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`;
-SoloLatino casa la tarjeta en su propio buscador y resuelve en `embed69.org/f/<imdb>…`.
+**EntrePeliculas y MegaDede** (familia embed69): port de esencial-providers.
+Ambos resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`; el medio sale de
+`embed69.org`.
 El payload `dataLink` trae los enlaces cifrados con AES-256-CBC (clave derivada del
 HTML: `SHA-256(LINK_CHALLENGE+LINK_SALT)` en el layout actual o PoW SHA-256 acotado en
 el legado; algunos enlaces llegan como JWT-like con `{link}`). Solo se aceptan
 `LAT`/`ESP`, se descartan los enlaces de descarga y el directo sale de los extractores
-de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
-`EMBED69_BASE`.
+de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE` y `EMBED69_BASE`.
 
 **CineCalidad**: la misma API `/wp-api/v1` que LaMovie sobre `cinecalidad.org`
 (blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
 `single/episodes/list`, embeds Latino/Castellano a directo). Base con `CINECALIDAD_BASE`.
 
 **Hackstore** (`hackstore.mx`): WordPress con la misma API `/wp-api/v1` (verificada: `search?postType=any&q=` y `player?postId=&demo=0`). Los embeds de idioma «latino» (incluido «latino - inglés» dual) se resuelven a directo con el motor compartido; los servidores vimeos/voe/videoapp los extrae hostextract. Base con `HACKSTORE_BASE`.
+
+**Pelispanda** (`pelispanda.org`, tema «wpreact»): API REST pública
+`/wp-json/wpreact/v1`. `search?query=…` devuelve `{slug,title,year,type,tmdb_id}`
+(casa primero por `tmdb_id` exacto y, si no, con el score título+año de LaMovie)
+y `/movie|serie/{slug}/related` trae `embeds[{url,lang,quality,season,episode}]`
+—en series, el embed de cada episodio en el mismo listado—. Los embeds son
+vimeos/VOE, que hostextract lleva a HLS/MP4 directo; solo se entregan en
+Latino o Castellano. Base con `PELISPANDA_BASE`.
 
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 
@@ -607,14 +615,13 @@ campo `providers` de la configuración acepta los mismos IDs separados por comas
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
-lleva la etiqueta al final («Unlimplay · HLS · Latino», «Zoryva · MKV ·
-1080p · Hindi»). La detección usa, en orden: el idioma declarado por el
-proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
-de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
-su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
-y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
-(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus, LaMovie,
-EntrePeliculas, MegaDede, SoloLatino, CineCalidad y SeriesFlix
+lleva la etiqueta al final («Unlimplay · HLS · Latino», «Bikiniflix · HLS ·
+Hindi»). La detección usa, en orden: el idioma declarado por el proveedor
+(Unlimplay, la categoría de su mapa —latino/castellano = español,
+subtitulado = inglés—; CineSrc, su campo de idioma si lo trae), la palabra
+del título (Cuevana3K y HomeCine ya titulan «Latino»/«Castellano») y la
+afinidad de la fuente (Unlimplay, Cuevana3K, HomeCine, GnulaHD, PoseidonHD,
+LaMovie, Pelispanda, EntrePeliculas, MegaDede y CineCalidad
 son de español doblado (latino/castellano);
 el resto no se presupone).
 
@@ -735,7 +742,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -764,10 +771,11 @@ proxy no conserva ningún host reconocible.
 | `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
 | `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | Base de EntrePeliculas |
 | `MEGADEDE_BASE` | `https://megadede.mobi` | Base de MegaDede |
-| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de SoloLatino |
+| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de EntrePeliculas y MegaDede |
 | `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
 | `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
 | `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |
+| `PELISPANDA_BASE` | `https://pelispanda.org` | Base de la API wpreact de Pelispanda |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |
 | `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
@@ -925,7 +933,7 @@ En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
 Actions (que sí tiene salida a internet) para una película y una serie, y
 publica el informe como anotación del check run y artefacto descargable. El
 mismo informe incluye ahora una **auditoría de enlaces**: pide cada base, API y
-espejo del código (78 URLs) y dice si responde, si hay muro anti-bot, si el
+espejo del código (58 URLs) y dice si responde, si hay muro anti-bot, si el
 dominio está aparcado o muerto y si redirige a otro host. La última pasada, con
 sus conclusiones, está en
 [`docs/auditoria-proveedores-2026-12.md`](docs/auditoria-proveedores-2026-12.md).

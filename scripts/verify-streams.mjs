@@ -57,9 +57,14 @@ const casos = [
     id: 'cyneva:tv:1399:1:1',
   },
   {
-    nombre: 'tungtube · película (IMDb)',
+    nombre: 'pelispanda · película (IMDb)',
     type: 'movie',
-    id: 'tt0099685',
+    id: 'pelispanda:tt0137523',
+  },
+  {
+    nombre: 'pelispanda · episodio (IMDb)',
+    type: 'series',
+    id: 'pelispanda:tt0944947:1:1',
   },
   {
     nombre: 'moviebox · película (IMDb)',
@@ -86,11 +91,6 @@ const casos = [
     nombre: 'vimeus · episodio (IMDb)',
     type: 'series',
     id: 'vimeus:tt0944947:1:1',
-  },
-  {
-    nombre: 'dramahq · película (slug)',
-    type: 'movie',
-    id: 'dramahq:ramayana-rise-of-a-legend',
   },
   // Catálogos polacos: su reproductor es Byse. Se les pasa la ficha por URL
   // para medir el extractor (PoW + AES) sin depender del casado por título.
@@ -225,7 +225,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|dramahq|vestroiakr|bajeczki24)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

@@ -15,7 +15,7 @@ import { resolveVixsrc, parseVixsrcEmbed, buildVixsrcMasterUrl } from '../src/vi
 import { resolveVidprime, vidoraSources } from '../src/vidprime.js';
 import { resolvePoseidonHD } from '../src/poseidonhd.js';
 import { resolveLaMovie } from '../src/lamovie.js';
-import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from '../src/embed69.js';
+import { resolveEntrePeliculas, resolveMegaDede } from '../src/embed69.js';
 import { resolveCineCalidad } from '../src/cinecalidad.js';
 import { resolvePelis182 } from '../src/pelis182.js';
 import { resolveHackstore } from '../src/hackstore.js';

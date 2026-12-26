@@ -392,7 +392,7 @@ test('LaMovie: título sin score suficiente no entrega nada (sin falsos positivo
   assert.equal(streams.filter((s) => s.name.startsWith('LaMovie')).length, 0, JSON.stringify(streams));
 });
 
-/* ------------- EntrePeliculas, MegaDede, SoloLatino, CineCalidad, Pelis182, SeriesFlix ------------- */
+/* --------------------- EntrePeliculas, MegaDede, CineCalidad, Pelis182 ------------------- */
 
 function embed69Token(plainUrl, challenge = 'chal', salt = 'sal') {
   const key = createHash('sha256').update(challenge + salt).digest();

@@ -117,6 +117,28 @@ Retirados: `dramahq`, `mp4hydra`, `tungtube`, `cuevana`, `2embed`, `zoryva`,
 activos, 3 condicionales (UniqueStream, Vestroia, Bajeczki24) y 3 inactivos
 (MaxVOD, Ghostflix, Youplex).
 
+## Añadidos después de la auditoría
+
+**Pelispanda** (`pelispanda.org`, tema «wpreact»). Comprobado a mano el
+2026-12-26 antes de escribirlo:
+
+- `/wp-json/wpreact/v1/search?query=matrix` → 200 con `{results:[…]}` y
+  `tmdb_id` en cada ficha (permite casar por ID exacto, no solo por título).
+- `/wp-json/wpreact/v1/movie/matrix-revoluciones/related` → 200 con
+  `embeds:[{url:"https://vimeos.net/embed-….html", lang:"Latino",
+  quality:"Full HD"}]` y `/serie/breaking-bad/related` con `season`/`episode`
+  por embed.
+- `https://vimeos.net/embed-….html` → 200 y reproductor real (duración
+  2:09:11, la de Matrix Revoluciones): la familia vimeos sigue viva y
+  `hostextract` la resuelve como StreamWish (JWPlayer empaquetado).
+
+Descartados en la misma ronda por no poder entregar medio directo: VideoApp
+(`videoapp.mov` responde «La sesión del reproductor expiró»), Cuevana3 en su
+dominio nuevo (`cuevanas3.pro`: misma API `wp-api/v1`, pero sus embeds son
+`player.php?server=vimeos|videoapp` y `player.php` sólo devuelve `1` sin JS),
+Mirando Gratis (`mirandogratis.com`: sus reproductores son netu.tv) y
+PelisSeriesHoy (`player.pelisserieshoy.com` ya redirige a google.com).
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a
