@@ -33,6 +33,13 @@ function mediaFixture(pathname) {
   return new Response(buffer, { status: 206, headers: { 'content-type': 'video/mp4' } });
 }
 
+function nuvioFixture(type, id, meta) {
+  const config = encodeURIComponent(JSON.stringify({ language: 'es-ES', region: 'US' }));
+  return {
+    [`catalog.nuvio.tv/${config}/meta/${type}/${id}.json`]: () => json({ meta }),
+  };
+}
+
 function mock(routes = {}) {
   const calls = [];
   const fetchImpl = async (input, init = {}) => {
@@ -95,7 +102,14 @@ function fastreamRoutes() {
 
 function movieRoutes() {
   return {
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'El club de la lucha', moviedb_id: '550', releaseInfo: '1999' } }),
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'Fight Club', moviedb_id: '550', releaseInfo: '1999' } }),
+    ...nuvioFixture('movie', 'tt0137523', {
+      id: 'tt0137523', type: 'movie', name: 'El club de la lucha', releaseInfo: '1999',
+      links: [
+        { category: 'source', url: 'https://www.themoviedb.org/movie/550' },
+        { category: 'source', url: 'https://www.imdb.com/title/tt0137523/' },
+      ],
+    }),
     'www3.seriesmetro.net/': (url) => {
       if (url.searchParams.has('trembed')) {
         const names = { 0: 'lat', 1: 'cast', 2: 'sub' };
@@ -111,6 +125,13 @@ function movieRoutes() {
 function seriesRoutes() {
   return {
     'v3-cinemeta.strem.io/meta/series/tt0903747.json': () => json({ meta: { name: 'Breaking Bad', moviedb_id: '1396', releaseInfo: '2008' } }),
+    ...nuvioFixture('series', 'tt0903747', {
+      id: 'tt0903747', type: 'series', name: 'Breaking Bad', releaseInfo: '2008',
+      links: [
+        { category: 'source', url: 'https://www.themoviedb.org/tv/1396' },
+        { category: 'source', url: 'https://www.imdb.com/title/tt0903747/' },
+      ],
+    }),
     'www3.seriesmetro.net/': (url) => {
       if (url.searchParams.has('trembed')) {
         const names = { 0: 'episode', 1: 'cast', 2: 'sub' };
@@ -186,6 +207,7 @@ test('SeriesMetro película: ficha → trembed → Fastream → HLS, sin pedir V
   assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, MOVIE_URL);
   assert.match(mine[0].behaviorHints.proxyHeaders.request['Accept-Language'], /es-ES/);
   assert.ok(!calls.some(({ url }) => url.searchParams.get('trembed') === '2'), 'VOSE no debe pedirse');
+  assert.ok(calls.some(({ url }) => url.hostname === 'catalog.nuvio.tv'), 'debe obtener el alias localizado para el IMDb');
   assert.equal(typeof EXTRA_PROVIDERS.seriesmetro, 'function');
 });
 
@@ -198,6 +220,7 @@ test('SeriesMetro serie: admin-ajax elige S01E01 y entrega el episodio', async (
   const ajax = calls.find(({ url }) => url.pathname === '/wp-admin/admin-ajax.php');
   assert.ok(ajax, 'debe consultar action_select_season');
   assert.ok(calls.some(({ url }) => url.pathname === '/capitulo/breaking-bad-temporada-1-capitulo-1/'));
+  assert.ok(calls.some(({ url }) => url.hostname === 'catalog.nuvio.tv'), 'debe consultar el alias de la serie');
   assert.ok(!calls.some(({ url }) => url.searchParams.get('trembed') === '2'));
 });
 

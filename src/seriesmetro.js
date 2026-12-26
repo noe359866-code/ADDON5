@@ -556,8 +556,10 @@ export async function resolveSeriesMetro(type, rawId, opts = {}) {
   let info;
   try {
     if (parsed.slug) info = infoFromSlug(parsed.slug);
-    else if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, parsed.kind, scoped);
-    else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, parsed.kind, scoped);
+    // Cinemeta suele devolver el título original, pero SeriesMetro indexa el
+    // localizado. Pide el alias sólo aquí: no encarece a los demás proveedores.
+    else if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, parsed.kind, { ...scoped, nuvioFallback: true });
+    else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, parsed.kind, { ...scoped, nuvioFallback: true });
   } catch { return []; }
   if (!info?.names?.length) return [];
   info = { ...info, names: uniqueNames(info.names) };

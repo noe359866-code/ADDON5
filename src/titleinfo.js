@@ -1,14 +1,15 @@
 // Título (español + original) y año para buscar en sitios indexados por
 // título (los proveedores latinos), portado del ctx de latam_scrapper:
-// TMDB con clave opcional (TMDB_TOKEN/TMDB_API_KEY) devuelve el título en
-// español; sin clave se usa Cinemeta (tmdbmap), cuyo nombre suele ser el
-// original/internacional — los sitios latinos también indexan así.
+// TMDB con clave opcional (TMDB_TOKEN/TMDB_API_KEY) tiene prioridad. Sin
+// clave se usa Cinemeta (tmdbmap); Nuvio solo completa o sustituye los datos
+// cuando Cinemeta/TMDB no pueden resolver la ficha.
 //
 // Memo de proceso con TTL (los tres proveedores latinos comparten la
 // búsqueda por petición); con `fetchImpl` de prueba no se cachea, igual que
 // en tmdbmap, para que cada test vea solo sus propias respuestas.
 import { fetchJson } from './provider-common.js';
 import { cinemetaMeta } from './tmdbmap.js';
+import { nuvioMeta } from './nuvio.js';
 
 const MAX_CACHE = 500;
 const TTL_MS = 10 * 60_000;
@@ -65,6 +66,7 @@ async function tmdbJson(path, params, opts) {
     headers,
     timeoutMs: opts.titleTimeoutMs || 5000,
     fetchImpl: opts.fetchImpl,
+    signal: opts.signal,
     trace: opts.trace,
   });
 }
@@ -85,43 +87,141 @@ function namesOf(details) {
   return names;
 }
 
-/** Detalles TMDB (título ES + original) de un ID numérico; null sin clave. */
-export async function getTitleInfoByTmdb(tmdbId, type, opts = {}) {
-  const kind = type === 'series' ? 'tv' : 'movie';
-  const details = await tmdbJson(`/${kind}/${tmdbId}`, { language: 'es-ES' }, opts);
-  if (!details || typeof details !== 'object') return null;
-  const names = namesOf(details);
-  if (!names.length) return null;
-  // IMDb asociado (external_ids): lo usan los proveedores indexados por
-  // IMDb (familia embed69) cuando Stremio pide por TMDB.
-  let imdbId;
-  if (tmdbTokenOf(opts)) {
-    const ext = await tmdbJson(`/${kind}/${tmdbId}/external_ids`, {}, opts);
-    const found = String(ext?.imdb_id || '').trim().toLowerCase();
-    if (/^tt\d{6,12}$/.test(found)) imdbId = found;
+function uniqueNames(values) {
+  const out = [];
+  const seen = new Set();
+  for (const value of values) {
+    const name = String(value || '').trim();
+    const key = name.toLocaleLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
   }
-  return { names, year: yearOf(details), tmdbId: String(tmdbId), ...(imdbId ? { imdbId } : {}) };
+  return out;
+}
+
+function fromCinemeta(meta, imdbId) {
+  if (!meta?.name) return null;
+  return {
+    names: uniqueNames([meta.name, ...(Array.isArray(meta.names) ? meta.names : [])]),
+    year: meta.year ? Number(meta.year) : undefined,
+    tmdbId: meta.tmdbId ? String(meta.tmdbId) : undefined,
+    imdbId: imdbId || meta.imdbId || undefined,
+  };
+}
+
+function fromNuvio(meta, fallbackImdbId = '') {
+  if (!meta) return null;
+  const names = uniqueNames(meta.names || [meta.name]);
+  if (!names.length) return null;
+  const fallback = /^tt\d{6,12}$/i.test(String(fallbackImdbId || ''))
+    ? String(fallbackImdbId).toLowerCase()
+    : '';
+  return {
+    names,
+    year: meta.year ? Number(meta.year) : undefined,
+    tmdbId: meta.tmdbId ? String(meta.tmdbId) : undefined,
+    imdbId: meta.imdbId || fallback || undefined,
+  };
+}
+
+// La identidad la respaldan los IDs canónicos y el tipo validado por Nuvio.
+// El año también debe coincidir cuando ambas fuentes lo declaran; un título
+// localizado puede ser distinto sin ser otra obra.
+function compatible(primary, secondary) {
+  if (!primary || !secondary) return true;
+  if (primary.tmdbId && secondary.tmdbId && String(primary.tmdbId) !== String(secondary.tmdbId)) return false;
+  if (primary.imdbId && secondary.imdbId && String(primary.imdbId).toLowerCase() !== String(secondary.imdbId).toLowerCase()) return false;
+  if (primary.year && secondary.year && Number(primary.year) !== Number(secondary.year)) return false;
+  return true;
+}
+
+function mergeTitleInfo(primary, secondary) {
+  if (!compatible(primary, secondary)) return primary || null;
+  const names = uniqueNames([...(primary?.names || []), ...(secondary?.names || [])]);
+  if (!names.length) return null;
+  const year = primary?.year || secondary?.year;
+  return {
+    names,
+    year: year ? Number(year) : undefined,
+    tmdbId: primary?.tmdbId || secondary?.tmdbId || undefined,
+    imdbId: primary?.imdbId || secondary?.imdbId || undefined,
+  };
+}
+
+async function nuvioFor(kind, id, opts) {
+  if (opts.nuvioFallback === false) return null;
+  return nuvioMeta(kind, id, opts).catch(() => null);
+}
+
+/** Detalles TMDB o, como respaldo validado, Nuvio, de un ID numérico o `tmdb:<id>`. */
+export async function getTitleInfoByTmdb(tmdbId, type, opts = {}) {
+  const id = String(tmdbId || '').trim().match(/^(?:tmdb:)?(\d{1,10})$/i)?.[1] || '';
+  if (!id) return null;
+  const stremioKind = type === 'series' || type === 'tv' ? 'series' : 'movie';
+  const kind = stremioKind === 'series' ? 'tv' : 'movie';
+  let info = null;
+
+  // Con token, TMDB sigue siendo la fuente principal. Si external_ids falla o
+  // no trae IMDb, Nuvio puede completarlo sin sustituir el título de TMDB.
+  if (tmdbTokenOf(opts)) {
+    try {
+      const details = await tmdbJson(`/${kind}/${id}`, { language: 'es-ES' }, opts);
+      if (details && typeof details === 'object') {
+        const names = namesOf(details);
+        if (names.length) {
+          let imdbId;
+          try {
+            const ext = await tmdbJson(`/${kind}/${id}/external_ids`, {}, opts);
+            const found = String(ext?.imdb_id || '').trim().toLowerCase();
+            if (/^tt\d{6,12}$/.test(found)) imdbId = found;
+          } catch { /* Nuvio puede completarlo abajo */ }
+          info = { names, year: yearOf(details), tmdbId: id, ...(imdbId ? { imdbId } : {}) };
+        }
+      }
+    } catch { /* se intenta Nuvio abajo */ }
+  }
+
+  if (!info?.imdbId || !info) {
+    const secondary = fromNuvio(await nuvioFor(stremioKind, id, opts));
+    if (secondary) info = mergeTitleInfo(info, secondary);
+  }
+  return info ? { ...info, tmdbId: id } : null;
 }
 
 async function fetchTitleInfo(imdbId, type, opts) {
-  const kind = type === 'series' ? 'series' : 'movie';
+  const kind = type === 'series' || type === 'tv' ? 'series' : 'movie';
+  const id = String(imdbId).toLowerCase();
   if (tmdbTokenOf(opts)) {
-    const found = await tmdbJson(`/find/${imdbId}`, { external_source: 'imdb_id' }, opts);
-    const results = kind === 'series' ? found?.tv_results : found?.movie_results;
-    const tmdbId = results?.[0]?.id;
-    if (tmdbId) {
-      const info = await getTitleInfoByTmdb(tmdbId, kind, opts);
-      if (info) return { ...info, imdbId: info.imdbId || String(imdbId).toLowerCase() };
-    }
+    try {
+      const found = await tmdbJson(`/find/${id}`, { external_source: 'imdb_id' }, opts);
+      const results = kind === 'series' ? found?.tv_results : found?.movie_results;
+      const tmdbId = results?.[0]?.id;
+      if (tmdbId) {
+        const info = await getTitleInfoByTmdb(tmdbId, kind, opts);
+        // No aceptamos una equivalencia que devuelva otro IMDb al título
+        // pedido; en ese caso se conserva el fallback de Cinemeta.
+        if (info && (!info.imdbId || info.imdbId === id)) {
+          return { ...info, imdbId: info.imdbId || id };
+        }
+      }
+    } catch { /* Cinemeta y Nuvio siguen disponibles como respaldo. */ }
   }
-  const meta = await cinemetaMeta(kind, imdbId, opts);
-  if (!meta || !meta.name) return null;
-  return {
-    names: [meta.name],
-    year: meta.year ? Number(meta.year) : undefined,
-    tmdbId: meta.tmdbId || undefined,
-    imdbId: String(imdbId).toLowerCase(),
-  };
+
+  // Cinemeta conserva el orden histórico. No se añade una petición a Nuvio
+  // cuando ya tiene un título usable: los alias localizada se piden por
+  // separado solo si el fallback de búsqueda de un proveedor los necesita.
+  // `nuvioFallback: true` permite completar también campos que falten.
+  const meta = await cinemetaMeta(kind, id, {
+    ...opts,
+    nuvioFallback: opts.nuvioFallback === true,
+  }).catch(() => null);
+  const primary = fromCinemeta(meta, id);
+  if (primary && opts.nuvioFallback !== true) return primary;
+
+  const secondary = fromNuvio(await nuvioFor(kind, id, opts), id);
+  if (secondary) return mergeTitleInfo(primary, secondary);
+  return primary;
 }
 
 /**
@@ -130,9 +230,9 @@ async function fetchTitleInfo(imdbId, type, opts) {
  * Cinemeta en caso contrario).
  */
 export async function getTitleInfo(imdbId, type, opts = {}) {
-  const id = String(imdbId || '');
+  const id = String(imdbId || '').trim();
   if (!/^tt\d{6,12}$/i.test(id)) return null;
-  const kind = type === 'series' ? 'series' : 'movie';
+  const kind = type === 'series' || type === 'tv' ? 'series' : 'movie';
   if (opts.fetchImpl) return fetchTitleInfo(id.toLowerCase(), kind, opts);
   const key = `${kind}:${id.toLowerCase()}`;
   const hit = cache.get(key);
