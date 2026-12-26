@@ -15,6 +15,7 @@
 import { guardedFetch } from './http.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { formatOf, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?kissbae\.com\/(?:movie|watch|tv)\/([a-z0-9][a-z0-9-]*)/i;
@@ -443,11 +444,14 @@ export async function resolveKissbae(type, rawId, opts = {}) {
     if (type === 'series') { kind = 'series'; season = 1; episode = site.episode ?? 1; }
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb: KissBae resuelve por TMDb, así que sin esta conversión no
+    // aportaba nada con los IDs IMDb que manda Stremio.
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId && !slug) return [];
   // KissBae solo indexa la primera temporada.

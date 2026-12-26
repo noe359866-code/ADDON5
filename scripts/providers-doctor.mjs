@@ -68,11 +68,11 @@ async function worker() {
     const name = targets[cursor];
     cursor += 1;
     let row = await probe(name);
-    // Varios proveedores solo entienden SU id («kissbae:tt…», «bingebox:…»,
-    // «cinemaos:<tmdb>»): con un id ajeno devuelven [] sin tocar la red en
-    // 1 ms. Si el vacío es instantáneo se reintenta con el prefijo propio
-    // antes de darlo por roto, y el informe lo dice.
-    if (row.streams === 0 && row.ms < 60) {
+    // Varios proveedores solo entienden SU id («kissbae:<slug>», «hackstore:…»):
+    // con un id ajeno devuelven [] sin tocar la red en 1 ms. Si el vacío es
+    // instantáneo se reintenta con el prefijo propio antes de darlo por roto
+    // (los primarios se saltan: su id propio no es «nombre:tt…»).
+    if (row.streams === 0 && row.ms < 60 && extras.includes(name)) {
       const own = await probe(name, `${name}:${rawId}`);
       if (own.streams > 0) {
         row = { ...own, trace: [...own.trace, `con id propio ${name}:${rawId}`] };

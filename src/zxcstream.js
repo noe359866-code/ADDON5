@@ -16,6 +16,7 @@
 import { guardedFetch } from './http.js';
 import { createHash } from 'node:crypto';
 import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { formatOf, publicUrl, streamOf } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:zxcstream\.(?:com|xyz)|zxcprime\.xyz)\/(?:player\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
@@ -336,12 +337,13 @@ export async function resolveZxcStream(type, rawId, opts = {}) {
     episode = site.episode;
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     imdbId = generic.imdbId || '';
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb (lo que manda Stremio) para no devolver [] siempre.
+    tmdbId = generic.tmdbId || (imdbId ? String((await cinemetaMeta(kind, imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 

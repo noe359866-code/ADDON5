@@ -11,6 +11,7 @@
 // nada (sin embeds).
 import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?chillflix\.(?:lol|pw)\/(?:embed\/)?(movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
@@ -172,11 +173,14 @@ export async function resolveChillflix(type, rawId, opts = {}) {
 
   if (!tmdbId) {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // Stremio manda IDs IMDb: sin esta conversión el proveedor no aportaba
+    // NUNCA con la app (devolvía [] sin tocar la red por falta de tmdbId).
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 

@@ -15,6 +15,7 @@
 // entrega nada (sin embeds).
 import { guardedFetch } from './http.js';
 import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 import { mediaFormat, publicUrl, streamOf, subtitleList } from './provider-common.js';
 
 const SITE_URL = /^https?:\/\/(?:www\.)?(?:bingebox\.st|popcornmovies\.st)\/(?:watch\/)?(movie|tv|show)\/(\d{1,10})(?:[/?#]|$)/i;
@@ -217,11 +218,13 @@ export async function resolveBingeBox(type, rawId, opts = {}) {
     episode = site.episode;
   } else {
     const generic = parseGenericId(rawId, type);
-    if (!generic?.tmdbId) return [];
-    tmdbId = generic.tmdbId;
+    if (!generic) return [];
     kind = generic.kind;
     season = generic.season;
     episode = generic.episode;
+    // IMDb → TMDb: sin esto devolvía [] con cualquier ID de Stremio.
+    tmdbId = generic.tmdbId
+      || (generic.imdbId ? String((await cinemetaMeta(generic.kind, generic.imdbId, opts))?.tmdbId || '') : '');
   }
   if (!tmdbId) return [];
 
