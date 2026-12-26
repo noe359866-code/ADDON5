@@ -663,21 +663,23 @@ medios verificados no se devuelve nada (nunca el embed).
 
 **Vestroia Kreskówki** (`vestroiakr.js`, `vestroiakr.blogspot.com`): blog de
 Blogspot con series, películas y dibujos doblados al polaco. Índice = feed JSON
-de Blogger (`/feeds/posts/summary?q=<título>&alt=json&max-results=15`), que busca
-en el texto de los posts y devuelve enlace y resumen. El post se parsea a enlaces
+de Blogger (`/feeds/posts/default?q=<título>&alt=json&max-results=15`), que busca
+en el texto de los posts y devuelve el enlace **y el HTML completo del post** (la
+página del post responde 429 desde IPs de centro de datos; el feed, no). Ese HTML
+se parsea a enlaces
 de reproductor con su marca «ODCINEK n» / «SEZON k» más cercana por encima y cada
 embed se lleva a directo: Byse con `extractByse`, FileMoon y clones con
 `hostextract`. **Veev no tiene extractor público verificado y se ignora.**
 Los títulos del blog están en polaco, así que con un IMDb/TMDb el casado por
-título solo se acepta si el **resumen** del post nombra el título pedido y el año
+título solo se acepta si el **texto del post** nombra el título pedido y el año
 no se contradice (el `q` del feed ya encontró ese post por su texto); si no hay
 prueba se devuelve `[]` antes que otra película. Con `vestroiakr:<slug>` o la URL
 del post no hace falta esa prueba. Base con `VESTROIAKR_BASE`.
 
 **Bajeczki24** (`bajeczki24.js`, `bajeczki24.pl`): catálogo polaco estático, sin
 buscador en el servidor (`/szukaj/?q=` no existe y `/?s=` ignora la consulta), así
-que el índice es su `sitemap-index.xml` → `sitemap-0.xml` (decenas de miles de
-rutas `/filmy/<género>/<slug>/` y `/seriale/<slug>/<temporada>/<episodio>/`), en
+que el índice es su `sitemap-index.xml` → `sitemap-0.xml` (4 970 rutas medidas el
+2026-12-26: `/filmy/<género>/<slug>/`, `/seriale|bajki/<slug>/<temporada>/<episodio>/`), en
 memoria con TTL de 6 h y sin abortarse si el proveedor agota su presupuesto (si
 no, el índice no se llenaría nunca). El título se casa con los slugs posibles
 (sin acentos, con año y sin artículo inicial); en series se exige la ruta del
