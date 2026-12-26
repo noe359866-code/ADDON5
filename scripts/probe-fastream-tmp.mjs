@@ -3,42 +3,36 @@ import { extractHostStream, unpackEval } from '../src/hostextract.js';
 import { probeStream } from '../src/validate.js';
 
 const embed = 'https://fastream.to/embed-lg1pxvbvk7s7.html';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const masterFrom = (html) => (unpackEval(html) || html).match(/file:\s*["'](https:[^"']+)["']/)?.[1];
-const streamFor = (url) => ({ url, behaviorHints: { proxyHeaders: { request: { Referer: 'https://fastream.to/' } } } });
-const loggingFetch = async (input, init = {}) => {
-  const url = String(input);
-  const res = await fetch(url, { ...init, redirect: 'manual' });
-  console.log(`FETCH ${url} -> ${res.status}`);
-  if (res.status === 200 && /\.m3u8/i.test(url)) {
-    const text = await res.clone().text();
-    console.log(`PLAYLIST ${url}\n${text.slice(0, 1800)}`);
-  }
-  return res;
-};
-
-// Una sola lectura del embed: el master debe poder validarse inmediatamente.
-const firstPage = await fetch(embed, { headers: { 'User-Agent': UA } });
-const firstMaster = masterFrom(await firstPage.text());
-console.log(`DIRECT MASTER ${firstMaster}`);
-console.log(`DIRECT VERDICT ${await probeStream(streamFor(firstMaster), { fetchImpl: loggingFetch, timeoutMs: 10000 })}`);
-
-// Captura el embed y el master usados por el extractor, sin otra lectura del embed.
-let capturedMaster = '';
+let master = '';
 const captureFetch = async (input, init = {}) => {
   const url = String(input);
   const res = await fetch(url, { ...init, redirect: 'manual' });
-  console.log(`CAPTURE FETCH ${url} -> ${res.status}`);
+  console.log(`FETCH ${url} -> ${res.status}`);
   if (url.includes('/embed-')) {
-    capturedMaster = masterFrom(await res.clone().text()) || '';
-    console.log(`CAPTURED MASTER ${capturedMaster}`);
+    master = masterFrom(await res.clone().text()) || '';
+    console.log(`MASTER ${master}`);
   }
   if (res.status === 200 && /\.m3u8/i.test(url)) {
-    console.log(`CAPTURE PLAYLIST ${await res.clone().text()}`);
+    console.log(`PLAYLIST ${await res.clone().text()}`);
   }
   return res;
 };
 const extracted = await extractHostStream(embed, 'https://fastream.to/', { fetchImpl: captureFetch });
 console.log(`EXTRACTED ${JSON.stringify(extracted)}`);
-if (capturedMaster) console.log(`CAPTURED MASTER VERDICT ${await probeStream(streamFor(capturedMaster), { fetchImpl: loggingFetch, timeoutMs: 10000 })}`);
-if (extracted?.url) console.log(`EXTRACTED VERDICT ${await probeStream(streamFor(extracted.url), { fetchImpl: loggingFetch, timeoutMs: 10000 })}`);
+if (extracted?.url && master) {
+  for (const [name, referer] of [['master', master], ['embed', embed], ['root', 'https://fastream.to/']]) {
+    const verdict = await probeStream(
+      { url: extracted.url, behaviorHints: { proxyHeaders: { request: { Referer: referer } } } },
+      { fetchImpl: async (input, init = {}) => {
+        const res = await fetch(String(input), { ...init, redirect: 'manual' });
+        console.log(`PROBE ${name} ${String(input)} -> ${res.status}`);
+        if (res.status === 200 && /\.m3u8/i.test(String(input))) console.log(`PROBE PLAYLIST ${await res.clone().text()}`);
+        return res;
+      }, timeoutMs: 10000 },
+    );
+    console.log(`VERDICT ${name}: ${verdict}`);
+    // Una sonda puede consumir la firma; para los demás Referer se renueva el extractor.
+    if (name !== 'master') break;
+  }
+}
