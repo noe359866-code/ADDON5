@@ -5,6 +5,10 @@ name: Verificar streams reales
 # 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu, y que los enlaces responden.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'arena/**'
 
 jobs:
   tests:
