@@ -27,8 +27,15 @@ async function probe(name, id = rawId) {
   const started = Date.now();
   resetProviderBreakers();
   const trace = [];
+  // Contador de peticiones reales: el trace solo registra los fallos, así que
+  // «sin fetch en la traza» no significaba «sin red». Envolver el fetch da el
+  // dato exacto para culpar al id o al sitio.
+  let net = 0;
+  const baseFetch = globalThis.fetch;
+  const countingFetch = (url, init) => { net += 1; return baseFetch(url, init); };
   try {
     const streams = await resolveStreams(type, id, {
+      fetchImpl: countingFetch,
       // Sin el resto del fan-out y sin el primario salvo que sea su turno:
       // cada fila mide SOLO ese proveedor.
       providers: extras.includes(name) ? [name] : [],
@@ -38,9 +45,9 @@ async function probe(name, id = rawId) {
       deadlineMs: Math.max(providerMs + 2000, 12000),
       trace,
     });
-    return { name, streams: streams.length, ms: Date.now() - started, trace, id };
+    return { name, streams: streams.length, ms: Date.now() - started, trace, id, net };
   } catch (error) {
-    return { name, streams: 0, ms: Date.now() - started, trace: [...trace, `error: ${error?.message || error}`], id };
+    return { name, streams: 0, ms: Date.now() - started, trace: [...trace, `error: ${error?.message || error}`], id, net };
   }
 }
 
@@ -54,13 +61,12 @@ function noteOf(row) {
   if (hints.has(row.name)) return `sin configurar → ${hints.get(row.name)}`;
   const budget = row.trace.find((line) => line.includes('proveedor lento') || line.includes('breaker'));
   if (budget) return budget;
-  const fetchError = row.trace.find((line) => line.startsWith('fetch '));
+  const fetchError = row.trace.find((line) => line.startsWith('fetch ') || line.startsWith('fetch error'));
   if (fetchError) return fetchError;
-  // Sin una sola petición la culpa no es del sitio: el proveedor no entendió
-  // el id o le falta configuración (antes se confundía con «no tiene fuentes»).
-  const touchedNetwork = row.trace.some((line) => line.startsWith('fetch') || line.includes('fetch failed'));
-  if (!touchedNetwork) return 'sin peticiones de red (no entiende el id o falta configuración)';
-  return 'el sitio respondió pero sin fuentes directas para este título';
+  // Medido con el contador del fetch, no con la traza: sin una sola petición
+  // la culpa no es del sitio (id no entendido o falta de configuración).
+  if (!row.net) return 'sin peticiones de red (no entiende el id o falta configuración)';
+  return `sin fuentes directas para este título (${row.net} peticiones)`;
 }
 
 console.log(`Doctor de proveedores · ${type} ${rawId} · ${targets.length} proveedores · ${providerMs} ms por proveedor\n`);
