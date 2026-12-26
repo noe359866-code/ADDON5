@@ -76,24 +76,3 @@ jobs:
       - name: Apagar el add-on
         if: always()
         run: kill "$(cat addon.pid)" 2>/dev/null || true
-
-  # Sonda temporal para diagnosticar el despliegue público desde CI. Se retirará
-  # después de revisar sus anotaciones; no forma parte del flujo normal.
-  despliegue:
-    name: Sonda del despliegue
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      DEPLOYED_BASE_URL: https://7e2a912be9c9-addon5.baby-beamup.club
-      DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
-      REPORTE_FILE: reporte-despliegue.md
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Probar el servicio público
-        run: node scripts/probe-deployed.mjs
-      - name: Anotar el reporte
-        if: always()
-        run: node scripts/annotate.mjs
