@@ -55,7 +55,12 @@ function noteOf(row) {
   const budget = row.trace.find((line) => line.includes('proveedor lento') || line.includes('breaker'));
   if (budget) return budget;
   const fetchError = row.trace.find((line) => line.startsWith('fetch '));
-  return fetchError || 'sin streams (vacío por diseño o el sitio no lo tiene)';
+  if (fetchError) return fetchError;
+  // Sin una sola petición la culpa no es del sitio: el proveedor no entendió
+  // el id o le falta configuración (antes se confundía con «no tiene fuentes»).
+  const touchedNetwork = row.trace.some((line) => line.startsWith('fetch') || line.includes('fetch failed'));
+  if (!touchedNetwork) return 'sin peticiones de red (no entiende el id o falta configuración)';
+  return 'el sitio respondió pero sin fuentes directas para este título';
 }
 
 console.log(`Doctor de proveedores · ${type} ${rawId} · ${targets.length} proveedores · ${providerMs} ms por proveedor\n`);
