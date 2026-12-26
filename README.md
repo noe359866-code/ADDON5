@@ -964,7 +964,10 @@ npm run doctor -- tt0944947:1:1 movy  # solo un proveedor y un episodio
 
 `npm run doctor` resuelve el título contra cada proveedor por separado y
 muestra streams, milisegundos y el motivo del vacío (variable sin configurar,
-presupuesto agotado, 403 del sitio, sin fuentes). Es la forma rápida de saber
+presupuesto agotado, 403 del sitio, sin fuentes). Si el vacío es porque el
+proveedor solo entiende su propio ID, el motivo lo dice y trae el ID que
+acepta (`solo con su ID → …`, ver `providerIdHints()`), en vez de «no
+entiende el id o falta configuración». Es la forma rápida de saber
 qué proveedor «no da streams» y por qué; el arranque del servidor avisa en el
 log de los que necesitan configuración (`BINGEBOX_CF_CLEARANCE`,
 `MOANATV_PASS`, `TMDB_TOKEN`) y `/api/metrics` desglosa `providerYield` por
