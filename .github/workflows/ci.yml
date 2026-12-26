@@ -25,7 +25,19 @@ jobs:
         run: npm run check
 
       - name: Pruebas
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # El log de una suite roja no siempre se puede descargar: se publica el
+      # detalle del primer fallo como anotación del check run para verlo desde
+      # la barra lateral del PR.
+      - name: Detalle de los fallos
+        if: failure()
+        run: |
+          awk '/^not ok/{flag=1} flag' "$RUNNER_TEMP/tests.log" | head -120 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: Manifiesto válido
         run: node -e "const m=JSON.parse(require('fs').readFileSync('manifest.json','utf8')); if(!m.resources.includes('stream')) throw new Error('sin recurso stream'); if(m.catalogs.length) throw new Error('el add-on no debe tener catálogos'); console.log('manifest ok:', m.id)"
