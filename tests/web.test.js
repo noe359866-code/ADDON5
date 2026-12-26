@@ -455,5 +455,13 @@ test('una configuración antigua con proveedores retirados restaura el primario 
     }
     assert.deepEqual(seen[0].languages, ['es']);
     assert.deepEqual(seen[0].onlyLanguages, ['es']);
+
+    // Un ID explícito de un extra no lo convierte en primario: la recuperación
+    // solo debe restaurar el primario reconocido por el ID.
+    const conditional = await fetch(`${base}/${segment}/stream/movie/vestroiakr%3Akevin-sam-w-domu.json`);
+    assert.equal(conditional.status, 200);
+    assert.equal(seen.length, 2);
+    assert.ok(!seen[1].strict.includes('vestroiakr'));
+    assert.ok(!seen[1].strict.includes('4movie'));
   }, { resolve: fakeResolve });
 });

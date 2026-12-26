@@ -523,7 +523,7 @@ export function createApp(options = {}) {
           if (invalidWanted.length) {
             let primarySite = '';
             try { primarySite = parseTarget(type, id).site || ''; } catch { /* ID no reconocible */ }
-            if (primarySite && primarySite !== 'unsupported' && !opts.strictProviders.includes(primarySite)) {
+            if (PRIMARY_PROVIDER_IDS.includes(primarySite) && !opts.strictProviders.includes(primarySite)) {
               opts.strictProviders.push(primarySite);
             }
           }
