@@ -1,0 +1,74 @@
+name: Doctor de proveedores
+
+# Resuelve un título contra CADA proveedor por separado y publica el resultado
+# como reporte. Se ejecuta en GitHub Actions porque los runners sí tienen
+# salida a internet: desde ahí se ve qué proveedor aporta streams, cuánto tarda
+# y por qué devuelve vacío (variable sin configurar, presupuesto agotado o el
+# sitio sin fuentes para ese título).
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'ID a probar (IMDb, TMDb con prefijo o propio del proveedor)'
+        default: 'tt0137523'
+        required: true
+      type:
+        description: 'movie o series'
+        default: 'movie'
+        required: true
+      provider:
+        description: 'Un solo proveedor (vacío = todos)'
+        default: ''
+        required: false
+      provider_ms:
+        description: 'Presupuesto por proveedor en ms'
+        default: '9000'
+        required: false
+  push:
+    paths:
+      - '.github/workflows/doctor.yml'
+
+jobs:
+  doctor:
+    name: Aportación por proveedor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REPORTE_FILE: doctor.md
+      DOCTOR_REPORTE_FILE: doctor.md
+      DOCTOR_CONCURRENCY: '6'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      # Las variables opcionales se pueden añadir como secretos del repo:
+      # BINGEBOX_CF_CLEARANCE, MOANATV_PASS y TMDB_TOKEN. Sin ellas esos
+      # proveedores devuelven [] por diseño (el informe lo dice).
+      - name: Doctor
+        env:
+          BINGEBOX_CF_CLEARANCE: ${{ secrets.BINGEBOX_CF_CLEARANCE }}
+          MOANATV_PASS: ${{ secrets.MOANATV_PASS }}
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: |
+          node scripts/providers-doctor.mjs \
+            "${{ inputs.id || 'tt0137523' }}" \
+            "${{ inputs.provider }}" \
+            "${{ inputs.type || 'movie' }}"
+
+      # El informe se anota en el check run: los logs de Actions no se pueden
+      # descargar desde el sandbox de desarrollo.
+      - name: Anotar el informe
+        if: always()
+        run: node scripts/annotate.mjs
+
+      - name: Informe como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doctor
+          path: doctor.md
+          if-no-files-found: ignore

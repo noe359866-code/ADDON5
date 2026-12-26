@@ -44,8 +44,13 @@ async function probe(name) {
   }
 }
 
+// Markdown del informe (para la anotación del check run en CI: los logs de
+// Actions no se pueden leer desde fuera).
+const reportLines = [];
+
 function noteOf(row) {
-  if (row.streams > 0) return row.trace.find((line) => line.startsWith('entrega:')) || '';
+  const discarded = row.trace.find((line) => line.startsWith('entrega: descartados'));
+  if (row.streams > 0) return discarded || row.trace.find((line) => line.startsWith('entrega:')) || '';
   if (hints.has(row.name)) return `sin configurar → ${hints.get(row.name)}`;
   const budget = row.trace.find((line) => line.includes('proveedor lento') || line.includes('breaker'));
   if (budget) return budget;
@@ -54,6 +59,7 @@ function noteOf(row) {
 }
 
 console.log(`Doctor de proveedores · ${type} ${rawId} · ${targets.length} proveedores · ${providerMs} ms por proveedor\n`);
+reportLines.push(`# Doctor de proveedores`, '', `Titulo: \`${type} ${rawId}\` - ${targets.length} proveedores - ${providerMs} ms por proveedor`, '', '| Proveedor | Streams | ms | Motivo |', '|---|---:|---:|---|');
 
 const rows = [];
 let cursor = 0;
@@ -65,6 +71,7 @@ async function worker() {
     rows.push(row);
     const note = noteOf(row);
     console.log(`${row.streams > 0 ? 'OK   ' : 'VACÍO'} ${name.padEnd(14)} ${String(row.streams).padStart(2)} stream(s)  ${String(row.ms).padStart(5)} ms  ${note}`);
+    reportLines.push(`| ${name} | ${row.streams} | ${row.ms} | ${note || ''} |`);
   }
 }
 await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()));
@@ -75,4 +82,15 @@ console.log(`\nResumen: ${working.length}/${rows.length} proveedores aportaron s
 if (working.length) console.log(`Con streams: ${working.map((row) => row.name).join(', ')}`);
 const victims = rows.filter((row) => row.streams === 0).map((row) => row.name);
 if (victims.length) console.log(`Sin streams: ${victims.join(', ')}`);
+reportLines.push('', `**Resumen: ${working.length}/${rows.length} proveedores aportaron streams.**`, '');
+if (working.length) reportLines.push(`Con streams: ${working.map((row) => row.name).join(', ')}`);
+if (victims.length) reportLines.push(`Sin streams: ${victims.join(', ')}`);
+
+// Informe para la anotación del check run (CI); sin la variable no se escribe.
+const reportFile = process.env.DOCTOR_REPORTE_FILE;
+if (reportFile) {
+  const fs = await import('node:fs');
+  fs.writeFileSync(reportFile, `${reportLines.join('\n')}\n`);
+  console.log(`\nInforme escrito en ${reportFile}`);
+}
 process.exit(0);
