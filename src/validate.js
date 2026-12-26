@@ -34,7 +34,7 @@
 // dudosos en vez de nada. Un muerto objetivo (404/410, HTML, playlist sin
 // segmentos, redirección) nunca entra por esta vía: sigue descartado.
 // STREAM_STRICT_FALLBACK=0 desactiva el último recurso.
-import { isPublicFetchUrl, USER_AGENT } from './http.js';
+import { defaultHeaders, isPublicFetchUrl } from './http.js';
 
 const TIER = { ok: 0, inconclusive: 1, external: 2 };
 
@@ -122,7 +122,7 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
       redirect: allowRedirects ? 'follow' : 'manual',
       signal: controller.signal,
       headers: {
-        'User-Agent': USER_AGENT,
+        ...defaultHeaders(),
         ...headers,
         ...(rangeBytes ? { Range: `bytes=0-${rangeBytes - 1}` } : {}),
       },

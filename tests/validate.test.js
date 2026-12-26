@@ -134,6 +134,18 @@ test('las cabeceras de reproducción del stream se usan al sondear', async () =>
   assert.equal(await probeStream(stream, { fetchImpl }), 'ok');
 });
 
+test('la sonda envía Accept-Language a CDNs que lo requieren', async () => {
+  const { calls, fetchImpl } = router({
+    'cdn.example/fastream.m3u8': (url, init) => (init?.headers?.['Accept-Language']
+      ? bytesResponse(MEDIA_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' })
+      : bytesResponse('denied', { status: 403, contentType: 'text/html' })),
+    'cdn.example/seg1.ts': () => bytesResponse(Buffer.from([0x47]), { status: 206, contentType: 'video/mp2t' }),
+  });
+  assert.equal(await probeStream({ url: 'https://cdn.example/fastream.m3u8' }, { fetchImpl }), 'ok');
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every((call) => call.init?.headers?.['Accept-Language']));
+});
+
 test('validateStreams descarta muertos y ordena verificados → dudosos → externos', async () => {
   const { calls, fetchImpl } = router({
     'cdn.example/good.mp4': () => bytesResponse(mp4Bytes(), { status: 206 }),
