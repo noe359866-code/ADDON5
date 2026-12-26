@@ -10,6 +10,7 @@
 // Habla con las webs reales: necesita salida a internet. No forma parte de
 // las pruebas (`npm test`), que nunca tocan la red.
 import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, providerIdHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
+import { classifyProbe, summarizeProbes } from '../src/sitehealth.js';
 
 const args = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const rawId = args[0] || 'tt0137523';
@@ -185,23 +186,13 @@ const LINKS = [
 ];
 
 const AUDIT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const PARKED = /domain (?:is |name is )?(?:for sale|available)|buy this domain|this domain (?:may be|is) for sale|sedoparking|afternic|hugedomains|parkingpage/i;
-const CHALLENGE = /just a moment|cf-browser-verification|challenge-platform|attention required|cf_chl_/i;
 
-function verdictOf({ status, type, body, finalHost, host, kind }) {
-  if (!status) return 'sin respuesta';
-  if (status === 403 || status === 429 || status === 503 || status === 1020) return 'muro (WAF)';
-  if (status >= 500) return `error ${status}`;
-  // En una base de API un 404/401 en «/» solo dice que no hay ruta raíz: el
-  // servicio está vivo. Contarlo como enlace roto daba falsos positivos.
-  if (status === 401 && kind === 'api') return 'API viva (pide token)';
-  if (status === 404 && kind === 'api') return 'API viva (sin ruta en la raiz)';
-  if (status >= 400) return `roto ${status}`;
-  if (PARKED.test(body)) return 'dominio aparcado';
-  if (CHALLENGE.test(body)) return 'ok (reto anti-bot)';
-  if (finalHost && finalHost !== host) return `ok, redirige a ${finalHost}`;
-  if (type === 'text/html' && !/<html|<!doctype html/i.test(body)) return 'ok, sin HTML (¿bloqueo?)';
-  return 'ok';
+/** Veredicto de un enlace: lo decide `src/sitehealth.js` (403/410/451, DNS, aparcado, incautado…). */
+function verdictOf(row) {
+  const clasificado = classifyProbe(row);
+  row.state = clasificado.state;
+  row.retirable = clasificado.retirable;
+  return clasificado.verdict;
 }
 
 async function auditLink([name, url, kind = 'site']) {
@@ -241,6 +232,7 @@ if (auditTargets.length) {
   // Orden estable: el de la tabla, no el de llegada.
   const order = new Map(auditTargets.map(([name], index) => [name, index]));
   results.sort((a, b) => order.get(a.name) - order.get(b.name));
+  const resumen = summarizeProbes(results);
   const bad = results.filter((row) => row.verdict !== 'ok' && !/^ok,/.test(row.verdict));
   reportLines.push('', '## Enlaces', '', '| Enlace | URL | Estado | Tipo | Veredicto |', '|---|---|---:|---|---|');
   for (const row of results) {
@@ -249,6 +241,27 @@ if (auditTargets.length) {
   reportLines.push('', `**Enlaces: ${results.length - bad.length}/${results.length} responden bien.**`);
   if (bad.length) reportLines.push(`Con problemas: ${bad.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
   console.log(`\nEnlaces: ${results.length - bad.length}/${results.length} responden bien.`);
+
+  // Propuesta de retirada: los que no pueden entregar por culpa del sitio
+  // (403 de WAF, 410, 451, DNS inexistente, dominio aparcado o incautado).
+  const retirar = resumen.retirar;
+  reportLines.push('', '## Propuesta de retirada', '');
+  if (!retirar.length) {
+    reportLines.push('Ninguno: todos los enlaces responden.');
+  } else {
+    reportLines.push('| Proveedor | Motivo | URL |', '|---|---|---|');
+    for (const row of retirar) reportLines.push(`| ${row.name} | ${row.verdict} | ${row.url} |`);
+  }
+  console.log(`\nPropuesta de retirada: ${retirar.length ? retirar.map((row) => `${row.name} (${row.verdict})`).join(', ') : 'ninguno'}`);
+  if (resumen.revisar.length) console.log(`Para revisar: ${resumen.revisar.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
+
+  // JSON para automatizar la poda (o al menos para que no se pierda en el log).
+  const retiroFile = process.env.DOCTOR_RETIRE_FILE;
+  if (retiroFile) {
+    const fs = await import('node:fs');
+    fs.writeFileSync(retiroFile, `${JSON.stringify({ generado: new Date().toISOString(), retirar: retirar.map((row) => ({ proveedor: row.name, url: row.url, motivo: row.verdict, estado: row.state, status: row.status })), revisar: resumen.revisar.map((row) => ({ proveedor: row.name, url: row.url, motivo: row.verdict, status: row.status })) }, null, 2)}\n`);
+    console.log(`Propuesta escrita en ${retiroFile}`);
+  }
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.

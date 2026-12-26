@@ -23,6 +23,7 @@ import { resolveHdplay4u } from './hdplay4u.js';
 import { resolveMoviemaster } from './moviemaster.js';
 import { resolvePelisplushd } from './pelisplushd.js';
 import { resolveRepelis24 } from './repelis24.js';
+import { isHardStatus } from './sitehealth.js';
 import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
@@ -374,14 +375,42 @@ function primaryCapMsOf(opts, deadlineMs) {
 // breaker: define el ID pedido y tiene sus propios presupuestos.
 const breakers = new Map();
 
+// Retiros por salud del sitio: un proveedor cuyo propio host responde 403/410
+// (muro de WAF, dominio muerto, incautado) no va a mejorar en esta sesión, así
+// que se aparta durante un enfriamiento largo en vez de pagar su timeout por
+// título. Se rellena desde el fetch observado de cada proveedor y se consulta
+// en cada resolución; `GET /api/metrics` lo publica como `retirados`.
+const retirements = new Map();
+
 export function resetProviderBreakers() {
   breakers.clear();
+  retirements.clear();
+}
+
+/** Proveedores apartados ahora mismo (para /api/metrics y el doctor). */
+export function providerRetirements() {
+  const now = Date.now();
+  const out = [];
+  for (const [name, info] of retirements) {
+    if (info.until <= now) continue;
+    out.push({ proveedor: name, motivo: info.motivo, retiradoHaceMs: now - info.retiredAt, hastaMs: info.until - now });
+  }
+  return out.sort((a, b) => a.proveedor.localeCompare(b.proveedor));
+}
+
+/**
+ * Enfriamiento del retiro por salud del sitio: 6 h por defecto (un dominio
+ * caído o un muro de WAF no se arregla en 20 s como el breaker de timeouts).
+ */
+function retiredCooldownOf(opts) {
+  const n = Number(opts.retiredCooldownMs ?? process.env.STREAM_RETIRED_COOLDOWN_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 6 * 60 * 60 * 1000;
 }
 
 function breakerOf(name) {
   let state = breakers.get(name);
   if (!state) {
-    state = { failures: 0, openUntil: 0 };
+    state = { failures: 0, openUntil: 0, retiredUntil: 0, hardStrikes: 0 };
     breakers.set(name, state);
   }
   return state;
@@ -494,6 +523,11 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const fn = EXTRA_PROVIDERS[name];
     if (typeof fn !== 'function') return;
     const state = breakerOf(name);
+    if (state.retiredUntil > Date.now()) {
+      slots[index + 1] = [];
+      if (Array.isArray(opts.trace)) opts.trace.push(`retirado: ${name} en enfriamiento (${retirements.get(name)?.motivo || 'sitio caído'})`);
+      return;
+    }
     if (state.openUntil > Date.now()) {
       slots[index + 1] = [];
       if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} en enfriamiento`);
@@ -510,7 +544,44 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const controller = new AbortController();
     const abortTimer = Number.isFinite(budget) ? setTimeout(() => controller.abort(), budget) : null;
     if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
-    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal };
+    // Vigilancia de salud del proveedor con su propio fetch: el primer host
+    // que responde es su sitio; dos respuestas duras (o un 410/451 a la
+    // primera) retiran al proveedor y abortan lo que quede en vuelo. Así un
+    // 403 de WAF o un 410 no cuestan una petición por título.
+    const health = { siteHost: '' };
+    const retiredCooldownMs = retiredCooldownOf(opts);
+    const markRetired = (motivo) => {
+      if (state.retiredUntil > Date.now()) return;
+      state.retiredUntil = Date.now() + retiredCooldownMs;
+      state.openUntil = state.retiredUntil;
+      state.failures = 0;
+      retirements.set(name, { retiredAt: Date.now(), until: state.retiredUntil, motivo });
+      if (typeof opts.metrics?.countProviderRetired === 'function') opts.metrics.countProviderRetired(name, motivo);
+      if (Array.isArray(opts.trace)) opts.trace.push(`retirado: ${name} — ${motivo} (${Math.round(retiredCooldownMs / 1000)} s)`);
+      controller.abort();
+    };
+    const baseFetch = opts.fetchImpl || globalThis.fetch;
+    const healthFetch = (input, init) => {
+      const peticion = Promise.resolve(baseFetch(input, init));
+      return peticion.then((res) => {
+        try {
+          const raw = input && typeof input === 'object' && 'url' in input ? input.url : String(input);
+          const host = new URL(raw).host.toLowerCase();
+          if (!health.siteHost) health.siteHost = host;
+          const status = Number(res?.status);
+          if (host === health.siteHost && isHardStatus(status)) {
+            // El contador vive en el estado del proveedor, no en la resolución:
+            // un 403 por título también es un 403, y el segundo confirma el muro.
+            state.hardStrikes = (state.hardStrikes || 0) + 1;
+            // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
+            // para no retirar por un bloqueo puntual del CDN.
+            if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(`HTTP ${status} en ${host}`);
+          }
+        } catch { /* URL no parseable: no se toca */ }
+        return res;
+      });
+    };
+    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal, fetchImpl: healthFetch };
     const runExtra = async () => {
       await acquireProviderSlot(slotLimit);
       try {

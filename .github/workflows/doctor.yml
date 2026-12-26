@@ -52,6 +52,9 @@ jobs:
       DOCTOR_CONCURRENCY: '6'
       DOCTOR_PROVIDER_MS: ${{ inputs.provider_ms || '9000' }}
       DOCTOR_REPORTE_FILE: doctor-${{ matrix.label }}.md
+      # Propuesta de poda (403 de WAF, 410, DNS inexistente, aparcados…): los
+      # enlaces que el informe propone retirar, en JSON para poder aplicarla.
+      DOCTOR_RETIRE_FILE: retirar-${{ matrix.label }}.json
       REPORTE_FILE: doctor-${{ matrix.label }}.md
     steps:
       # Con un id escrito a mano solo corre la entrada que coincide.
@@ -88,5 +91,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: doctor-${{ matrix.label }}
-          path: doctor-${{ matrix.label }}.md
+          path: |
+            doctor-${{ matrix.label }}.md
+            retirar-${{ matrix.label }}.json
           if-no-files-found: ignore

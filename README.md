@@ -455,6 +455,18 @@ proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten el corte por proveedor de 7 s
 (`STREAM_PROVIDER_MAX_MS`).
 
+**Retiro por sitio caído**: además del breaker de tiempo, cada proveedor
+vigila su propio host. Si el dominio del proveedor responde 403 (muro de
+WAF), 410/451 (dominio muerto o retirado por orden legal), 52x de CDN, o
+no resuelve por DNS, el proveedor se **retira en caliente** durante 6 h
+(`STREAM_RETIRED_COOLDOWN_MS`) y deja de gastar una petición por título; al
+vencer el enfriamiento se le vuelve a sondear. Un 403 puntual necesita dos
+toques para retirar, un 410/451 retira al primero. Los 404 de ruta, los
+timeouts, los 429 y los 5xx genéricos **no** retiran: eso es
+`src/sitehealth.js`, la misma clasificación que usa el doctor. Los retiros
+vivos se publican en `/api/metrics` (`retiredProviders` y `providersOut`)
+con su motivo, y el contador `providerRetired` los suma.
+
 **Unlimplay**: extractor directo latino. Descarga el embed
 (`/f/embed/movie|tv/{imdb}`), lee el token de sesión que publica
 (`ULP_SESSION_TOKEN`, HMAC de unos 5 minutos) y el mapa de proveedores
@@ -818,6 +830,7 @@ proxy no conserva ningún host reconocible.
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
 | `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_RETIRED_COOLDOWN_MS` | `21600000` | Enfriamiento del retiro por salud del sitio (6 h): cuando el host del proveedor responde 403/410/451/52x o no resuelve, se aparta ese tiempo y la resolución ni lo llama. `0` lo desactiva. Retiros vivos en `/api/metrics` (`providersOut`) |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `3000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones, 12 en paralelo) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
 | `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
@@ -1009,7 +1022,12 @@ Actions (que sí tiene salida a internet) para una película y una serie, y
 publica el informe como anotación del check run y artefacto descargable. El
 mismo informe incluye ahora una **auditoría de enlaces**: pide cada base, API y
 espejo del código (58 URLs) y dice si responde, si hay muro anti-bot, si el
-dominio está aparcado o muerto y si redirige a otro host. La última pasada, con
+dominio está aparcado o muerto y si redirige a otro host. El veredicto lo pone
+`src/sitehealth.js` (el mismo módulo que retira proveedores en caliente): el
+informe cierra con una **propuesta de retirada** —los enlaces que responden
+403 de WAF, 410/451, DNS inexistente, dominio aparcado o incautado, y los que
+redirigen fuera de su marca— y escribe esa lista en `retirar-<tipo>.json`,
+que el workflow publica junto al informe. La última pasada, con
 sus conclusiones, está en
 [`docs/auditoria-proveedores-2026-12.md`](docs/auditoria-proveedores-2026-12.md).
 Así se audita la aportación real de los 29 proveedores por defecto (más `vestroiakr` y
@@ -1024,6 +1042,10 @@ entiende su propio ID), el informe ya no lo mezcla con los fallos: lo dice con
 `providerIdHints()` («solo con su ID → …») en vez de «no entiende el id».
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
+la clasificación de salud del sitio (`sitehealth.test`: 403/410/451, DNS,
+aparcado, incautado, reto anti-bot, redirecciones) y el retiro en caliente
+(`retiros.test`: dos 403 o un 410 retiran, 404/500 no, el 403 de un hoster
+externo no condena al proveedor, el enfriamiento caduca),
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
 espera y que los proveedores retirados no se consultan. También cubren la
 validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream, y la

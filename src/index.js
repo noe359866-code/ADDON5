@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { providerConfigHints, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
+import { providerConfigHints, providerRetirements, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
@@ -590,6 +590,7 @@ export function createApp(options = {}) {
       version: manifest.version,
       cache: streamCache?.snapshot(),
       limiter: limiter.stats(),
+      providersOut: providerRetirements(),
     }));
   });
 

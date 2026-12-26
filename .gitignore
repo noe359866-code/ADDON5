@@ -13,3 +13,5 @@ addon.log
 # Pegote local de variables para Beamup (npm run beamup:env -- --file .env.beamup)
 .env.beamup
 !.env.beamup.example
+# Propuesta de poda del doctor (se genera al correrlo)
+retirar-*.json

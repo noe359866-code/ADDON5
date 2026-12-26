@@ -188,6 +188,36 @@ dominio nuevo (`cuevanas3.pro`: misma API `wp-api/v1`, pero sus embeds son
 Mirando Gratis (`mirandogratis.com`: sus reproductores son netu.tv) y
 PelisSeriesHoy (`player.pelisserieshoy.com` ya redirige a google.com).
 
+## Poda automática (2026-12-26)
+
+La auditoría de enlaces dejó de ser solo informativa. `src/sitehealth.js`
+clasifica cada respuesta en un estado (`ok`, `redirige`, `reto`, `waf`,
+`muerto`, `aparcado`, `incautado`, `sin-dns`, `ruta`, `error`) y decide si el
+enlace es **retirable**:
+
+| Respuesta | Estado | ¿Retirar? |
+|---|---|---|
+| 200 con la web del proveedor | `ok` | no |
+| 403/407/1020/520-527 (muro de WAF o CDN) | `waf` | sí |
+| 410, 451 (dominio muerto o retirado por orden legal) | `muerto` | sí |
+| 404 en la portada o el espejo | `ruta` | no: la ruta cambió, el sitio vive |
+| 404/401 en una API | `ok` | no |
+| 429 y 5xx genéricos | `waf`/`error` | no: son pasajeros |
+| `ENOTFOUND`, `ECONNREFUSED`, TLS inválido | `sin-dns` | sí |
+| Timeout | `error` | no |
+| «This domain is for sale» / «seized by ACE» | `aparcado`/`incautado` | sí |
+| `Just a moment...` (reto de Cloudflare) | `reto` | no: puede servir a un navegador |
+| Redirección a otro host de la misma marca | `redirige` | no |
+| Redirección fuera de la marca | `redirige` | no, pero se marca para revisar |
+
+El doctor cierra su informe con la **propuesta de retirada**
+(`retirar-<tipo>.json`) y el runtime aplica la misma idea: cuando el host del
+proveedor responde 403/410/451/52x o no resuelve, el proveedor se aparta 6 h
+(`STREAM_RETIRED_COOLDOWN_MS`) y la resolución ni siquiera paga su timeout; dos
+403 o un 410 bastan. `GET /api/metrics` publica los retiros vivos con su motivo
+(`providersOut`) y el contador `providerRetired`, así que un dominio caído se ve
+en la primera petición en lugar de repetirse título a título.
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a

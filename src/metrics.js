@@ -22,10 +22,15 @@ export function createMetrics() {
     streamDiscarded: 0,
     streamRedirected: 0,
     providerSlowDiscarded: 0,
+    providerRetired: 0,
   };
 
   // Descartados por pasarse del corte por proveedor, desglosados por nombre.
   const slowProviders = {};
+
+  // Proveedores retirados por salud del sitio (403 de WAF, 410, dominio
+  // muerto), con el motivo: es lo que dice qué hay que quitar del catálogo.
+  const retiredProviders = {};
 
   // Rendimiento por proveedor (calls/streams/empty/errors/slow): distingue el
   // proveedor que ya no devuelve nada del que responde rápido con [] porque
@@ -73,9 +78,11 @@ export function createMetrics() {
       runtime: { node: process.version, env: process.env.NODE_ENV || 'development' },
       ...(Object.keys(slowProviders).length ? { slowProviders: { ...slowProviders } } : {}),
       ...(Object.keys(providerYield).length ? { providerYield: structuredClone(providerYield) } : {}),
+      ...(Object.keys(retiredProviders).length ? { retiredProviders: structuredClone(retiredProviders) } : {}),
       eventLoop: { lagMs, maxLagMs },
       ...(extra.cache ? { cache: extra.cache } : {}),
       ...(extra.limiter ? { limiter: extra.limiter } : {}),
+      ...(extra.providersOut ? { providersOut: extra.providersOut } : {}),
     };
   }
 
@@ -92,6 +99,13 @@ export function createMetrics() {
       counters.providerSlowDiscarded += 1;
       const key = String(name || 'desconocido');
       slowProviders[key] = (slowProviders[key] || 0) + 1;
+    },
+    countProviderRetired: (name, motivo = '') => {
+      counters.providerRetired += 1;
+      const key = String(name || 'desconocido');
+      const entry = retiredProviders[key] || (retiredProviders[key] = { veces: 0, motivo: '' });
+      entry.veces += 1;
+      entry.motivo = String(motivo || entry.motivo || '');
     },
     countProvider: (name, info = {}) => {
       const key = String(name || 'desconocido');
