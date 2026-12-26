@@ -1,0 +1,44 @@
+
+### embed actual
+HTTP 200 text/html; charset=UTF-8 len=7699 final=https://fastream.to/embed-lg1pxvbvk7s7.html 
+título=
+script:         <!-- Over player banner ADs code start here -->
+script:         <!-- Over player banner ADs code end here -->
+script:     <script type='text/javascript' src='/player/jw8/jwplayer.js?v='></script>
+script: 				<script type="text/javascript">jwplayer.key="";</script>
+script: 				<div id='vplayer' style="width:100%;height:100%;text-align:center;"><img src="https://s40.fastream.to/i/12/00014/lg1pxvbvk7s7.jpg" style="width:100%;height:100%;"></div>
+script: <script type='text/javascript'>eval(function(p,a,c,k,e,d){while(c--)if(k[c])p=p.replace(new RegExp('\\b'+c.toString(a)+'\\b','g'),k[c]);return p}('b("8z").8y({8x:[{3f:"y://3j.1a.w/8w/12/3i/8v,l,n,.8u/8t.8s?t=8r&s=38&e=8q&v=39&i=0.3&8p=0"}],8o:"y://3j.1a.w/i/12/3i/1b.8n",8m:"3h%",8l:"3h%",8k:"8j",8i:"8h.8g",8f:"8e",8d:\'8c\',8b:"1s",16:[],"8a":{89:"%88 87%86%85%84%83%82.w%81-1b.80%22 7z%1t 7y%1t 7x%1t 7w%7u 7t%7s 7r%7q 7p%3g%7o%7n%3g",3e:"y://1a.w/1b",7m:[]},\'7k\':{"7j":"7i","7h":"7g","7f":"7e"}
+extractor local: https://s40.fastream.to/hls2/12/00014/lg1pxvbvk7s7_n/index-v1-a1.m3u8
+
+### embed actual + dl
+HTTP 200 text/html; charset=UTF-8 len=7781 final=https://fastream.to/dl 
+título=
+script:         <!-- Over player banner ADs code start here -->
+script:         <!-- Over player banner ADs code end here -->
+script:     <script type='text/javascript' src='/player/jw8/jwplayer.js?v='></script>
+script: 				<script type="text/javascript">jwplayer.key="";</script>
+script: 				<div id='vplayer' style="width:100%;height:100%;text-align:center;"><img src="https://s40.fastream.to/i/12/00014/lg1pxvbvk7s7.jpg" style="width:100%;height:100%;"></div>
+script: <script type='text/javascript'>eval(function(p,a,c,k,e,d){while(c--)if(k[c])p=p.replace(new RegExp('\\b'+c.toString(a)+'\\b','g'),k[c]);return p}('b("92").91({8z:[{3f:"y://3j.1a.w/8y/12/3i/8x,l,n,.8w/8v.8u?t=8t-8s&s=38&e=8r&v=39&i=0.3&8q=0"}],8p:"y://3j.1a.w/i/12/3i/1b.8o",8n:"3h%",8m:"3h%",8l:"8k",8j:"8i.90",8h:"8g",8f:\'8e\',8d:"1s",16:[],"8c":{8b:"%8a 89%88%87%86%85%84.w%83-1b.82%22 81%1t 80%1t 7z%1t 7y%7x 7w%7u 7t%7s 7r%3g%7q%7p%3g",3e:"y://1a.w/1b",7o:[]},\'7n\':{"7m":"7k","7j":"7i","7h":"7
+
+### pagina pública
+HTTP 200 text/html; charset=UTF-8 len=10741 final=https://fastream.to/tgp7kcghgyg0s.html 
+título=Watch 
+script:   <script src="https://fastream.to/js2/bootstrap.bundle.min.js"></script>
+script:       <div class="col-auto flex-grow-1 flex-shrink-1">
+script:           <div class="col-auto d-lg-none">
+script:           <div class="col-auto me-lg-4">
+script:           <div class="col-auto d-none d-lg-block">
+script: 	<div class="col-auto">
+script:             <div class="col-auto d-none d-lg-block">
+script:             <div class="col-auto d-lg-none">
+script:         <div class="col-xl-auto text-nowrap text-end d-none d-xl-block">
+script:         <div class="col-auto">
+script:         <div class="col-auto">
+
+### e actual
+HTTP 200 text/html; charset=utf-8 len=2222 final=https://fastream.to/e/lg1pxvbvk7s7 
+título=
+script: <form id="F1" action="/dl" method="POST">
+script: <input type="hidden" name="file_code" value="">
+script: <input type="hidden" name="auto" value="1">
+script: 	document.forms['F1'].file_code.value = code;
