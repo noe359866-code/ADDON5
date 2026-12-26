@@ -305,9 +305,9 @@ test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 38);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 38);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 38);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 39);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 39);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 39);
   assert.match(shim.RAPTOR_I18N.pl.installTitle, /Stremio/, 'el polaco traduce la interfaz, no copia el inglés');
   assert.match(shim.RAPTOR_I18N.pl.foundMany, /\{n\}/, 'los marcadores sobreviven a la traducción');
   // El manifiesto se configura en polaco: el resolver y el instalador

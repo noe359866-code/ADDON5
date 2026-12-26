@@ -142,6 +142,12 @@ Hackstore en la misma pasada, no un fallo del extractor: con el token entra el
 título de TMDB ES y el casado por `tmdb_id` es exacto. Comprobado a mano con
 el título español, el embed `vimeos.net` de «El Club de la Pelea» está ahí.
 
+**HDPlay4u** (`hdplay4u.tv`, espejo `.net`). Comprobado a mano el 2026-12-26:
+`/watch/tt0137523` responde 200 con la ficha de «Fight Club» (poster de TMDb,
+1080p, audio «English, Hindi») y su portada lista portadas con etiquetas
+**EN / HI / TA / TE / ML / KN**. El listado de `docs/candidatos-multilenguaje-2026-12.md`
+recoge el resto de candidatos por idioma, incluidos los descartados.
+
 Descartados en la misma ronda por no poder entregar medio directo: VideoApp
 (`videoapp.mov` responde «La sesión del reproductor expiró»), Cuevana3 en su
 dominio nuevo (`cuevanas3.pro`: misma API `wp-api/v1`, pero sus embeds son

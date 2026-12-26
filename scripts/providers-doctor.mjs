@@ -165,6 +165,7 @@ const LINKS = [
   ['poseidonhd', 'https://www.poseidonhd2.co'],
   ['lamovie', 'https://lamovie.org'],
   ['pelispanda', 'https://pelispanda.org'],
+  ['hdplay4u', 'https://hdplay4u.tv'],
   ['entrepeliculas', 'https://entrepeliculasyseries.nz'],
   ['megadede', 'https://megadede.mobi'],
   ['embed69', 'https://embed69.org', 'api'],

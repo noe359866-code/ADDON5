@@ -67,6 +67,16 @@ const casos = [
     id: 'pelispanda:tt0944947:1:1',
   },
   {
+    nombre: 'hdplay4u · película (IMDb)',
+    type: 'movie',
+    id: 'hdplay4u:tt0137523',
+  },
+  {
+    nombre: 'hdplay4u · episodio (IMDb)',
+    type: 'series',
+    id: 'hdplay4u:tt0944947:1:1',
+  },
+  {
     nombre: 'moviebox · película (IMDb)',
     type: 'movie',
     id: 'tt0133093',
@@ -225,7 +235,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|vestroiakr|bajeczki24)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

@@ -248,6 +248,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
 | Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
 | Película Pelispanda | `pelispanda:tt0137523` o `pelispanda:matrix` (API `wpreact/v1`) |
+| Película HDPlay4u | `hdplay4u:tt38686316` (catálogo por IMDb, audio en/hi/ta/te/ml) |
+| Episodio HDPlay4u | `hdplay4u:tt0944947:1:2` |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
 | Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
 | Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
@@ -529,6 +531,17 @@ y `/movie|serie/{slug}/related` trae `embeds[{url,lang,quality,season,episode}]`
 vimeos/VOE, que hostextract lleva a HLS/MP4 directo; solo se entregan en
 Latino o Castellano. Base con `PELISPANDA_BASE`.
 
+**HDPlay4u** (`hdplay4u.tv`, espejo `hdplay4u.net`): catálogo **por IMDb**, sin
+buscador —`/watch/<imdb>` para películas y `/series/<imdb>/s-XX/ep-YY` para
+series—. La página trae los streams en `window.__PA_PLAY__` (`__PA_SERIES__`
+en series) con la URL **sellada**: «pa!~» + base64url XOR con
+`window.__PA_SEAL_KEY__`; algunos payloads llegan con un desafío
+`k: {v:2,s,c,m,b}` que se abre con PoW SHA-256 y parches JSON. Los CDN exigen
+`Referer` del sitio, así que los streams salen con esa cabecera. Es la fuente
+que cubre **inglés, hindi, tamil, telugu, malayalam y kannada**: el audio de
+cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
+`STREAM_ONLY_LANGUAGES`. Base con `HDPLAY4U_BASE`.
+
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 
 > **Los dos van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
@@ -623,12 +636,14 @@ del título (Cuevana3K y HomeCine ya titulan «Latino»/«Castellano») y la
 afinidad de la fuente (Unlimplay, Cuevana3K, HomeCine, GnulaHD, PoseidonHD,
 LaMovie, Pelispanda, EntrePeliculas, MegaDede y CineCalidad
 son de español doblado (latino/castellano);
-el resto no se presupone).
+el resto no se presupone). Los proveedores que declaran varios audios
+(HDPlay4u con hindi/tamil/telugu/malayalam) se ordenan por el preferido.
 
 | Variable | Defecto | Qué hace |
 |---|---|---|
 | `STREAM_LANGUAGES` | *(vacío)* | Orden de preferencia, p. ej. `es,en` o `latino,english,hindi,tamil`: esos idiomas van primero (en el orden dado), luego los sin etiquetar y al final el resto. Vacío = orden actual de los proveedores. |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Filtro estricto, p. ej. `es`: descarta los streams cuyo idioma conocido no esté en la lista (los sin etiquetar se conservan). |
+| idiomas del catálogo | — | `STREAM_LANGUAGES=hi,ta,te` ordena primero hindi/tamil/telugu (HDPlay4u declara el audio de cada stream); `pl` sigue dependiendo de `vestroiakr`/`bajeczki24` |
 
 Códigos y nombres aceptados (se pueden mezclar): `es` (latino, castellano,
 español), `en` (english, inglés), `hi` (hindi), `ta` (tamil), `te`
@@ -742,7 +757,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -776,6 +791,7 @@ proxy no conserva ningún host reconocible.
 | `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
 | `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |
 | `PELISPANDA_BASE` | `https://pelispanda.org` | Base de la API wpreact de Pelispanda |
+| `HDPLAY4U_BASE` | *(vacío)* | Base de HDPlay4u; por defecto prueba `hdplay4u.tv` y su espejo `hdplay4u.net` |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |
 | `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
