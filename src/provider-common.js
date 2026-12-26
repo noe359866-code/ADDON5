@@ -88,7 +88,7 @@ export function formatOf(value, declared = '') {
 
 export function mediaIsTrailer(value, label = '') {
   return /\b(?:trailer|preview|sample|teaser|advertisement|commercial|sponsor|ad)\b/i.test(String(label || ''))
-    || /(?:^|[/_.-])(?:trailer|preview|sample|teaser|advertisement|commercial|sponsor|ad)(?:$|[/_.-])/i.test(String(value || ''));
+    || /(?:^|[/_.-])(?:trailer|preview|sample|teaser|advertisement|commercial|sponsor|bumper|ad)(?:$|[/_.-])/i.test(String(value || ''));
 }
 
 export function qualityOf(value) {

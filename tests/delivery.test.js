@@ -42,6 +42,7 @@ test('los anuncios se descartan: red de publicidad, ruta de anuncio y nombre de 
 test('avances y muestras no se entregan; páginas sin medio tampoco', () => {
   assert.equal(rejectReason(stream({ url: 'https://cdn.example/Film.trailer.mp4' })), 'trailer');
   assert.equal(rejectReason(stream({ url: 'https://cdn.example/Film.sample.mkv' })), 'trailer');
+  assert.equal(rejectReason(stream({ url: 'https://edge2.framextv.app/bumper.m3u8' })), 'trailer');
   assert.equal(rejectReason(stream({ url: 'https://site.example/embed/abc' })), 'page');
   assert.equal(rejectReason(stream({ url: 'https://site.example/ver/pelicula' })), '');
   // «preview» en la ruta no descarta: algunos hosts lo usan para el archivo completo.

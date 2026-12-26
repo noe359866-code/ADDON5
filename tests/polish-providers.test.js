@@ -61,7 +61,7 @@ const KEVIN_HTML = `<html><body><h1>Kevin sam w domu (1990)</h1>
 const HARRY_HTML = `<html><body><h1>Harry Potter (2026)</h1>
   <h2>SEZON 1</h2>
   <table>
-    <tr><td>ODCINEK 1</td><td>Pierwszy</td><td><a href="https://bysewihe.com/d/aaaaaaaaaaaa">BYSE</a></td></tr>
+    <tr><td>ODCINEK 1</td><td>Pierwszy</td><td><a href="https://bysewihe.com/d/aaaaaaaaaaaa/pierwszy-odcinek">BYSE</a></td></tr>
     <tr><td>ODCINEK 2</td><td>Drugi</td><td><a href="https://bysewihe.com/d/bbbbbbbbbbbb">BYSE</a></td></tr>
     <tr><td>ODCINEK 3</td><td>Trzeci</td><td><a href="https://bysewihe.com/d/cccccccccccc">BYSE</a></td></tr>
   </table>

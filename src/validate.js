@@ -34,7 +34,7 @@
 // dudosos en vez de nada. Un muerto objetivo (404/410, HTML, playlist sin
 // segmentos, redirección) nunca entra por esta vía: sigue descartado.
 // STREAM_STRICT_FALLBACK=0 desactiva el último recurso.
-import { isPublicFetchUrl, USER_AGENT } from './http.js';
+import { defaultHeaders, isPublicFetchUrl } from './http.js';
 
 const TIER = { ok: 0, inconclusive: 1, external: 2 };
 
@@ -78,7 +78,13 @@ const MP4_BOXES = new Set(['ftyp', 'styp', 'moof', 'mdat', 'free', 'skip', 'wide
 
 /** ¿La cabecera corresponde a un contenedor de vídeo conocido? */
 export function containerOf(bytes) {
-  if (!bytes || bytes.length < 4) return null;
+  if (!bytes || !bytes.length) return null;
+  // Los fixtures y algunas sondas Range pueden leer solo el sync byte; no
+  // deben confundirse con texto por ser buffers menores de cuatro bytes.
+  if (bytes[0] === 0x47 && bytes.length < 4) return 'ts';
+  if (bytes.subarray(0, 3).toString('ascii') === 'ID3'
+    || bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xf0) === 0xf0) return 'aac';
+  if (bytes.length < 4) return null;
   if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return 'mkv';
   if (bytes.length >= 8) {
     const box = bytes.subarray(4, 8).toString('ascii');
@@ -94,6 +100,35 @@ export function containerOf(bytes) {
 }
 
 const KNOWN_FILE_EXTS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'wmv', 'flv', 'ogv', '3gp']);
+// Una playlist puede nombrar segmentos `.png`, `.jpg` o una página de error
+// aunque la URL principal termine en `.m3u8`. Estas extensiones nunca son un
+// segmento de vídeo; el AAC sí se admite porque las pistas HLS lo usan.
+const NON_MEDIA_SEGMENT = /\.(?:html?|php\d?|aspx?|jsp|cgi|json|xml|txt|css|js|jpe?g|png|gif|webp|svg|ico|pdf|zip|rar|7z|vtt|srt|ass|ssa|ttml)(?:$|[?#])/i;
+
+function imageOrDocumentBytes(bytes) {
+  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return true;
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  if (buffer.length >= 6 && /^GIF8[79]a/.test(buffer.subarray(0, 6).toString('ascii'))) return true;
+  if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  if (buffer.length >= 2 && buffer.subarray(0, 2).toString('ascii') === 'BM') return true;
+  const start = buffer.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').replace(/^\s+/, '');
+  return /^(?:<!doctype\b|<html[\s>]|<head[\s>]|<body[\s>]|<svg[\s>]|<script[\s>]|<(?!MPD[\s>])[a-z][^>]*>)/i.test(start)
+    || /^(?:\{|\[)/.test(start);
+}
+
+function placeholderHead(head, segment = false) {
+  if (!head) return false;
+  const buffer = Buffer.isBuffer(head.bytes) ? head.bytes : Buffer.from(head.bytes || []);
+  const type = String(head.contentType || '').toLowerCase();
+  const magic = containerOf(buffer);
+  const start = buffer.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '').replace(/^\s+/, '');
+  const playlist = start.startsWith('#EXTM3U');
+  if (imageOrDocumentBytes(buffer)) return true;
+  const wrongType = type.startsWith('image/') || type.startsWith('text/') || type.includes('html') || type.includes('json');
+  if (wrongType && !(segment ? magic : playlist || magic)) return true;
+  return false;
+}
 
 /**
  * GET acotado para sondear: lee como máximo `capBytes` y cancela el cuerpo
@@ -122,7 +157,7 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
       redirect: allowRedirects ? 'follow' : 'manual',
       signal: controller.signal,
       headers: {
-        'User-Agent': USER_AGENT,
+        ...defaultHeaders(),
         ...headers,
         ...(rangeBytes ? { Range: `bytes=0-${rangeBytes - 1}` } : {}),
       },
@@ -181,6 +216,7 @@ async function probeSegment(segmentUri, baseUrl, headers, opts) {
   let segmentUrl;
   try {
     segmentUrl = new URL(segmentUri, baseUrl).href;
+    if (NON_MEDIA_SEGMENT.test(new URL(segmentUrl).pathname)) return 'dead';
   } catch {
     return 'inconclusive';
   }
@@ -198,6 +234,7 @@ async function probeSegment(segmentUri, baseUrl, headers, opts) {
   const category = statusCategory(head.status);
   if (category === 'dead') return 'dead';
   if (category !== 'live') return 'inconclusive';
+  if (placeholderHead(head, true)) return 'dead';
   return head.bytes.length > 0 ? 'ok' : 'dead';
 }
 
@@ -215,6 +252,7 @@ async function probeVariant(variantUrl, masterText, headers, opts) {
   const category = statusCategory(variant.status);
   if (category === 'dead') return 'dead';
   if (category !== 'live') return 'inconclusive';
+  if (placeholderHead(variant)) return 'dead';
   const variantText = variant.bytes.toString('utf8');
   if (!variantText.includes('#EXTM3U')) return 'inconclusive';
   const seg = segmentUriOf(variantText);
@@ -296,6 +334,7 @@ async function probeStreamDetailed(stream, opts = {}) {
   const textStart = bytes.subarray(0, 2048).toString('utf8');
   const trimmed = textStart.replace(/^\s+/, '');
   const contentType = String(first.contentType || '').toLowerCase();
+  if (placeholderHead(first)) return 'dead';
 
   const ext = extOf(stream.url);
   const looksHls = ext === 'm3u8' || contentType.includes('mpegurl') || trimmed.startsWith('#EXTM3U');

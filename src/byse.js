@@ -51,12 +51,14 @@ export function isByseHost(host) {
     || ALIAS_HOSTS.has(name);
 }
 
-/** Código del vídeo en una URL de Byse (`/e/<code>` o `/d/<code>`) o ''. */
+/** Código del vídeo en una URL de Byse (`/e/<code>` o `/d/<code>`) o ''.
+ * Algunos enlaces de los blogs añaden un slug después del código
+ * (`/d/<code>/<titulo>`); el código sigue identificando el mismo vídeo. */
 export function byseCodeOf(rawUrl) {
   let url;
   try { url = new URL(String(rawUrl)); } catch { return ''; }
   if (!isByseHost(url.hostname)) return '';
-  return url.pathname.match(/^\/(?:e|d)\/([A-Za-z0-9_-]{4,64})\/?$/)?.[1] || '';
+  return url.pathname.match(/^\/(?:e|d)\/([A-Za-z0-9_-]{4,64})(?:\/[A-Za-z0-9._~-]+)?\/?$/)?.[1] || '';
 }
 
 /**

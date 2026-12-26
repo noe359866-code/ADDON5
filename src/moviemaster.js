@@ -39,7 +39,7 @@ import { cappedTimeoutMs, heightLabel, hlsInfo, leftMs, providerDeadlineAt, publ
 
 const MAX_SERVERS = 5;
 const MAX_STREAMS = 8;
-// El add-on corta a los proveedores que pasan de 7 s (y `verify-streams` de
+// El add-on corta a los proveedores que pasan de 8,5 s (y `verify-streams` de
 // 9 s), así que la cadena entera se presupuesta por debajo: los `/video` y las
 // playlists se piden en paralelo y cada fetch se queda en 3,5 s.
 const DEFAULT_DEADLINE_MS = 5500;

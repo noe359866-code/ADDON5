@@ -22,6 +22,7 @@ import manifest from '../manifest.json' with { type: 'json' };
 import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
+import { serveKaizokuHls } from './kaizoku-hls.js';
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
@@ -90,7 +91,7 @@ const MAX_ID_LENGTH = 4096;
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
 // `cinemaos` no va en la lista por defecto: su extractor (reproductor +
 // lector renderizado, 15 s de presupuesto) no cabe en el corte por proveedor
-// (7 s por defecto), y un proveedor cortado marca la respuesta como parcial
+// (8,5 s por defecto), y un proveedor cortado marca la respuesta como parcial
 // y le baja el TTL de caché a 60 s para TODOS los títulos. Quien lo quiera
 // activa `providers=cinemaos` (y un STREAM_PROVIDER_MAX_MS holgado).
 const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24')
@@ -338,6 +339,10 @@ export function createApp(options = {}) {
   // /debug expone fetches y trace del pipeline (endpoints internos de cada
   // proveedor): queda desactivado salvo DEBUG_TOKEN, igual que /api/metrics.
   const debugToken = String(options.debugToken ?? process.env.DEBUG_TOKEN ?? '').trim();
+  // El proxy HLS firma sus destinos con un secreto compartido. En clúster se
+  // reutiliza DEBUG_TOKEN (el primario ya lo propaga a todos los workers);
+  // HLS_PROXY_SECRET permite separarlo si el operador lo desea.
+  const hlsProxySecret = String(options.hlsProxySecret || process.env.HLS_PROXY_SECRET || debugToken || '').trim();
   const promoStream = discordPromoStream(options);
   // Drenaje para despliegues: main() lo activa al recibir SIGTERM/SIGINT y
   // /ready empieza a responder 503 mientras las respuestas en vuelo
@@ -497,7 +502,10 @@ export function createApp(options = {}) {
     // ?lang= de la web sigue mandando sobre ambas.
     const userConfig = parseUserConfigSegment(req.params.config);
     try {
-      const opts = { ...runtimeOpts, publicBase, providers: providerList, metrics };
+      const opts = {
+        ...runtimeOpts, publicBase, providers: providerList, metrics, hlsProxySecret,
+        ...(typeof options.fetchImpl === 'function' ? { fetchImpl: options.fetchImpl } : {}),
+      };
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
       // Selector de proveedores: la config del usuario manda sobre el
@@ -608,6 +616,14 @@ export function createApp(options = {}) {
   });
 
   app.get('/media/uniquestream/:id', (req, res) => serveUniqueHls(req, res, runtimeOpts));
+  const serveKaizoku = (req, res) => serveKaizokuHls(req, res, {
+    ...runtimeOpts,
+    publicBase: requestOrigin(req) || runtimeOpts.publicBase,
+    hlsProxySecret,
+    fetchImpl: typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch,
+  });
+  app.get('/media/kaizoku/:token/*', serveKaizoku);
+  app.get('/media/kaizoku/:token', serveKaizoku);
 
   app.get('/debug/:type/:id', async (req, res) => {
     // Sin DEBUG_TOKEN la ruta no existe (404, como /api/metrics sin token):
@@ -622,9 +638,10 @@ export function createApp(options = {}) {
     const debugId = String(req.params.id || '').replace(/\.json$/i, '');
     const started = Date.now();
     const fetchLog = [];
+    const baseFetch = typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch;
     const fetchImpl = async (url, init) => {
       fetchLog.push(String(url));
-      return globalThis.fetch(url, init);
+      return baseFetch(url, init);
     };
     const trace = [];
     try {
@@ -633,6 +650,7 @@ export function createApp(options = {}) {
         ...runtimeOpts,
         publicBase: requestOrigin(req) || runtimeOpts.publicBase,
         providers: providerList,
+        hlsProxySecret,
         fetchImpl,
         trace,
         metrics,

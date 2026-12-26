@@ -17,6 +17,7 @@ import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { USER_AGENT } from './http.js';
 import { fetchJson, mediaFormat, normalizeSubtitles, providerDeadlineAt, publicUrl, qualityOf, streamOf } from './provider-common.js';
+import { prepareKaizokuHls, unwrapKaizokuProxy } from './kaizoku-hls.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?kaizoku\.site\/(?:watch\/)?(movie|show)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const KAIZOKU_ROUNDS = [['polaris'], ['neptune', 'spica'], ['rigel', 'hermes'], ['asteria', 'enceladus']];
@@ -71,7 +72,7 @@ async function tryKaizokuDirect(target, opts) {
   const apiBase = kaizokuApiBase(opts);
   const siteBase = kaizokuBase(opts);
   const timeoutMs = opts.kaizokuTimeoutMs || 2500;
-  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
   const budgetMs = Math.max(0, Math.min(opts.kaizokuBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
@@ -108,16 +109,33 @@ async function tryKaizokuDirect(target, opts) {
       const subtitles = normalizeSubtitles(data?.subtitles || payload?.subtitles || [], 'kaizoku', apiBase);
       for (const source of sources) {
         const rawUrl = typeof source?.url === 'string' ? source.url.trim() : '';
-        const url = publicUrl(rawUrl, apiBase);
-        if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
+        const publicSource = publicUrl(rawUrl, apiBase);
+        const unwrapped = publicSource ? unwrapKaizokuProxy(publicSource.href, headers) : null;
+        if (!unwrapped) continue;
+        const url = unwrapped.url;
+        const sourceHeaders = unwrapped.headers;
+        if (NON_VIDEO_RE.test(url.pathname)) continue;
         const format = mediaFormat(url.href, source?.type)?.format || sourceFormat(url, source?.type);
         const quality = qualityOf(source?.quality);
+        const prepared = format === 'HLS'
+          ? await prepareKaizokuHls({
+            url: url.href, server, headers: sourceHeaders, publicBase: opts.publicBase,
+            fetchImpl: opts.fetchImpl, signal: opts.signal, trace: opts.trace,
+            timeoutMs: requestTimeout(), hlsProxySecret: opts.hlsProxySecret,
+          })
+          : { url: url.href, proxied: false, audioLanguage: '', headers: sourceHeaders };
+        // Neptune sin una pista inglesa declarada no se entrega: el master
+        // podría reproducir el francés DEFAULT=YES. Las demás fuentes que no
+        // puedan inspeccionarse conservan el fallo anterior y la sonda final.
+        if (!prepared) continue;
         const stream = streamOf({
-          site: 'kaizoku', url: url.href, format, quality,
+          site: 'kaizoku', url: prepared.url, format, quality,
           provider: server, kind: target.kind, season: target.season, episode: target.episode,
-          headers, subtitles,
+          headers: prepared.proxied ? {} : (prepared.headers || sourceHeaders), subtitles, language: prepared.audioLanguage,
         });
         stream.name = ['Kaizoku', format, quality].filter(Boolean).join(' · ');
+        stream.behaviorHints.format = format;
+        if (prepared.proxied) stream.behaviorHints.notWebReady = false;
         if (seen.has(stream.url)) continue;
         seen.add(stream.url);
         streams.push(stream);

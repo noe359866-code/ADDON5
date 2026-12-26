@@ -39,7 +39,7 @@ export function createMetrics() {
 
   // Latencia de la resolución de streams (del cacheo/resolver completo) en
   // cubos fijos: sin histogramas complicados, los umbrales útiles aquí son
-  // el deadline habitual (9 s) y el corte por proveedor (7 s).
+  // el deadline habitual (9 s) y el corte por proveedor (8,5 s).
   const resolveLatency = { le1s: 0, le3s: 0, le9s: 0, gt9s: 0 };
 
   // Latencia del event loop (deriva de un temporizador de 1 s): si el proceso

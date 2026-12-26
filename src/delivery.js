@@ -76,7 +76,7 @@ const AD_LABEL = /\b(?:advertisement|advertising|commercial|preroll|pre-roll|pop
 
 // Avance o muestra dentro de la ruta del medio. «preview» se deja fuera a
 // propósito: varios hosts lo usan para la película completa.
-const TRAILER_PATH = /(?:^|[/_.-])(?:trailer|sample|teaser|advertisement|commercial)(?:$|[/_.-])/i;
+const TRAILER_PATH = /(?:^|[/_.-])(?:trailer|sample|teaser|advertisement|commercial|bumper)(?:$|[/_.-])/i;
 
 // Documento, no medio: páginas de reproductor y archivos que no son vídeo.
 const DOCUMENT_RE = /\.(?:html?|php\d?|aspx?|jsp|cgi|json|xml|txt|css|js|jpe?g|png|gif|webp|svg|ico|pdf|zip|rar|7z|mp3|aac|wav|flac|m4a)(?:$|[/?#])/i;

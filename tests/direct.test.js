@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { resolveStreams } from '../src/resolve.js';
 import { parseMappleUrl } from '../src/mapple.js';
+import { resolveFrameXTV } from '../src/framextv.js';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -133,6 +134,32 @@ test('FrameXTV directo: lista de proveedores disponibles y fuentes por servidor'
   const streamCalls = calls.filter(({ url }) => url.pathname === '/api/stream');
   assert.ok(streamCalls.every(({ url }) => url.searchParams.get('provider') !== 'bowler'), 'el servidor caído no se consulta');
   assert.ok(streamCalls.some(({ url }) => url.searchParams.get('provider') === 'sparky'));
+});
+
+test('FrameXTV descarta el bumper y conserva los HLS/MP4 reales', async () => {
+  const { fetchImpl } = mock({
+    'api.framextv.cc/api/providers': {
+      providers: [{ id: 'vega', status: 'available' }],
+    },
+    'api.framextv.cc/api/stream': () => json({
+      success: true,
+      provider: 'vega',
+      sources: [
+        { url: 'https://edge2.framextv.app/bumper.m3u8', type: 'hls', quality: '1080p', server: 'Vega' },
+        { url: 'https://cdn.example/fx/master.m3u8', type: 'hls', quality: '1080p', server: 'Vega' },
+        { url: 'https://cdn.example/fx/movie.mp4', type: 'mp4', quality: '720p', server: 'Vega' },
+      ],
+      subtitles: [],
+    }),
+  });
+
+  const streams = await resolveFrameXTV('movie', 'tmdb:278', { fetchImpl });
+
+  assert.deepEqual(streams.map((s) => s.url).sort(), [
+    'https://cdn.example/fx/master.m3u8',
+    'https://cdn.example/fx/movie.mp4',
+  ]);
+  assert.ok(!streams.some((s) => s.url.includes('bumper')));
 });
 
 test('FrameXTV directo: sin /api/providers usa la lista de reserva y manda S/E en series', async () => {

@@ -190,7 +190,7 @@ async function tryMoanaDirect(target, opts) {
   const site = moanatvBase(opts);
   const api = moanaApiBase(opts);
   const timeoutMs = opts.moanatvTimeoutMs || 3000;
-  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
   const budgetMs = Math.max(0, Math.min(opts.moanatvBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));

@@ -7,8 +7,9 @@
 // Contrato: cada extractor devuelve { url, label, height?, referer } o null
 // y nunca lanza. Los tests mockean `fetchImpl`, así que el desempaquetado y
 // la decodificación quedan cubiertos sin red.
-import { fetchText } from './http.js';
-import { hlsInfo } from './provider-common.js';
+import { decodeEntities, fetchText, postForm, USER_AGENT } from './http.js';
+import { formatOf, hlsInfo, publicUrl } from './provider-common.js';
+import { parseAttrs } from './htmlscan.js';
 
 const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -62,8 +63,10 @@ export async function resolveHlsMaster(masterUrl, referer, opts = {}) {
   const fallback = { url: String(masterUrl) };
   const res = await fetchText(String(masterUrl), {
     referer,
+    headers: opts.headers || {},
     timeoutMs: opts.hlsMasterTimeoutMs || 5000,
     fetchImpl: opts.fetchImpl,
+    signal: opts.signal,
     trace: opts.trace,
   });
   if (!res) return fallback;
@@ -82,7 +85,9 @@ export async function resolveHlsMaster(masterUrl, referer, opts = {}) {
 }
 
 function pageTimeout(opts) {
-  return opts.hostTimeoutMs || 6000;
+  const timeout = opts.hostTimeoutMs || 6000;
+  if (!Number.isFinite(opts.deadlineAt)) return timeout;
+  return Math.max(1, Math.min(timeout, opts.deadlineAt - Date.now()));
 }
 
 async function getText(url, referer, opts) {
@@ -90,6 +95,7 @@ async function getText(url, referer, opts) {
     referer,
     timeoutMs: pageTimeout(opts),
     fetchImpl: opts.fetchImpl,
+    signal: opts.signal,
     trace: opts.trace,
   });
 }
@@ -301,6 +307,148 @@ async function extractUqload(url, referer, opts) {
   return { url: match[1], label: 'Uqload' };
 }
 
+/* ------------------------------ Vimeos guard ---------------------------- */
+// El player actual de Vimeos puede responder primero con un formulario
+// #playback. El POST devuelve XVSPlaybackGuard.create({ credential, url }).
+// El CDN sólo acepta el master con X-XVS-Playback y un User-Agent de escritorio;
+// el host del grant es parte de la credencial y no se reescribe.
+
+const VIMEOS_HOST_RE = /(^|\.)vimeos\.(?:net|com|zip|xyz|site|org)$/i;
+
+export function isVimeosHost(host) {
+  return VIMEOS_HOST_RE.test(String(host || '').toLowerCase().replace(/^www\./, ''));
+}
+
+function vimeosMedia(raw, base) {
+  const url = publicUrl(raw, base);
+  if (!url || !isVimeosHost(url.hostname)) return null;
+  const format = formatOf(url.href);
+  return format ? { url: url.href, format } : null;
+}
+
+function validPlaybackCredential(value) {
+  const credential = String(value || '').trim();
+  return /^[A-Za-z0-9._~-]{16,256}$/.test(credential) ? credential : '';
+}
+
+/** Lee el objeto JSON de XVSPlaybackGuard.create, sin evaluar JavaScript. */
+export function readVimeosGrant(html, pageUrl) {
+  const text = String(html || '');
+  const marker = /XVSPlaybackGuard\s*\.\s*create\s*\(/gi;
+  let match;
+  while ((match = marker.exec(text)) !== null) {
+    const start = text.indexOf('{', marker.lastIndex);
+    if (start < 0 || start - marker.lastIndex > 128) continue;
+    let depth = 0;
+    let quoted = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = start; i < text.length && i < start + 32768; i += 1) {
+      const ch = text[i];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') quoted = false;
+        continue;
+      }
+      if (ch === '"') quoted = true;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}' && --depth === 0) { end = i; break; }
+    }
+    if (end < 0) continue;
+    let payload;
+    try { payload = JSON.parse(text.slice(start, end + 1)); } catch { continue; }
+    const credential = validPlaybackCredential(payload?.credential);
+    const media = vimeosMedia(payload?.url, pageUrl);
+    if (credential && media) return { ...media, credential };
+  }
+  return null;
+}
+
+/** Formulario #playback → acción misma origin y body urlencoded completo. */
+export function parseVimeosPlaybackForm(html, pageUrl) {
+  const text = String(html || '');
+  let page;
+  try { page = new URL(pageUrl); } catch { return null; }
+  for (const match of text.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form\s*>/gi)) {
+    const attrs = parseAttrs(match[1]);
+    if (attrs.id !== 'playback' || !/^post$/i.test(attrs.method || '')) continue;
+    const action = publicUrl(decodeEntities(attrs.action || pageUrl), pageUrl);
+    if (!action || action.origin !== page.origin) continue;
+    const fields = [];
+    for (const input of match[2].matchAll(/<input\b([^>]*)>/gi)) {
+      const field = parseAttrs(input[1]);
+      const name = String(field.name || '').trim();
+      if (!name) continue;
+      const type = String(field.type || 'hidden').toLowerCase();
+      if (!['hidden', 'text'].includes(type)) continue;
+      if (/(?:^|\s)disabled(?:\s|=|$)/i.test(input[1])) continue;
+      fields.push([name, decodeEntities(field.value || '')]);
+    }
+    if (!fields.length) continue;
+    return {
+      action: action.href,
+      origin: action.origin,
+      fields: Object.fromEntries(fields),
+      body: new URLSearchParams(fields).toString(),
+    };
+  }
+  return null;
+}
+
+async function vimeosGuardedResult(html, pageUrl, opts) {
+  const grant = readVimeosGrant(html, pageUrl);
+  if (!grant) return null;
+  // No se añade Referer/Origin al CDN: la referencia pública indica que
+  // algunos shards los rechazan. El guard y el UA son los que exige el player.
+  const headers = {
+    'User-Agent': opts.userAgent || USER_AGENT,
+    'X-XVS-Playback': grant.credential,
+  };
+  // El grant ya es el master/medio que el reproductor usa. No lo sustituimos
+  // por una variante ni por otro host: la credencial y el shard pertenecen a
+  // esa URL. La validación posterior sondea sus variantes con estas cabeceras.
+  return {
+    url: grant.url,
+    format: grant.format,
+    label: 'Vimeos',
+    headers,
+    referer: '',
+  };
+}
+
+/**
+ * Resuelve el guard y devuelve también la última respuesta HTML. Así el
+ * extractor legado puede reutilizarla si el POST entrega un player antiguo,
+ * sin otro GET y sin ejecutar el packed JavaScript.
+ */
+async function resolveVimeosGuard(url, referer, opts) {
+  const initial = await getText(url.href, referer, opts);
+  if (!initial) return { result: null, response: null };
+  let response = initial;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const pageUrl = response.url || url.href;
+    const result = await vimeosGuardedResult(response.text, pageUrl, opts);
+    if (result) return { result, response };
+    const form = parseVimeosPlaybackForm(response.text, pageUrl);
+    if (!form || attempt === 1) break;
+    const posted = await postForm(form.action, form.body, {
+      referer: pageUrl,
+      headers: {
+        Origin: form.origin,
+        Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        'User-Agent': opts.userAgent || USER_AGENT,
+      },
+      timeoutMs: pageTimeout(opts),
+      fetchImpl: opts.fetchImpl,
+      signal: opts.signal,
+    });
+    if (!posted) break;
+    response = posted;
+  }
+  return { result: null, response };
+}
+
 /* --------------------- StreamWish y familia JWPlayer --------------------- */
 // StreamWish, VidHide, EarnVids, GoodStream, Lacloud y Vimeos comparten
 // salida: reproductor JWPlayer con `file:` plano o empaquetado P.A.C.K.E.R.
@@ -342,11 +490,11 @@ function swQuotedMedia(corpus) {
   return null;
 }
 
-async function extractStreamWish(url, referer, opts) {
+async function extractStreamWishLegacy(url, referer, opts, initial = null) {
   // hglink.to es un redirector: el backend responde en vibuxer.com (esencial).
   const target = new URL(url.href.replace('hglink.to', 'vibuxer.com'));
   const ref = referer || target.origin;
-  const res = await getText(target.href, ref, opts);
+  const res = initial || await getText(target.href, ref, opts);
   if (!res) return null;
   const baseForResolve = res.url || target.href;
   const unpacked = unpackEval(res.text);
@@ -391,6 +539,18 @@ async function extractStreamWish(url, referer, opts) {
     height = resolved.height;
   }
   return { url: best, label: hostLabelOf(url.href), height, referer: `${origin}/` };
+}
+
+async function extractStreamWish(url, referer, opts) {
+  if (isVimeosHost(url.hostname) && opts.allowVimeosGuard) {
+    const guarded = await resolveVimeosGuard(url, referer, opts);
+    if (guarded.result) return guarded.result;
+    // El player antiguo también puede venir después del POST. Reutilizamos la
+    // respuesta en vez de pedir de nuevo el formulario que ya fue resuelto.
+    if (guarded.response) return extractStreamWishLegacy(url, referer, opts, guarded.response);
+    return null;
+  }
+  return extractStreamWishLegacy(url, referer, opts);
 }
 
 /* ----------------------------------- VOE --------------------------------- */

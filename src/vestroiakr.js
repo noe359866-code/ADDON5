@@ -1,7 +1,8 @@
 // Vestroia Kreskówki 2.0 (vestroiakr.blogspot.com) — blog de Blogspot con
 // series, películas y dibujos en polaco. Cada entrada es un título y lleva sus
 // reproductores como enlaces: los antiguos, FileMoon y Veev; los nuevos, Byse
-// (`bysewihe.com/d/<code>`, el mismo vídeo que `/e/<code>`). Las series traen
+// (`bysewihe.com/d/<code>` y también `/d/<code>/<titulo>`, el mismo vídeo que
+// `/e/<code>`). Las series traen
 // una tabla «ODCINEK n» por temporada, con «SEZON k» como cabecera.
 //
 // Flujo:
