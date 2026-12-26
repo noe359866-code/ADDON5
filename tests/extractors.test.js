@@ -194,6 +194,12 @@ function moanaFetch() {
       });
     }
     if (/\.m3u8$/i.test(url.pathname)) return mediaFixture(url.pathname);
+    if (/\.ts$/i.test(url.pathname)) {
+      const ts = Buffer.alloc(376, 0);
+      ts[0] = 0x47;
+      ts[188] = 0x47;
+      return new Response(ts, { status: 206, headers: { 'content-type': 'video/mp2t' } });
+    }
     return json({ ok: false });
   };
   return { calls, fetchImpl };

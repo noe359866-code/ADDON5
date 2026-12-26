@@ -12,13 +12,16 @@
 // sobre otro origen (ver cinecalidad.js).
 import { extractHostStream } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { nuvioMeta } from './nuvio.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
 import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
-const LAMOVIE_MAX_KEYWORD = 16;
+const LAMOVIE_MAX_KEYWORD = 80;
+const ALIAS_LOOKUP_TIMEOUT_MS = 2200;
+const MAX_ALIAS_RESULTS = 2;
 const LANG_PRIORITY = { Latino: 0, Castellano: 1 };
 
 /** Umbral de aceptación del score (el mismo que en esencial-providers). */
@@ -58,6 +61,110 @@ export function scoreLamovieTitle(candidateTitle, tmdbTitle, originalTitle, year
   return score;
 }
 
+/**
+ * Un slug de catálogo suele terminar en el año (`matrix-1999`). La API de
+ * búsqueda no acepta esa cadena completa: busca por el título y conserva el
+ * año como filtro, no como otra palabra de la consulta.
+ */
+export function titleInfoFromSlug(slug) {
+  const raw = String(slug || '').split('/').filter(Boolean).pop() || '';
+  const match = raw.match(/^(.*?)[-_ ]((?:19|20)\d{2})$/);
+  const title = (match ? match[1] : raw).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { names: title ? [title] : [], year: match ? Number(match[2]) : undefined };
+}
+
+/**
+ * Alias localizados para catálogos que solo indexan el nombre del sitio.
+ * MovieMaster publica una sugerencia pública con el título localizado; se usa
+ * únicamente como pista de búsqueda y siempre se vuelve a validar el resultado
+ * contra el título, el tipo y el año del título pedido. No es una credencial ni
+ * una fuente de streams.
+ */
+export async function localizedTitleAliases(info, kind, opts = {}) {
+  const names = [...new Set((info?.names || []).filter(Boolean))].slice(0, 2);
+  if (!names.length) return [];
+  const base = String(opts.moviemasterBase || process.env.MOVIEMASTER_BASE || 'https://demo.moviemaster.lat').replace(/\/+$/, '');
+  const wantedType = kind === 'series' ? 'series' : 'movie';
+  const aliases = [];
+  // El título original ya se buscó arriba; no hay que repetirlo como alias.
+  const seen = new Set(names.map((name) => normalizeName(name)).filter(Boolean));
+  for (const name of names) {
+    const deadlineAt = Number.isFinite(opts.deadlineAt) ? opts.deadlineAt : Date.now() + ALIAS_LOOKUP_TIMEOUT_MS;
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) break;
+    const data = await fetchJson(`${base}/api/suggest?q=${encodeURIComponent(name)}`, {
+      headers: { Referer: `${base}/`, Accept: 'application/json' },
+      timeoutMs: Math.min(ALIAS_LOOKUP_TIMEOUT_MS, remaining),
+      fetchImpl: opts.fetchImpl,
+      trace: opts.trace,
+    }).catch(() => null);
+    for (const item of Array.isArray(data?.titles) ? data.titles : []) {
+      if (String(item?.type || '').toLowerCase() !== wantedType) continue;
+      if (info?.year && item?.year && Number(item.year) !== Number(info.year)) continue;
+      const title = String(item?.title || '').trim();
+      const key = normalizeName(title);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      aliases.push(title);
+      if (aliases.length >= MAX_ALIAS_RESULTS) return aliases;
+    }
+    // El primer nombre que produce alias ya es suficiente; no multiplicar
+    // peticiones cuando Cinemeta ya dio el título original.
+    if (aliases.length) break;
+  }
+
+  // Si la sugerencia pública no responde o no tiene un alias válido, Nuvio
+  // puede aportar el título localizado desde la ficha TMDB ya validada. El
+  // proveedor vuelve a puntuar cualquier candidato contra título, tipo y año.
+  if (!aliases.length && (info.imdbId || info.tmdbId)) {
+    const deadlineAt = Number.isFinite(opts.deadlineAt) ? opts.deadlineAt : Date.now() + ALIAS_LOOKUP_TIMEOUT_MS;
+    const remaining = deadlineAt - Date.now();
+    if (remaining > 0) {
+      const requested = info.imdbId || info.tmdbId;
+      const meta = await nuvioMeta(kind, requested, {
+        ...opts,
+        nuvioTimeoutMs: Math.min(Number(opts.nuvioTimeoutMs) || ALIAS_LOOKUP_TIMEOUT_MS, remaining),
+      }).catch(() => null);
+      if (meta && (!info.year || !meta.year || Number(meta.year) === Number(info.year))) {
+        for (const title of meta.names || [meta.name]) {
+          const value = String(title || '').trim();
+          const key = normalizeName(value);
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          aliases.push(value);
+          if (aliases.length >= MAX_ALIAS_RESULTS) break;
+        }
+      }
+    }
+  }
+  return aliases;
+}
+
+function postYear(post) {
+  const date = String(post?.release_date || post?.year || '').match(/(?:19|20)\d{2}/)?.[0] || '';
+  const title = String(post?.title || '').match(/\b((?:19|20)\d{2})\b/)?.[1] || '';
+  return date || title;
+}
+
+/** Puntuación contra el alias usado y contra el título original/ES conocido. */
+export function scoreLamoviePost(post, info, referenceNames) {
+  const candidates = [post?.title, post?.original_title, String(post?.slug || '').replace(/[-_]+/g, ' ')];
+  const references = [referenceNames, info?.names]
+    .filter((names) => Array.isArray(names) && names.some(Boolean))
+    .map((names) => [...new Set(names.filter(Boolean))]);
+  let best = -Infinity;
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    for (const names of references) {
+      const score = scoreLamovieTitle(String(candidate), names[0], names[1] || names[0], info?.year);
+      if (score > best) best = score;
+    }
+  }
+  const year = postYear(post);
+  if (info?.year && year && String(year) !== String(info.year)) best -= 100;
+  return best;
+}
+
 /** `lang` de un embed de LaMovie → 'Latino'|'Castellano'|null. */
 export function lamovieLanguage(raw) {
   const k = normalizeName(raw);
@@ -91,19 +198,36 @@ async function searchPosts(api, keyword, opts, timeoutOpt) {
   return Array.isArray(posts) ? posts : [];
 }
 
-async function findPostId(api, info, kind, opts, timeoutOpt) {
+async function findPostInResults(api, info, kind, keyword, referenceNames, opts, timeoutOpt) {
   const wanted = kind === 'series' ? 'tvshows' : 'movies';
+  const posts = await searchPosts(api, keyword, opts, timeoutOpt);
+  let best = null;
+  for (const post of posts) {
+    if (!post || post.type !== wanted || post._id == null) continue;
+    const score = scoreLamoviePost(post, info, referenceNames);
+    if (!best || score > best.score) best = { id: String(post._id), score };
+  }
+  return best && best.score >= LAMOVIE_MIN_SCORE ? best.id : null;
+}
+
+async function findPostId(api, info, kind, opts, timeoutOpt) {
   const names = [...new Set((info.names || []).filter(Boolean))];
   for (const keyword of names) {
     if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
-    const posts = await searchPosts(api, keyword, opts, timeoutOpt);
-    let best = null;
-    for (const post of posts) {
-      if (!post || post.type !== wanted || post._id == null) continue;
-      const score = scoreLamovieTitle(String(post.title || ''), names[0], names[1] || names[0], info.year);
-      if (!best || score > best.score) best = { id: String(post._id), score };
-    }
-    if (best && best.score >= LAMOVIE_MIN_SCORE) return best.id;
+    const id = await findPostInResults(api, info, kind, keyword, names, opts, timeoutOpt);
+    if (id) return id;
+  }
+
+  // Sin TMDB, Cinemeta sólo ofrece el título original. Si ese título no está
+  // indexado en español, pedir el alias público no cambia la identidad del
+  // contenido: el resultado debe pasar de nuevo el mismo score, tipo y año.
+  // Los slugs ya traen su propio título y no necesitan esta consulta externa.
+  if (!(info.imdbId || info.tmdbId)) return null;
+  const aliases = await localizedTitleAliases(info, kind, opts);
+  for (const alias of aliases) {
+    if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
+    const id = await findPostInResults(api, info, kind, alias, [alias, ...names], opts, timeoutOpt);
+    if (id) return id;
   }
   return null;
 }
@@ -159,10 +283,8 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
 
   let info = null;
   if (parsed.slug) {
-    // Sin título conocido solo cabe buscar el propio «slug» como palabras.
-    const words = parsed.slug.replace(/-/g, ' ').trim();
-    if (!words) return [];
-    info = { names: [words], year: undefined };
+    info = titleInfoFromSlug(parsed.slug);
+    if (!info.names.length) return [];
   } else if (parsed.imdbId) {
     info = await getTitleInfo(parsed.imdbId, kind, scoped);
   } else if (parsed.tmdbId) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveStreams } from '../src/resolve.js';
-import { resolveMovieBox, movieBoxApi, movieBoxSite, movieBoxEnabled, resetMovieBoxAuth } from '../src/moviebox.js';
+import { resolveMovieBox, movieBoxApi, movieBoxSite, movieBoxEnabled, resetMovieBoxAuth, isMovieBoxNotice } from '../src/moviebox.js';
 
 const API = 'https://h5-api.aoneroom.com';
 const SITE = 'https://movieboxonline.net';
@@ -36,6 +36,8 @@ const MATRIX_ITEM = {
   releaseDate: '1999-03-30',
   hasResource: true,
 };
+
+const MOVIEBOX_NOTICE = 'https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4';
 
 function router(routes) {
   const calls = [];
@@ -119,6 +121,70 @@ test('play sin cuota → respaldo subject/download por el proxy del sitio', asyn
   assert.ok(download, 'fallback por el proxy del sitio');
   assert.ok(download.url.includes('subjectId=123'), download.url);
   assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 720p'], 'el1080P vipLocked se descarta');
+});
+
+test('el clip de aviso de MovieBox se reconoce sin descartar MP4 legítimos por duración o tamaño', () => {
+  assert.equal(isMovieBoxNotice({ url: MOVIEBOX_NOTICE, duration: 23, size: 824720 }), true);
+  assert.equal(isMovieBoxNotice({ url: `${MOVIEBOX_NOTICE}?sign=abc`, duration: 23, size: 824720 }), true);
+  assert.equal(isMovieBoxNotice({ url: 'https://macdn.aoneroom.com/other/2026/11/01/otro-aviso.mp4' }), true);
+  assert.equal(isMovieBoxNotice({ url: 'https://cdn.mb.example/notice-neutral.mp4', duration: 23, size: 824720 }), true);
+  assert.equal(isMovieBoxNotice({ url: 'https://cdn.mb.example/matrix-short.mp4', duration: 23, size: 900000 }), false);
+  assert.equal(isMovieBoxNotice({ url: 'https://cdn.mb.example/matrix-short.mp4', duration: 60, size: 824720 }), false);
+  assert.equal(isMovieBoxNotice({ url: 'https://cdn.mb.example/matrix.mp4', duration: 5400, size: 900000000 }), false);
+});
+
+test('play no entrega el anuncio como fuente y mantiene los MP4 reales', async () => {
+  resetMovieBoxAuth();
+  const { calls, fetchImpl } = router(baseRoutes({
+    'subject/play': { data: { streams: [
+      { format: 'MP4', url: MOVIEBOX_NOTICE, resolutions: '', size: '824720', duration: 23 },
+      { format: 'MP4', url: 'https://cdn.mb.example/notice-neutral.mp4', size: '824720', duration: 23 },
+      { resolutions: '720', size: 500000000, url: 'https://cdn.mb.example/matrix-720.mp4' },
+      { resolutions: '360', size: 900000, duration: 23, url: 'https://cdn.mb.example/matrix-short.mp4' },
+    ] } },
+  }));
+
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+
+  assert.deepEqual(streams.map((s) => s.url), [
+    'https://cdn.mb.example/matrix-720.mp4',
+    'https://cdn.mb.example/matrix-short.mp4',
+  ]);
+  assert.ok(!calls.some((c) => c.url.includes('/subject/download')), 'hay una fuente real: no hace falta fallback');
+});
+
+test('si play solo devuelve el aviso, download tampoco puede colar otro aviso', async () => {
+  resetMovieBoxAuth();
+  const { calls, fetchImpl } = router(baseRoutes({
+    'subject/play': { data: { streams: [
+      { format: 'MP4', url: MOVIEBOX_NOTICE, size: '824720', duration: 23 },
+    ] } },
+    'subject/download': { data: { downloads: [
+      { format: 'MP4', url: MOVIEBOX_NOTICE, resolution: 0, size: '824720', duration: 23 },
+    ] } },
+  }));
+
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+
+  assert.deepEqual(streams, []);
+  assert.ok(calls.some((c) => c.url.includes(`${SITE}/wefeed-h5api-bff/subject/download`)), 'el aviso vacía play y activa el fallback');
+});
+
+test('el fallback puede recuperar un MP4 real después de descartar el aviso de play', async () => {
+  resetMovieBoxAuth();
+  const { fetchImpl } = router(baseRoutes({
+    'subject/play': { data: { streams: [
+      { format: 'MP4', url: MOVIEBOX_NOTICE, size: '824720', duration: 23 },
+    ] } },
+    'subject/download': { data: { downloads: [
+      { format: 'MP4', url: MOVIEBOX_NOTICE, resolution: 0, size: '824720', duration: 23 },
+      { format: 'MP4', url: 'https://cdn.mb.example/matrix-real.mp4', resolution: 720, size: 500000000, duration: 8100 },
+    ] } },
+  }));
+
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+
+  assert.deepEqual(streams.map((s) => s.url), ['https://cdn.mb.example/matrix-real.mp4']);
 });
 
 test('series: se/ep en play y sujeto de tipo serie', async () => {

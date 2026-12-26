@@ -95,11 +95,11 @@ test('unpackPacker desempaqueta código sin eval', () => {
   assert.equal(unpackPacker('sin packer'), null);
 });
 
-test('FlixLatam y embed69 siguen sin ser fuentes; IMDb se despacha solo a 4movie', () => {
-  assert.equal(parseTarget('movie', 'https://flixlatam.com/pelicula/kill-aCckV8').site, 'unsupported');
+test('FlixLatam reconoce sus IDs/URLs pero embed69 sigue sin ser fuente; IMDb se despacha solo a 4movie', () => {
+  assert.equal(parseTarget('movie', 'https://flixlatam.com/pelicula/kill-aCckV8').site, 'flixlatam');
   assert.equal(parseTarget('movie', 'https://embed69.org/f/tt1234567').site, 'unsupported');
   assert.deepEqual(parseTarget('movie', 'tt1234567'), { site: '4movie', kind: 'movie', imdbId: 'tt1234567' });
-  assert.equal(parseTarget('movie', 'flixlatam:kill-aCckV8').site, 'unsupported');
+  assert.equal(parseTarget('movie', 'flixlatam:kill-aCckV8').site, 'flixlatam');
 });
 
 test('FlyStream y StreamlyFun no se anuncian ni se resuelven como GnulaHD', async () => {

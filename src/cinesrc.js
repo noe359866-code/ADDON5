@@ -213,10 +213,10 @@ function cinesrcQuality(entry) {
 async function tryCineSrcDirect(target, opts) {
   const base = cineSrcBase(opts);
   const timeoutMs = opts.cineSrcTimeoutMs || 3000;
-  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
-  const budgetMs = Math.max(0, Math.min(opts.cineSrcBudgetMs || 7000, providerDeadlineAt(opts, 7000) - Date.now()));
+  const budgetMs = Math.max(0, Math.min(opts.cineSrcBudgetMs || 8500, providerDeadlineAt(opts, 8500) - Date.now()));
   const startedAt = Date.now();
   const embedUrl = cinesrcUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };

@@ -266,6 +266,9 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película/serie Pelis182 | `pelis182:tt0137523` / `pelis182:tt0944947:1:1` (búsqueda por título) |
 | Película/serie Hackstore | `hackstore:tt0137523` / `hackstore:tt0944947:1:1` (API `wp-api/v1` por título TMDB) |
 | Película/serie Vimeus | `vimeus:tt0137523` / `vimeus:tt0944947:1:1` (página `/e/movie|serie` con `view_key`) |
+| Película/serie SeriesMetro (opcional) | `seriesmetro:el-club-de-la-lucha` / `seriesmetro:breaking-bad:1:1`; también IMDb/TMDb |
+| Película/serie FanPelis (opcional) | `fanpelis:tt0133093` / `fanpelis:tt0903747:1:1`; slug o URL de `fanpelis.to` |
+| Película/serie FlixLatam (opcional) | `flixlatam:tt0137523` / `flixlatam:tt0903747:1:1`; slug o URL de `flixlatam.com` |
 | Película/serie Vestroia | `vestroiakr:tt0099785` / `vestroiakr:harry-potter-2026:1:2`, slug o URL del post |
 | Película/serie Bajeczki24 | `bajeczki24:tt0099785` / `bajeczki24:peppa-pig:1:3`, slug o URL de la ficha |
 
@@ -372,6 +375,14 @@ para películas y la ficha `/show/{tmdb}` para series (sin deep-link de
 episodio en sus páginas: las rutas de watch de series devuelven 404). Su sección de anime usa slugs de AniList, no derivables desde
 TMDb/IMDb: no se sirve. Los IDs IMDb pasan por Cinemeta.
 
+En Neptune se exige una pista inglesa declarada: el master servo la marca
+`DEFAULT=YES` y `AUTOSELECT=YES`, la coloca primero y desactiva las demás
+pistas de audio. Las fuentes envueltas por `oppai.raildock.dev` se
+desenvuelven al origen; el add-on sirve HLS y segmentos por su propio proxy
+firmado `/media/kaizoku`, conservando User-Agent, Referer, Origin y las
+cabeceras de reproducción, resolviendo las URIs contra cada playlist y
+rechazando imágenes, HTML/JSON y otros recursos no audiovisual.
+
 **FrameXTV**: extractor directo HLS/MP4. Su API JSON (`api.framextv.cc`)
 lista los servidores disponibles en `/api/providers` (con lista de reserva si
 el listado falla) y entrega por servidor en
@@ -456,7 +467,7 @@ sirve bien al dispositivo. `STREAM_STRICT_FALLBACK=0` lo desactiva.
 Los archivos directos como MP4 o MKV se entregan sin un proxy del add-on
 cuando la fuente los publica directamente. El conjunto de
 proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
-desactiva); todos comparten el corte por proveedor de 7 s
+desactiva); todos comparten el corte por proveedor de 8,5 s
 (`STREAM_PROVIDER_MAX_MS`).
 
 **Retiro por sitio caído**: además del breaker de tiempo, cada proveedor
@@ -616,7 +627,13 @@ cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 
-> **Los dos van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
+**SeriesMetro** (`www3.seriesmetro.net`): opcional y apagado por defecto. Acepta IMDb/TMDb y slugs propios (`seriesmetro:el-club-de-la-lucha`, `seriesmetro:breaking-bad:1:1`). Busca la ficha de película/serie, valida título y año, consulta `admin-ajax` para elegir temporada/episodio y reconstruye las opciones con los parámetros publicados `trembed`, `trid` y `trtype`. Los iframes pasan por `hostextract`; solo se entregan HLS/MP4/MKV/WEBM/M4V verificables por el pipeline. Se excluye VOSE y las etiquetas ambiguas como `Lat / Cast / Sub`: no se inventa audio. La sonda histórica confirmó la cadena Latino de una película y un episodio, pero no verificó independientemente el contenido del audio ni Castellano/VOSE; por eso requiere activación explícita (`STREAM_PROVIDERS=…,seriesmetro` o el selector web). Base configurable con `SERIESMETRO_BASE`.
+
+**FanPelis y FlixLatam** son proveedores condicionales, no parte de `DEFAULT_PROVIDERS`. Se activan con `STREAM_PROVIDERS=…,fanpelis,flixlatam`, `?providers=fanpelis,flixlatam` o el selector web. Aceptan IMDb/TMDb, slugs y URLs propias, incluidos episodios (`fanpelis:tt0903747:1:1` y `flixlatam:tt0903747:1:1`). FanPelis sigue su API de fichas/episodios; FlixLatam sigue sus fichas y Embed69. Solo se entrega HLS/MP4 después de extraer y verificar un medio directo: no se devuelven otros formatos, metadatos, iframes, embeds ni enlaces de descarga. En FanPelis se permite explícitamente el guard de Vimeos (`#playback` → credencial `X-XVS-Playback`, conservando el host del grant); VideoApp y las descargas permanecen fuera. Las bases son configurables con `FANPELIS_BASE`, `FLIXLATAM_BASE` y `EMBED69_BASE`. La resolución en vivo debe confirmarse con una película y un episodio antes de dar por completa la integración.
+
+**PrimeSrc** (`primesrc.me`) queda como proveedor condicional y opt-in, no parte de `DEFAULT_PROVIDERS` ni de la tarjeta de la UI. Acepta IMDb/TMDb, `primesrc:tt…`, `primesrc:tmdb:…` y los embeds `/embed/movie?imdb=…` o `/embed/tv?imdb=…&season=S&episode=E`; se activa manualmente con `STREAM_PROVIDERS=…,primesrc` o `?providers=primesrc`. Solo se consideran servidores con `audio_language:"en"` y `audio_type:"orig"`, y se entregan únicamente HLS/MP4 extraídos y sometidos a la validación del pipeline. No se abren PrimeVid/Byse ciegamente, no se devuelven embeds ni se eluden `adUnlockRequired`/bloqueos. Las bases son configurables con `PRIMESRC_BASE` y `PRIMESRC_API_BASE`. La reproducción directa en vivo todavía no está verificada; por eso no se anuncia como fuente activa.
+
+> **Los dos proveedores Byse van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
 > reproducción depende de Byse y el sitio bloquea los POST del reproductor
 > (`captcha`, `playback`) desde IPs de centro de datos —verificado desde GitHub
 > Actions el 2026-12-26: `settings` responde 200 con `captcha_required: true` y
@@ -688,14 +705,14 @@ si no está en la lista. `cinemaos` y `svstream` corren además como proveedores
 con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan la misma API que
 su primario, así que aceptan `tt…` sin escribir el prefijo. `svstream` va en la
 lista por defecto (responde en ~0,4 s); `cinemaos` no, porque su reproductor
-renderizado necesita hasta 15 s y el corte por proveedor (7 s) lo dejaría cortado
+renderizado necesita hasta 15 s y el corte por proveedor (8,5 s) lo dejaría cortado
 en cada título — eso marca la respuesta como parcial y acorta la caché de todos
 los títulos, así que se activa con `providers=cinemaos` y un
 `STREAM_PROVIDER_MAX_MS` holgado.
 Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
-proveedores condicionales `vestroiakr` y `bajeczki24`, pero estos dos solo si el
-usuario los elige explícitamente; sin selección válida se usa la lista completa
-del servidor y ambos quedan apagados. Si una URL antigua mezcla nombres válidos
+proveedores condicionales `vestroiakr`, `bajeczki24`, `seriesmetro`, `fanpelis`,
+`flixlatam` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
+selección válida se usa la lista completa del servidor y todos quedan apagados. Si una URL antigua mezcla nombres válidos
 con proveedores retirados, se conservan los extras válidos y se restaura el
 primario compatible con el ID como recuperación; los nombres retirados no se
 reactivan y una selección válida y limpia sigue siendo estricta. En el propio
@@ -840,7 +857,7 @@ proxy no conserva ningún host reconocible.
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
-| `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_PROVIDER_MAX_MS` | `8500` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 8,5 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_RETIRED_COOLDOWN_MS` | `21600000` | Enfriamiento del retiro por salud del sitio (6 h): cuando el host del proveedor responde 403/410/451/52x o no resuelve, se aparta ese tiempo y la resolución ni lo llama. `0` lo desactiva. Retiros vivos en `/api/metrics` (`providersOut`) |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `3000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones, 12 en paralelo) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
@@ -877,12 +894,14 @@ proxy no conserva ningún host reconocible.
 | `MOVIEMASTER_BASE` | `https://demo.moviemaster.lat` | Instalación de MovieMaster a usar (la demo sirve; cualquier sitio del CMS responde igual) |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |
+| `SERIESMETRO_BASE` | `https://www3.seriesmetro.net` | Base opcional de SeriesMetro; el proveedor sigue apagado por defecto |
 | `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
 | `BAJECZKI24_BASE` | `https://bajeczki24.pl` | Base de Bajeczki24 (de ahí sale el sitemap) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |
 | `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (origen de cabeceras) |
 | `KAIZOKU_API_BASE` | `https://api.kaizoku.site` | API de fuentes directas de Kaizoku |
+| `HLS_PROXY_SECRET` | *(vacío)* | Secreto HMAC compartido por los workers para firmar `/media/kaizoku`; si falta se usa `DEBUG_TOKEN` o un fallback del proceso |
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |
@@ -893,7 +912,7 @@ proxy no conserva ningún host reconocible.
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
 | `DISCORD_PROMO` | `0` | Con `1` se antepone la invitación a Discord al principio de `/stream` (por defecto está apagada: es un enlace que no reproduce y desplaza la primera fuente real) |
 | `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
-| `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxy de UniqueStream); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
+| `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxies de UniqueStream y Kaizoku); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |
 | `RATE_LIMIT_WEB_PER_MIN` | `300` | Presupuesto del resto de rutas por IP y minuto |
@@ -945,7 +964,7 @@ El servidor está preparado para servir a muchos clientes a la vez:
   cola directamente no se invoca.
 - **Corte por proveedor y deadline de `/stream`** (`src/resolve.js`):
   primario y extras corren en paralelo. Ningún proveedor puede tardar
-  más de 7 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
+  más de 8,5 s en responder (`STREAM_PROVIDER_MAX_MS`): el que se pasa se
   descarta aunque llegue después, y los lentos de forma reiterada acaban
   cayendo en su circuit breaker, así que ni siquiera se les paga ese
   corte en cada título. Con el corte desactivado (`0`), la respuesta

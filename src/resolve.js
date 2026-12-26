@@ -28,8 +28,12 @@ import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
 import { resolveVimeus } from './vimeus.js';
+import { resolveSeriesMetro } from './seriesmetro.js';
 import { resolveVestroiakr } from './vestroiakr.js';
 import { resolveBajeczki24 } from './bajeczki24.js';
+import { resolveFanPelis, parseFanPelisTarget } from './fanpelis.js';
+import { resolveFlixLatam, parseFlixLatamTarget } from './flixlatam.js';
+import { resolvePrimeSrc, parsePrimeSrcTarget } from './primesrc.js';
 import { resolvePelis182 } from './pelis182.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
@@ -44,13 +48,26 @@ import { enforceDeliveryPolicy } from './delivery.js';
 import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
+// Estos hosts son infraestructura de metadatos, no el sitio del proveedor.
+// Un 403 aquí no debe retirar a LaMovie/Pelispanda ni a otro extractor que
+// todavía puede responder desde su propia API.
+const METADATA_HEALTH_HOSTS = new Set([
+  'v3-cinemeta.strem.io', 'cinemeta-catalogs.strem.io', 'catalog.nuvio.tv',
+  'api.themoviedb.org', 'themoviedb.org', 'imdb.com',
+]);
+
+function metadataHealthHost(host) {
+  return METADATA_HEALTH_HOSTS.has(String(host || '').toLowerCase().replace(/^www\./, ''));
+}
+
 // Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Todos
 // extraen HLS/MP4 reales: Movy, 1Flow, MovieBox, 7Movies, VidPrime, VixSrc,
 // Kaizoku, FrameXTV y MovieNerds desde sus APIs JSON; Cinejoy, Mapple y
 // Bikiniflix desde sus portales de media; los latinos (Cuevana3K, HomeCine,
 // PoseidonHD, LaMovie, Pelispanda, EntrePeliculas, MegaDede, CineCalidad,
-// Pelis182, Hackstore, Vimeus) buscan por título y extraen los hosts de sus
-// embeds (StreamWish/vimeos, VOE, FileMoon, Fastream…) con hostextract;
+// Pelis182, Hackstore, Vimeus, FanPelis y FlixLatam) buscan por título y
+// extraen los hosts de sus embeds (StreamWish/vimeos, VOE, FileMoon,
+// Fastream…) con hostextract;
 // VidSrc sigue su cadena RCP, Unlimplay su /f.php?_hlsextract=1 y CineSrc las
 // server actions de Next.js. Cyneva, CinemaOS y SvStream entran también con
 // adaptadores que reutilizan su API con IDs genéricos, sin duplicar al
@@ -59,8 +76,8 @@ import { applyLanguageConfig } from './languages.js';
 // genérico por su cuenta y devuelven [] sin red si no lo entienden.
 // MoanaTV extrae de su API stream.lfmx.app (tokens por servidor + Levi vía
 // Rivestream con doblajes etiquetados; sin pase anti-bot solo responde Levi).
-// Vestroia y Bajeczki24 (catálogos polacos de Blogspot) van apagados por
-// defecto. Ninguno ejecuta código de terceros: todo es fetch + parseo y
+// Vestroia, Bajeczki24 y SeriesMetro van apagados por defecto. Ninguno ejecuta
+// código de terceros: todo es fetch + parseo y
 // descifrado propios, con presupuestos del resolver.
 // Proveedores que solo aportan con configuración extra (cookie anti-bot,
 // contraseña de su API, clave de TMDb): sin ella devuelven [] POR DISEÑO, no
@@ -115,6 +132,14 @@ export function providerIdHints() {
       provider: 'bajeczki24',
       note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
     },
+    {
+      provider: 'fanpelis',
+      note: 'acepta `fanpelis:<imdb|tmdb|slug>` y URLs de fanpelis.to; para series incluye `:temporada:episodio`',
+    },
+    {
+      provider: 'flixlatam',
+      note: 'acepta `flixlatam:<imdb|tmdb|slug>` y URLs de flixlatam.com; para series incluye `:temporada:episodio`',
+    },
   ];
 }
 
@@ -153,8 +178,16 @@ export const EXTRA_PROVIDERS = {
   pelis182: resolvePelis182,
   hackstore: resolveHackstore,
   vimeus: resolveVimeus,
+  seriesmetro: resolveSeriesMetro,
   vestroiakr: resolveVestroiakr,
   bajeczki24: resolveBajeczki24,
+  // Opt-in: no están en DEFAULT_PROVIDERS. Se activan con
+  // providers/STREAM_PROVIDERS explícitos o desde la selección condicional.
+  fanpelis: resolveFanPelis,
+  flixlatam: resolveFlixLatam,
+  // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
+  // reproducción directa todavía depende de los hosts y de su validación.
+  primesrc: resolvePrimeSrc,
 };
 
 /**
@@ -168,7 +201,9 @@ export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva',
 // Proveedores implementados pero apagados por defecto. El selector de la web
 // puede activarlos explícitamente en una URL personalizada; no se incluyen en
 // DEFAULT_PROVIDERS ni se habilitan automáticamente para otras configuraciones.
-export const CONDITIONAL_PROVIDERS = ['vestroiakr', 'bajeczki24'];
+// SeriesMetro queda aquí porque la evidencia en vivo cubrió la cadena Latino,
+// pero no una verificación independiente del audio ni de Castellano/VOSE.
+export const CONDITIONAL_PROVIDERS = ['vestroiakr', 'bajeczki24', 'seriesmetro', 'fanpelis', 'flixlatam', 'primesrc'];
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
@@ -196,6 +231,28 @@ function parseGnulahdPath(url) {
 
 export function parseTarget(type, rawId) {
   let id = decodeId(rawId);
+  // Estos proveedores son extras opt-in, pero sus propios IDs y URLs sí
+  // se reconocen para no caer accidentalmente en una búsqueda de GnulaHD.
+  // resolvePrimary no los ejecuta: sólo el fan-out seleccionado los llama.
+  const fanPelisOwn = /^fanpelis:/i.test(id)
+    || /^(?:https?:\/\/|(?:www\.)?fanpelis\.to\/)/i.test(id);
+  if (fanPelisOwn) {
+    const parsed = parseFanPelisTarget(id, type);
+    if (parsed) return { site: 'fanpelis', ...parsed };
+  }
+  const flixLatamOwn = /^flixlatam:/i.test(id)
+    || /^(?:https?:\/\/|(?:www\.)?flixlatam\.com\/)/i.test(id);
+  if (flixLatamOwn) {
+    const parsed = parseFlixLatamTarget(id, type);
+    if (parsed) return { site: 'flixlatam', ...parsed };
+  }
+  const primeSrcOwn = /^primesrc:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?primesrc\.me\//i.test(id);
+  if (primeSrcOwn) {
+    const parsed = parsePrimeSrcTarget(id, type);
+    if (parsed) return { site: 'primesrc', ...parsed };
+    return { site: 'unsupported', kind: type };
+  }
   if (DISABLED_SOURCE.test(id)) return { site: 'unsupported', kind: type };
   // Prefijo en minúsculas («TMDB:278», «4Movie:550», «TT0133093:1:2»): varios
   // parsers del primario comparan con startsWith sensible a mayúsculas y
@@ -302,11 +359,11 @@ function deadlineMsOf(opts) {
 // Corte duro por proveedor: ningún proveedor (primario o extra) puede
 // tardar más de este tiempo en responder; si se pasa, sus streams se
 // descartan aunque lleguen después (la promesa sigue en segundo plano,
-// pero ya no entra en la respuesta). 7000 ms por defecto;
+// pero ya no entra en la respuesta). 8500 ms (8,5 s) por defecto;
 // STREAM_PROVIDER_MAX_MS lo ajusta y 0 lo desactiva (entonces manda el
 // deadline global). Con el corte activo, la espera extra al primario
 // (cap) tampoco puede estirarse más allá de este límite.
-const DEFAULT_PROVIDER_MAX_MS = 7000;
+const DEFAULT_PROVIDER_MAX_MS = 8500;
 
 function providerMaxMsOf(opts) {
   const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
@@ -366,7 +423,7 @@ function primaryCapMsOf(opts, deadlineMs) {
  * no hay ningún stream y el primario sigue en curso, se le espera hasta el
  * cap del primario (p. ej. CinemaOS, cuyo presupuesto propio supera el
  * deadline). Devolver [] a los 9 s en ese caso era «no resuelve» seguro.
- * Además, con STREAM_PROVIDER_MAX_MS activo (7000 ms por defecto) ningún
+ * Además, con STREAM_PROVIDER_MAX_MS activo (8500 ms por defecto) ningún
  * proveedor puede tardar más de ese corte: el que se pasa se descarta
  * aunque responda después (y el cap al primario queda acotado por el
  * mismo corte). 0 desactiva el corte y manda solo el deadline global.
@@ -572,10 +629,16 @@ export async function resolveStreams(type, rawId, opts = {}) {
       return peticion.then((res) => {
         try {
           const raw = input && typeof input === 'object' && 'url' in input ? input.url : String(input);
-          const host = new URL(raw).host.toLowerCase();
-          if (!health.siteHost) health.siteHost = host;
+          const url = new URL(raw);
+          const host = url.hostname.toLowerCase().replace(/^www\./, '');
+          // Cinemeta/Nuvio/TMDB pueden fallar antes de que el proveedor haga
+          // su primera petición. No los tomamos como sitio ni como motivo de
+          // retiro; el primer host propio sí define la vigilancia.
+          if (!health.siteHost && !metadataHealthHost(host)) health.siteHost = host;
           const status = Number(res?.status);
-          if (host === health.siteHost && isHardStatus(status)) health.hard = `HTTP ${status} en ${host}`;
+          if (health.siteHost && host === health.siteHost && isHardStatus(status)) {
+            health.hard = `HTTP ${status} en ${host}`;
+          }
         } catch { /* URL no parseable: no se toca */ }
         return res;
       });

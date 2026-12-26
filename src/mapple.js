@@ -162,7 +162,7 @@ async function tryMappleDirect(target, opts) {
   const base = mappleBase(opts);
   const timeoutMs = opts.mappleTimeoutMs || 2500;
   const startedAt = Date.now();
-  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
   const budgetMs = Math.max(0, Math.min(opts.mappleBudgetMs || 8000, providerDeadlineAt(opts, 8000) - Date.now()));

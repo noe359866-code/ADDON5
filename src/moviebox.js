@@ -213,9 +213,35 @@ function pickItem(items, kind, year, title) {
   return best;
 }
 
+// El H5 actual puede responder con un clip de aviso en vez del medio. No es
+// un trailer cualquiera de la ficha: es el archivo `/other/` de macdn, con
+// una duración/tamaño de anuncio (en la respuesta en vivo, 23 s y 824720
+// bytes), y aparece igual en `subject/play` y `subject/download`. No se
+// filtra por duración o tamaño solos: un MP4 breve legítimo debe seguir
+// estando disponible.
+const MOVIEBOX_NOTICE_HOST = 'macdn.aoneroom.com';
+const MOVIEBOX_NOTICE_PATH = '/other/';
+const MOVIEBOX_NOTICE_CLIP = '/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4';
+
+export function isMovieBoxNotice(entry) {
+  if (!entry || typeof entry.url !== 'string') return false;
+  let url;
+  try { url = new URL(entry.url); } catch { return false; }
+  const path = url.pathname.toLowerCase();
+  const host = url.hostname.toLowerCase();
+  if (path === MOVIEBOX_NOTICE_CLIP) return true;
+  if (host === MOVIEBOX_NOTICE_HOST && path.startsWith(MOVIEBOX_NOTICE_PATH)) return true;
+  // La huella exacta también identifica el clip si el CDN cambia el host o
+  // le pone un nombre neutro. No se rechaza por duración o tamaño por
+  // separado: hace falta la combinación observada en las respuestas reales.
+  const duration = Number(entry.duration);
+  const size = Number(entry.size);
+  return duration === 23 && size === 824720;
+}
+
 function normalizeEntry(entry) {
   if (!entry || typeof entry.url !== 'string' || !/^https:\/\//.test(entry.url)) return null;
-  if (entry.vipLocked) return null;
+  if (entry.vipLocked || isMovieBoxNotice(entry)) return null;
   const media = mediaFormat(entry.url);
   if (!media || !/^(?:MP4|HLS)$/.test(media.format)) return null;
   const resolution = Number.parseInt(entry.resolutions ?? entry.resolution, 10);

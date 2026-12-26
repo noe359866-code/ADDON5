@@ -130,6 +130,28 @@ test('un portal con 403 no retira al proveedor que sí entrega', async () => {
   }
 });
 
+test('un 403 de Cinemeta/Nuvio no retira al proveedor antes de conocer su sitio', async () => {
+  resetProviderBreakers();
+  EXTRA_PROVIDERS.fakehealth = async (_type, _id, options) => {
+    await options.fetchImpl('https://v3-cinemeta.strem.io/meta/movie/tt0137523.json');
+    await options.fetchImpl('https://catalog.nuvio.tv/meta/movie/tt0137523.json');
+    await options.fetchImpl('https://fuente.example/');
+    return [];
+  };
+  try {
+    const responder = (url) => new Response('', {
+      status: String(url).includes('cinemeta') || String(url).includes('nuvio') ? 403 : 200,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: responder });
+    }
+    assert.equal(providerRetirements().length, 0, 'los metadatos ajenos no son motivo de retiro');
+  } finally {
+    delete EXTRA_PROVIDERS.fakehealth;
+    resetProviderBreakers();
+  }
+});
+
 test('el retiro caduca: al vencer el enfriamiento se vuelve a probar', async () => {
   resetProviderBreakers();
   const registro = [];

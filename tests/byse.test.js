@@ -79,6 +79,10 @@ test('reconoce el host y normaliza /d/<code> a /e/<code>', () => {
   assert.equal(byseCodeOf(`https://bysewihe.com/d/${CODE}`), CODE);
   assert.equal(byseEmbedUrl(`https://bysewihe.com/d/${CODE}`), `${EMBED_HOST}/e/${CODE}`);
   assert.equal(byseEmbedUrl(`https://bysewihe.com/e/${CODE}`), `${EMBED_HOST}/e/${CODE}`);
+  // Los enlaces nuevos publican el slug después del código; no cambian el vídeo.
+  const withSlug = `https://bysewihe.com/d/${CODE}/kapitan-ameryka-nowy-wspanialy-swiat-2025`;
+  assert.equal(byseCodeOf(withSlug), CODE);
+  assert.equal(byseEmbedUrl(withSlug), `${EMBED_HOST}/e/${CODE}`);
   assert.equal(byseEmbedUrl('https://bysewihe.com/tos'), '');
 });
 

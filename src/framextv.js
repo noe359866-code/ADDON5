@@ -14,7 +14,7 @@
 import { cinemetaMeta } from './tmdbmap.js';
 import { parsePrefixedId } from './genericids.js';
 import { USER_AGENT } from './http.js';
-import { fetchJson, mediaFormat, normalizeSubtitles, providerDeadlineAt, publicUrl, qualityOf, streamOf } from './provider-common.js';
+import { fetchJson, mediaFormat, mediaIsTrailer, normalizeSubtitles, providerDeadlineAt, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?framextv\.app\/(watch|movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
 const FRAMEX_FALLBACK = ['sparky', 'bowler', 'titan', 'giant', 'super_barbarian', 'executioner', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
@@ -96,7 +96,7 @@ async function tryFramextvDirect(target, opts) {
   const apiBase = framextvApiBase(opts);
   const siteBase = framextvSiteBase(opts);
   const timeoutMs = opts.framextvTimeoutMs || 2500;
-  // Acotado al presupuesto que fijó el resolver (7 s por defecto): con un
+  // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
   const budgetMs = Math.max(0, Math.min(opts.framextvBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
@@ -135,6 +135,9 @@ async function tryFramextvDirect(target, opts) {
       if (!source || typeof source.url !== 'string') continue;
       const url = publicUrl(source.url.trim(), apiBase);
       if (!url || NON_VIDEO_RE.test(url.pathname)) continue;
+      // El API también puede devolver un bumper de 15 s con calidad 1080p;
+      // es publicidad, no una fuente del título solicitado.
+      if (mediaIsTrailer(url.href, source.server || '')) continue;
       const format = mediaFormat(url.href, source.type)?.format || sourceFormat(url, source.type);
       const quality = qualityOf(source.quality);
       const serverLabel = String(source.server || payload.provider || pid)
