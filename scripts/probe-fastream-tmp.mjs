@@ -1,5 +1,5 @@
 // Sonda temporal de Fastream; se retira después de la investigación.
-import { extractHostStream } from '../src/hostextract.js';
+import { extractHostStream, unpackEval } from '../src/hostextract.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const clean = (value) => {
@@ -57,13 +57,39 @@ for (const [name, url, init] of targets) {
     const extracted = await extractHostStream(url, 'https://fastream.to/', {});
     console.log(`extractor local: ${extracted ? clean(extracted.url) : 'sin stream'}`);
     if (extracted?.url) {
-      const playlist = await textOf(extracted.url, { headers: { Referer: 'https://fastream.to/', Accept: '*/*' } });
-      console.log(`playlist extraída -> HTTP ${playlist.status} ${playlist.type} len=${playlist.text.length} inicio=${JSON.stringify(playlist.text.slice(0, 180))}`);
-      const segment = (playlist.text.match(/^([^#\s][^\n]+)$/m) || [])[1];
-      if (segment) {
-        const segmentUrl = new URL(segment, extracted.url).href;
-        const seg = await textOf(segmentUrl, { headers: { Referer: extracted.url, Range: 'bytes=0-255' } });
-        console.log(`segmento extraído ${clean(segmentUrl)} -> HTTP ${seg.status} ${seg.type} len=${seg.text.length} inicio=${JSON.stringify(seg.text.slice(0, 40))}`);
+      console.log(`parámetros de la variante: ${[...new URL(extracted.url).searchParams.keys()].join(',') || 'ninguno'}`);
+      for (const referer of ['https://fastream.to/', url]) {
+        const playlist = await textOf(extracted.url, { headers: { Referer: referer, Accept: '*/*' } });
+        console.log(`variante extraída ref=${clean(referer)} -> HTTP ${playlist.status} ${playlist.type} len=${playlist.text.length} inicio=${JSON.stringify(playlist.text.slice(0, 100))}`);
+      }
+      const unpacked = unpackEval(page.text) || page.text;
+      const signed = (unpacked.match(/file:\\s*[\"'](https:[^\"']+)[\"']/) || [])[1];
+      if (signed) {
+        const signedUrl = signed.replace(/\\\//g, '/').replace(/&amp;/g, '&');
+        console.log(`master firmada: ${clean(signedUrl)} params=${[...new URL(signedUrl).searchParams.keys()].join(',')}`);
+        for (const referer of ['https://fastream.to/', url]) {
+          const master = await textOf(signedUrl, { headers: { Referer: referer, Accept: '*/*' } });
+          console.log(`master firmada ref=${clean(referer)} -> HTTP ${master.status} ${master.type} len=${master.text.length} inicio=${JSON.stringify(master.text.slice(0, 180))}`);
+          if (master.status !== 200 || !/#EXTM3U/.test(master.text)) continue;
+          const variants = [...master.text.matchAll(/RESOLUTION=(\\d+)x(\\d+)[^\\n]*\\n([^\\n]+)/g)].slice(0, 3);
+          for (const variant of variants) {
+            const base = new URL(variant[3].trim(), signedUrl);
+            for (const inherit of [false, true]) {
+              const candidate = new URL(base.href);
+              if (inherit) candidate.search = new URL(signedUrl).search;
+              const probe = await textOf(candidate.href, { headers: { Referer: url, Accept: '*/*' } });
+              console.log(`variante ${variant[2]}p firma=${inherit ? 'heredada' : 'sin'} ${clean(candidate.href)} -> HTTP ${probe.status} ${probe.type} len=${probe.text.length}`);
+              if (probe.status === 200 && /#EXTM3U/.test(probe.text)) {
+                const segment = (probe.text.match(/^([^#\\s][^\\n]+)$/m) || [])[1];
+                if (segment) {
+                  const segmentUrl = new URL(segment, candidate.href).href;
+                  const seg = await textOf(segmentUrl, { headers: { Referer: candidate.href, Range: 'bytes=0-255' } });
+                  console.log(`segmento ${clean(segmentUrl)} -> HTTP ${seg.status} ${seg.type} len=${seg.text.length} inicio=${JSON.stringify(seg.text.slice(0, 40))}`);
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
