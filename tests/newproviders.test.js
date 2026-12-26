@@ -124,61 +124,6 @@ test('7movies acepta su URL y ningún proveedor nuevo toca la red con IDs ajenos
   assert.equal(second.calls.length, 0);
 });
 
-test('dramahq mapea IMDb a slug y extrae el m3u8 con Referer', async () => {
-  const watchPath = '/watch/drama/tantara/season-1/episode-2';
-  const watchHtml = '<video src="https://img.hscow.com/hls/tantara/1080/index.m3u8"></video>'
-    + '<script>var u = "https:\\/\\/cdn.dhq.example\\/ep2.mp4";</script>';
-  const { fetchImpl, calls } = mock({
-    'v3-cinemeta.strem.io/meta/series/tt7777001.json': { meta: { name: 'Tantara', moviedb_id: '99999' } },
-    'dramahq.tv/search': html('<html><body><a href="/drama/tantara">Tantara</a></body></html>'),
-    [`dramahq.tv${watchPath}`]: html(watchHtml),
-  });
-  const streams = await resolveStreams('series', 'tt7777001:1:2', { providers: ['dramahq'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('DramaHQ'));
-  assert.equal(mine.length, 2);
-  assert.equal(mine[0].url, 'https://img.hscow.com/hls/tantara/1080/index.m3u8');
-  assert.match(mine[0].name, /1080p/);
-  assert.equal(mine[1].url, 'https://cdn.dhq.example/ep2.mp4');
-  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, `https://dramahq.tv${watchPath}`);
-  assert.ok(calls.some(({ url }) => url.pathname === watchPath), 'consulta la página de reproducción');
-  const search = calls.find(({ url }) => url.pathname === '/search');
-  assert.equal(search.url.searchParams.get('q'), 'Tantara');
-});
-
-test('dramahq usa el slug del título cuando el buscador no devuelve resultados', async () => {
-  const detail = '<html><h1>Breaking Bad</h1>'
-    + '<a href="/watch/drama/breaking-bad/season-1/episode-1">Ver</a>'
-    + `<p>${'x'.repeat(600)}</p></html>`;
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/series/tt7777002.json': { meta: { name: 'Breaking Bad', moviedb_id: '1396' } },
-    'dramahq.tv/search': html('<html>sin resultados aún</html>'),
-    'dramahq.tv/drama/breaking-bad': html(detail),
-    'dramahq.tv/watch/drama/breaking-bad/season-1/episode-1': html('<video src="https://cdn.dhq.example/bb/720.m3u8"></video>'),
-  });
-  const streams = await resolveStreams('series', 'tt7777002:1:1', { providers: ['dramahq'], fetchImpl });
-  assert.ok(streams.some((s) => s.url === 'https://cdn.dhq.example/bb/720.m3u8'));
-});
-
-test('dramahq acepta la URL del episodio o de la película sin Cinemeta', async () => {
-  const watchPath = '/watch/drama/tantara/season-2/episode-5';
-  const first = mock({
-    [`dramahq.tv${watchPath}`]: html('<video src="https://cdn.dhq.example/t2e5.m3u8"></video>'),
-  });
-  const seriesStreams = await resolveStreams('series', `https://dramahq.tv${watchPath}`, {
-    providers: ['dramahq'], fetchImpl: first.fetchImpl,
-  });
-  assert.ok(seriesStreams.some((s) => s.url === 'https://cdn.dhq.example/t2e5.m3u8'));
-  assert.ok(!first.calls.some(({ url }) => url.host === 'v3-cinemeta.strem.io'), 'sin Cinemeta con URL directa');
-
-  const second = mock({
-    'dramahq.tv/watch/movie/ramayana-rise-of-a-legend': html('<video src="https://cdn.dhq.example/rama.mp4"></video>'),
-  });
-  const movieStreams = await resolveStreams('movie', 'https://dramahq.tv/movie/ramayana-rise-of-a-legend', {
-    providers: ['dramahq'], fetchImpl: second.fetchImpl,
-  });
-  assert.ok(movieStreams.some((s) => s.url === 'https://cdn.dhq.example/rama.mp4'));
-});
-
 test('el fan-out añade los extras tras el primario y deduplica', async () => {
   const vidlink = {
     'enc-dec.app/api/enc-vidlink': { result: 'H' },
@@ -191,11 +136,10 @@ test('el fan-out añade los extras tras el primario y deduplica', async () => {
     ...vidlink,
   });
   const streams = await resolveStreams('movie', 'tmdb:278', {
-    providers: ['sevenmovies', 'dramahq'], fetchImpl,
+    providers: ['sevenmovies'], fetchImpl,
   });
   assert.equal(streams[0].url, 'https://cdn4.example/primary.mp4', 'el primario va primero');
   assert.equal(streams[1].url, 'https://cdn7.example/only.mp4');
-  // DramaHQ necesita un título (Cinemeta): un ID TMDb puro no le aporta nada.
   assert.equal(streams.length, 2);
 
   // Dos veces el mismo proveedor → un solo stream (deduplicación por URL).
@@ -225,25 +169,17 @@ test('el manifiesto es Raptor v1.1.0 y anuncia los dominios nuevos', async () =>
   for (const prefix of [
     'https://7movies.mn/',
     'https://www.7movies.mn/',
-    'https://dramahq.tv/',
-    'https://www.dramahq.tv/',
     'https://movy.sc/',
     'https://www.movy.sc/',
     'https://1flow.st/',
     'https://www.1flow.st/',
-    'https://mp4hydra.org/',
-    'https://mp4hydra.top/',
     'movy:',
     '1flow:',
     'oneflow:',
     'sevenmovies:',
     '7movies:',
-    'tungtube:',
     'moviebox:',
-    'mp4hydra:',
     'https://movieboxonline.net/',
-    'https://www.mp4hydra.org/',
-    'https://www.mp4hydra.top/',
     'cinejoy:',
     'https://cinejoy.pk/',
     'https://www.cinejoy.pk/',
@@ -259,18 +195,18 @@ test('el manifiesto es Raptor v1.1.0 y anuncia los dominios nuevos', async () =>
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
-  // CineSrc, Zoryva y Unlimplay volvieron con extractores directos.
-  for (const back of ['cinesrc:', 'zoryva:', 'unlimplay:']) {
+  // CineSrc y Unlimplay volvieron con extractores directos.
+  for (const back of ['cinesrc:', 'unlimplay:']) {
     assert.ok(manifest.idPrefixes.includes(back), back);
   }
 });
 
-// ——— CineSrc, Zoryva y Unlimplay: extractores directos registrados. Sin
+// ——— CineSrc y Unlimplay: extractores directos registrados. Sin
 // red no sale directo y no entregan nada (nunca el embed externo). ———
 
-test('CineSrc, Zoryva y Unlimplay sin red no entregan nada (embeds prohibidos)', async () => {
+test('CineSrc y Unlimplay sin red no entregan nada (embeds prohibidos)', async () => {
   const sinRed = async () => { throw new Error('sin red'); };
-  for (const name of ['cinesrc', 'zoryva', 'unlimplay']) {
+  for (const name of ['cinesrc', 'unlimplay']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
     assert.deepEqual(await resolveStreams('movie', 'tmdb:278', { providers: [name], fetchImpl: sinRed }), [], name);
     assert.deepEqual(await resolveStreams('series', `${name}:1399:1:2`, { providers: [name], fetchImpl: sinRed }), [], name);

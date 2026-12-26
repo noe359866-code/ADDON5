@@ -57,9 +57,49 @@ const casos = [
     id: 'cyneva:tv:1399:1:1',
   },
   {
-    nombre: 'tungtube · película (IMDb)',
+    nombre: 'pelispanda · película (IMDb)',
     type: 'movie',
-    id: 'tt0099685',
+    id: 'pelispanda:tt0137523',
+  },
+  {
+    nombre: 'pelispanda · episodio (IMDb)',
+    type: 'series',
+    id: 'pelispanda:tt0944947:1:1',
+  },
+  {
+    nombre: 'pelisplushd · película (IMDb)',
+    type: 'movie',
+    id: 'pelisplushd:tt0133093',
+  },
+  {
+    nombre: 'pelisplushd · episodio (IMDb)',
+    type: 'series',
+    id: 'pelisplushd:tt0455275:1:2',
+  },
+  {
+    nombre: 'repelis24 · película (IMDb)',
+    type: 'movie',
+    id: 'repelis24:tt0133093',
+  },
+  {
+    nombre: 'moviemaster · película (IMDb)',
+    type: 'movie',
+    id: 'moviemaster:tt0133093',
+  },
+  {
+    nombre: 'moviemaster · episodio (IMDb)',
+    type: 'series',
+    id: 'moviemaster:tt0455275:1:2',
+  },
+  {
+    nombre: 'hdplay4u · película (IMDb)',
+    type: 'movie',
+    id: 'hdplay4u:tt0137523',
+  },
+  {
+    nombre: 'hdplay4u · episodio (IMDb)',
+    type: 'series',
+    id: 'hdplay4u:tt0944947:1:1',
   },
   {
     nombre: 'moviebox · película (IMDb)',
@@ -87,10 +127,17 @@ const casos = [
     type: 'series',
     id: 'vimeus:tt0944947:1:1',
   },
+  // Catálogos polacos: su reproductor es Byse. Se les pasa la ficha por URL
+  // para medir el extractor (PoW + AES) sin depender del casado por título.
   {
-    nombre: 'dramahq · película (slug)',
+    nombre: 'vestroiakr · película (post del blog)',
     type: 'movie',
-    id: 'dramahq:ramayana-rise-of-a-legend',
+    id: encodeURIComponent('https://vestroiakr.blogspot.com/2022/12/kevin-sam-w-domu-1990.html'),
+  },
+  {
+    nombre: 'bajeczki24 · película (ficha del sitemap)',
+    type: 'movie',
+    id: encodeURIComponent('https://bajeczki24.pl/filmy/swiateczne/kevin-sam-w-domu/'),
   },
 ];
 
@@ -201,13 +248,19 @@ for (const caso of casos) {
       const base = `solo externos (sin URL directa): ${streams.map((x) => x.name).join(', ')}`;
       try {
         const debug = await fetchDebug(caso.type, caso.id);
-        const tag = caso.id.split(':')[0];
-        const lineas = debug && Array.isArray(debug.trace) ? debug.trace.filter((l) => String(l).toLowerCase().includes(tag)) : [];
+        // Los casos con URL (codificada) no llevan prefijo de proveedor: ahí el
+        // nombre del caso («vestroiakr · …») sí identifica la traza.
+        const tag = /^https?:/i.test(caso.id) || /^https?%3A/i.test(caso.id)
+          ? caso.nombre.split(' · ')[0]
+          : caso.id.split(':')[0];
+        const lineas = debug && Array.isArray(debug.trace)
+          ? debug.trace.filter((l) => String(l).toLowerCase().includes(String(tag).toLowerCase()))
+          : [];
         fila.muestra = `${base} | trace: ${lineas.join(' | ') || 'sin detalles'}`.slice(0, 240);
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|dramahq)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|moviemaster|pelisplushd|repelis24|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

@@ -5,11 +5,7 @@
 // propio sitio en vez de rendirse.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveChillflix } from '../src/chillflix.js';
-import { resolveBingeBox } from '../src/bingebox.js';
-import { resolveKissbae } from '../src/kissbae.js';
 import { resolveMoanaTV } from '../src/moanatv.js';
-import { resolveZxcStream } from '../src/zxcstream.js';
 
 const CINEMETA_HOST = 'v3-cinemeta.strem.io';
 
@@ -31,11 +27,7 @@ function router(hosts) {
 }
 
 const providers = [
-  ['chillflix', resolveChillflix, true],
-  ['bingebox', resolveBingeBox, true],
-  ['kissbae', resolveKissbae, false],
   ['moanatv', resolveMoanaTV, false],
-  ['zxcstream', resolveZxcStream, false],
 ];
 
 for (const [name, resolve, tmdbInUrl] of providers) {

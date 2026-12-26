@@ -8,6 +8,7 @@
 // y nunca lanza. Los tests mockean `fetchImpl`, así que el desempaquetado y
 // la decodificación quedan cubiertos sin red.
 import { fetchText } from './http.js';
+import { hlsInfo } from './provider-common.js';
 
 const BASE36 = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -522,39 +523,65 @@ async function extractVoe(url, referer, opts) {
 
 /* -------------------------------- Nupload -------------------------------- */
 // El .m3u8 se arma con una lista de números ofuscados (base64 → solo dígitos
-// → charCode = valor - 4495353) más una sesión `sesz`; el prefijo resuelto
-// redirige al CDN (portado de esencial-providers seriesflix).
+// → charCode = valor − <desplazamiento>) más una sesión `sesz`, y el prefijo
+// resultante (`https://sjN.ibra.lat/?s=…`) ya es la playlist del CDN.
+//
+// Dos generaciones del mismo truco, las dos soportadas:
+//   vieja: `var cdn = [...]; cdn.forEach(...)` con desplazamiento fijo 4495353
+//   nueva (2026-12): `var destino = ""; lista.forEach(...)` con el
+//          desplazamiento escrito en el cuerpo del forEach (− 8424524, − 389760…)
+//
+// Trampa del CDN: cuando falta el `Referer` responde `200` con el mismo
+// `content-type` que la playlist pero el cuerpo es «File deleted by DMCA
+// request». Por eso solo se acepta si el cuerpo trae `#EXTM3U` (o si la URL
+// apunta a un .m3u8/.mp4 real).
 export function isNuploadHost(host) {
   return String(host || '').includes('nupload');
+}
+
+/** Playlist armada con la lista de números ofuscados; null si no se reconoce. */
+export function decodeNuploadTarget(html) {
+  const text = String(html || '');
+  const loop = text.match(/var\s+([A-Za-z_$][\w$]*)\s*=\s*""\s*;\s*([A-Za-z_$][\w$]*)\.forEach/);
+  if (!loop) return '';
+  const arrayVar = loop[2];
+  const arr = text.match(new RegExp(`(?:var\\s+)?${arrayVar}\\s*=\\s*\\[([\\s\\S]{0,40000}?)\\]`));
+  if (!arr) return '';
+  const values = arr[1].match(/"[^"]*"/g);
+  if (!values || !values.length) return '';
+  const offset = Number((text.match(/parseInt\(atob\(value\)\.replace\(\/\\D\/g,\s*''\)\)\s*-\s*(\d{5,9})/) || [])[1]) || 4495353;
+  let prefix = '';
+  for (const value of values) {
+    const digits = b64Decode(value.slice(1, -1)).replace(/\D/g, '');
+    if (!digits) return '';
+    const code = parseInt(digits, 10) - offset;
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return '';
+    prefix += String.fromCharCode(code);
+  }
+  if (!/^https?:\/\//i.test(prefix)) return '';
+  const session = (text.match(/sesz\s*=\s*"([^"]+)"/) || [])[1] || '';
+  return session ? `${prefix}?s=${session}` : prefix;
 }
 
 async function extractNupload(url, referer, opts) {
   const ref = 'https://nupload.my/';
   const res = await getText(url.href, ref, opts);
   if (!res) return null;
-  const html = res.text;
-  const loop = html.match(/var\s+([A-Za-z_$][\w$]*)\s*=\s*""\s*;\s*\1\.forEach/);
-  if (!loop) return null;
-  const arr = html.match(new RegExp(`${loop[1]}\\s*=\\s*\\[([^\\]]*)\\]`));
-  if (!arr) return null;
-  const values = arr[1].match(/"[^"]*"/g);
-  if (!values || !values.length) return null;
-  let prefix = '';
-  for (const value of values) {
-    const digits = b64Decode(value.slice(1, -1)).replace(/\D/g, '');
-    if (!digits) return null;
-    const code = parseInt(digits, 10) - 4495353;
-    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return null;
-    prefix += String.fromCharCode(code);
-  }
-  if (!/^https?:\/\//i.test(prefix)) return null;
-  const session = (html.match(/sesz\s*=\s*"([^"]+)"/) || [])[1] || '';
-  const target = session ? `${prefix}?s=${session}` : prefix;
+  const target = decodeNuploadTarget(res.text);
+  if (!target) return null;
   const landed = await getText(target, ref, opts);
   const finalUrl = landed && landed.url ? landed.url : target;
-  if (!landed && !/\.(?:m3u8|mp4)(?:[?#]|$)/i.test(target)) return null;
   if (!/^https?:\/\//i.test(finalUrl)) return null;
-  return { url: finalUrl, label: 'Nupload', referer: ref };
+  const esPlaylist = !!landed && /#EXTM3U/i.test(String(landed.text || ''));
+  if (!esPlaylist && !/\.(?:m3u8|mp4)(?:[?#]|$)/i.test(finalUrl)) return null;
+  const info = esPlaylist ? hlsInfo(String(landed.text)) : null;
+  return {
+    url: finalUrl,
+    label: 'Nupload',
+    referer: ref,
+    ...(esPlaylist ? { format: 'HLS' } : {}),
+    ...(info?.height ? { height: info.height } : {}),
+  };
 }
 
 /* ------------------------------ Dispatcher ------------------------------- */
@@ -571,6 +598,7 @@ const HOST_EXTRACTORS = [
 ];
 
 const HOST_LABELS = [
+  [/byse/i, 'Byse'],
   [/fastream/i, 'Fastream'],
   [/filemoon/i, 'FileMoon'],
   [/dood|playmogo|myvidplay/i, 'DoodStream'],

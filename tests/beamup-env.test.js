@@ -30,7 +30,7 @@ test('ADDON_ENV manda sobre el secreto individual y tolera comentarios y basura'
     ADDON_ENV: [
       '# pegote de ejemplo',
       'TMDB_TOKEN=nuevo',
-      'BINGEBOX_CF_CLEARANCE="con espacios"',
+      'VIMEUS_VIEW_KEY="con espacios"',
       'linea sin igual',
       '1MAL=x',
       'VACIA=',
@@ -39,7 +39,7 @@ test('ADDON_ENV manda sobre el secreto individual y tolera comentarios y basura'
   const byKey = Object.fromEntries(entries.map((entry) => [entry.key, entry]));
   assert.equal(byKey.TMDB_TOKEN.value, 'nuevo');
   assert.equal(byKey.TMDB_TOKEN.source, 'ADDON_ENV');
-  assert.equal(byKey.BINGEBOX_CF_CLEARANCE.value, 'con espacios');
+  assert.equal(byKey.VIMEUS_VIEW_KEY.value, 'con espacios');
   assert.deepEqual(skipped.map((item) => item.key), ['linea sin igual', '1MAL', 'VACIA']);
 });
 
@@ -56,7 +56,7 @@ test('un secreto con salto de línea se descarta (no rompe dokku config:set)', (
 });
 
 test('las variables conocidas cubren las que el add-on pide sin panel', () => {
-  for (const key of ['DEBUG_TOKEN', 'TMDB_TOKEN', 'BINGEBOX_CF_CLEARANCE', 'MOANATV_PASS', 'STREAM_LANGUAGES']) {
+  for (const key of ['DEBUG_TOKEN', 'TMDB_TOKEN', 'VIMEUS_VIEW_KEY', 'MOANATV_PASS', 'STREAM_LANGUAGES']) {
     assert.ok(KNOWN_ENV.includes(key), `${key} debería poder fijarse desde secretos`);
   }
 });

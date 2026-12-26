@@ -164,44 +164,54 @@ test('con presupuesto agotado lo no sondeado queda dudoso, no muerto', async () 
   assert.equal(stats.discarded, 0);
 });
 
-test('integración: resolveStreams descarta el directo muerto de 2Embed y conserva el vivo', async () => {
+// VixSrc hace de fuente con un directo (API → embed → máster): es la cadena
+// más corta que sigue viva en el catálogo para probar el sondeo integrado.
+function vixsrcRoutes(master) {
+  return {
+    'vixsrc.to/api/movie/550': () => bytesResponse(JSON.stringify({ src: '/embed/170060?token=tok&expires=99' }), { contentType: 'application/json' }),
+    'vixsrc.to/embed/170060': () => bytesResponse(JSON.stringify({ token: 'tok', expires: '99', masterPlaylist: { url: master } }), { contentType: 'text/html' }),
+  };
+}
+
+test('integración: resolveStreams descarta el directo muerto de VixSrc y conserva el vivo', async () => {
   const dead = router({
-    '2embed.cc/embed/tt0137523': () => bytesResponse('<script>var s="https://cdn.example/dead.m3u8";</script>', { contentType: 'text/html' }),
+    ...vixsrcRoutes('https://cdn.example/dead.m3u8'),
     'cdn.example/dead.m3u8': () => bytesResponse('gone', { status: 410 }),
   });
-  const outDead = await resolveStreams('movie', 'tt0137523', {
-    providers: ['2embed'],
+  const outDead = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vixsrc'],
     fetchImpl: dead.fetchImpl,
     deadlineMs: 4000,
   });
-  assert.equal(outDead.filter((s) => s.name.startsWith('2Embed')).length, 0, JSON.stringify(outDead));
+  assert.equal(outDead.filter((s) => s.name.startsWith('VixSrc')).length, 0, JSON.stringify(outDead));
 
   const alive = router({
-    '2embed.cc/embed/tt0137523': () => bytesResponse('<script>var s="https://cdn.example/ok.m3u8";</script>', { contentType: 'text/html' }),
+    ...vixsrcRoutes('https://cdn.example/ok.m3u8'),
     'cdn.example/ok.m3u8': () => bytesResponse(MEDIA_PLAYLIST, { contentType: 'application/vnd.apple.mpegurl' }),
     'cdn.example/seg1.ts': () => bytesResponse(Buffer.from([0x47]), { status: 206 }),
   });
-  const outAlive = await resolveStreams('movie', 'tt0137523', {
-    providers: ['2embed'],
+  const outAlive = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vixsrc'],
     fetchImpl: alive.fetchImpl,
     deadlineMs: 4000,
   });
-  assert.equal(outAlive.filter((s) => s.name.startsWith('2Embed')).length, 1, JSON.stringify(outAlive));
+  assert.equal(outAlive.filter((s) => s.name.startsWith('VixSrc')).length, 1, JSON.stringify(outAlive));
 });
 
 test('integración: validateMs 0 desactiva el sondeo (el muerto se entrega)', async () => {
   const dead = router({
-    '2embed.cc/embed/tt0137523': () => bytesResponse('<script>var s="https://cdn.example/dead.m3u8";</script>', { contentType: 'text/html' }),
+    ...vixsrcRoutes('https://cdn.example/dead.m3u8'),
     'cdn.example/dead.m3u8': () => bytesResponse('gone', { status: 410 }),
   });
-  const out = await resolveStreams('movie', 'tt0137523', {
-    providers: ['2embed'],
+  const out = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vixsrc'],
     fetchImpl: dead.fetchImpl,
     deadlineMs: 4000,
     validateMs: 0,
   });
-  assert.equal(out.filter((s) => s.name.startsWith('2Embed')).length, 1);
+  assert.equal(out.filter((s) => s.name.startsWith('VixSrc')).length, 1);
 });
+
 
 test('una redirección 3xx descarta el stream aunque el destino final sea válido', async () => {
   const fetchImpl = async (url, init) => {

@@ -11,7 +11,6 @@ import {
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
 import { resolveUnlimplay, extractFinalizePlayerEntries } from '../src/unlimplay.js';
-import { parseZoryvaExtract } from '../src/zoryva.js';
 
 test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
   const cases = [
@@ -22,6 +21,7 @@ test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
     ['ta', 'ta'], ['Tamil', 'ta'], ['te', 'te'], ['Telugu', 'te'],
     ['ml', 'ml'], ['Malayalam', 'ml'], ['kn', 'kn'], ['Kannada', 'kn'],
     ['bn', 'bn'], ['Bengali', 'bn'], ['pa', 'pa'], ['Punjabi', 'pa'],
+    ['pl', 'pl'], ['Polish', 'pl'], ['polski', 'pl'], ['Polaco', 'pl'],
     ['klingon', ''], ['', ''], [null, ''], ['1080p', ''],
   ];
   for (const [raw, expected] of cases) {
@@ -36,6 +36,8 @@ test('parseLanguageConfig: lista con nombres, repetidos e inválidos', () => {
   assert.deepEqual(parseLanguageConfig('klingon,x1'), []);
   assert.deepEqual(parseLanguageConfig(['hi', 'ta']), ['hi', 'ta']);
   assert.deepEqual(parseLanguageConfig(''), []);
+  assert.deepEqual(parseLanguageConfig('polski, en'), ['pl', 'en']);
+  assert.deepEqual(parseLanguageConfig('pl'), ['pl']);
   assert.deepEqual(parseLanguageConfig(undefined), []);
 });
 
@@ -166,17 +168,6 @@ test('Unlimplay: la categoría de finalizePlayer fija el idioma de cada servidor
     { url: 'https://filemoon.example/e/bbb', language: 'en' },
     { url: 'https://wish.example/e/ccc', language: 'es' },
   ]);
-});
-
-test('Zoryva: audioLabel Hindi/Tamil se conserva como código', () => {
-  const { entries } = parseZoryvaExtract({
-    videos: [
-      { url: 'https://cdn.zv.example/hi.mkv', type: 'mkv', audioLabel: 'Hindi' },
-      { url: 'https://cdn.zv.example/ta.mp4', type: 'mp4', audioLanguage: 'ta' },
-      { url: 'https://cdn.zv.example/x.mp4', type: 'mp4' },
-    ],
-  }, 'https://zoryva.me');
-  assert.deepEqual(entries.map((e) => e.language), ['hi', 'ta', '']);
 });
 
 test('Unlimplay directo: subtitulado→English y latino→Latino tras el resolver', async () => {

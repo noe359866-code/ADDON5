@@ -2,8 +2,7 @@
 // capa HTTP (host inicial y cada salto de redirección), lectores truncados
 // en streaming, agrupación IPv6 /64 del limitador, origen público solo vía
 // proxy de confianza, validación HLS multi-variante, backoff del refresco
-// SWR vacío, semáforo del fan-out extra y cierre de la deriva del
-// manifiesto (esquema dramahq:). Todo con fetch simulado.
+// SWR vacío y cierre de la deriva del manifiesto. Todo con fetch simulado.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -212,59 +211,7 @@ function mediaFixture(pathname) {
   return new Response(buf, { status: 206, headers: { 'content-type': 'video/mp4' } });
 }
 
-function dramahqMock({ delayMs = 0 } = {}) {
-  const watchPath = '/watch/drama/tantara/season-1/episode-2';
-  const routes = {
-    [`dramahq.tv${watchPath}`]: () => new Response(
-      '<video src="https://img.hscow.com/hls/tantara/1080/index.m3u8"></video>',
-      { headers: { 'content-type': 'text/html' } },
-    ),
-    'v3-cinemeta.strem.io/meta/series/tt7777001.json': () => new Response(
-      JSON.stringify({ meta: { name: 'Tantara' } }), { headers: { 'content-type': 'application/json' } },
-    ),
-    'dramahq.tv/search': () => new Response(
-      '<html><body><a href="/drama/tantara">Tantara</a></body></html>', { headers: { 'content-type': 'text/html' } },
-    ),
-  };
-  let inflight = 0;
-  let maxInflight = 0;
-  const fetchImpl = async (input) => {
-    inflight += 1;
-    maxInflight = Math.max(maxInflight, inflight);
-    try {
-      const url = new URL(String(input));
-      if (delayMs) await sleep(delayMs);
-      const route = routes[`${url.host}${url.pathname}`];
-      if (route) return route();
-      if (MEDIA_PATH.test(url.pathname)) return mediaFixture(url.pathname);
-      return new Response('{}', { headers: { 'content-type': 'application/json' } });
-    } finally {
-      inflight -= 1;
-    }
-  };
-  return { fetchImpl, maxInflight: () => maxInflight };
-}
 
-test('esquema dramahq: se resuelve por slug propio y por IMDb con prefijo', async () => {
-  const bySlug = await resolveStreams('series', 'dramahq:tantara:1:2', { providers: ['dramahq'], fetchImpl: dramahqMock().fetchImpl });
-  assert.ok(bySlug.some((s) => s.name.startsWith('DramaHQ') && s.url.includes('tantara')), 'dramahq:<slug> llega a la página del episodio');
-
-  const byImdb = await resolveStreams('series', 'dramahq:tt7777001:1:2', { providers: ['dramahq'], fetchImpl: dramahqMock().fetchImpl });
-  assert.ok(byImdb.some((s) => s.name.startsWith('DramaHQ')), 'dramahq:tt… resuelve vía Cinemeta');
-
-  assert.deepEqual(parseGenericId('dramahq:550', 'movie')?.tmdbId, '550', 'alias genérico dramahq = TMDb para el resto del fan-out');
-});
-
-test('semáforo del fan-out: con providerConcurrency=1 los extras no se solapan', async () => {
-  const mock = dramahqMock({ delayMs: 40 });
-  const streams = await resolveStreams('series', 'dramahq:tantara:1:2', {
-    providers: ['dramahq', 'dramahq'],
-    providerConcurrency: 1,
-    fetchImpl: mock.fetchImpl,
-  });
-  assert.ok(streams.some((s) => s.name.startsWith('DramaHQ')));
-  assert.equal(mock.maxInflight(), 1, 'un solo proveedor extra en vuelo a la vez');
-});
 
 test('deriva del manifiesto: todo proveedor extra tiene su prefijo <nombre>: anunciado', () => {
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));

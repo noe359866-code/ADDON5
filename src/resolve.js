@@ -1,94 +1,67 @@
 // Normalización de IDs de Stremio y despacho únicamente a las fuentes activas.
 import { resolveGnulahd } from './gnulahd.js';
 import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmovie.js';
-import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
+import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs, resolveCinemaOsExtra } from './cinemaos.js';
 import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
-import { resolveSvStream } from './svstream.js';
+import { resolveSvStream, resolveSvStreamExtra } from './svstream.js';
 import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
 import { resolveCinejoy } from './cinejoy.js';
 import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
 import { resolveMapple } from './mapple.js';
 import { resolveCineSrc } from './cinesrc.js';
-import { resolveZoryva } from './zoryva.js';
 import { resolveUnlimplay } from './unlimplay.js';
 import { resolveMoanaTV } from './moanatv.js';
-import { resolveChillflix } from './chillflix.js';
-import { resolveKissbae } from './kissbae.js';
-import { resolveBingeBox } from './bingebox.js';
-import { resolveZxcStream } from './zxcstream.js';
 import { resolveBikiniflix } from './bikiniflix.js';
 import { resolveMovieNerds } from './movienerds.js';
 import { resolveVixsrc } from './vixsrc.js';
 import { resolveVidprime } from './vidprime.js';
-import { resolveVidspark } from './vidspark.js';
-import { resolveVidnest } from './vidnest.js';
 import { resolvePoseidonHD } from './poseidonhd.js';
-import { resolvePelisPlus } from './pelisplus.js';
 import { resolveLaMovie } from './lamovie.js';
-import { resolveEntrePeliculas, resolveMegaDede, resolveSoloLatino } from './embed69.js';
+import { resolvePelispanda } from './pelispanda.js';
+import { resolveHdplay4u } from './hdplay4u.js';
+import { resolveMoviemaster } from './moviemaster.js';
+import { resolvePelisplushd } from './pelisplushd.js';
+import { resolveRepelis24 } from './repelis24.js';
+import { isHardStatus } from './sitehealth.js';
+import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
 import { resolveVimeus } from './vimeus.js';
+import { resolveVestroiakr } from './vestroiakr.js';
+import { resolveBajeczki24 } from './bajeczki24.js';
 import { resolvePelis182 } from './pelis182.js';
-import { resolveSeriesFlix } from './seriesflix.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { resolveSevenMovies } from './sevenmovies.js';
-import { resolveDramaHQ } from './dramahq.js';
 import { resolveMovy } from './movy.js';
 import { resolveOneFlow } from './oneflow.js';
-import { resolveMp4Hydra } from './mp4hydra.js';
-import { resolveTungTube } from './tungtube.js';
 import { resolveMovieBox } from './moviebox.js';
 import { resolveCuevana3K } from './cuevana3k.js';
 import { resolveHomeCine } from './homecine.js';
-import { resolveCuevana } from './cuevana.js';
 import { resolveVidSrc } from './vidsrc.js';
-import { resolveTwoEmbed } from './twoembed.js';
 import { validateStreams } from './validate.js';
 import { enforceDeliveryPolicy } from './delivery.js';
 import { providerRequestContext } from './http.js';
 import { applyLanguageConfig } from './languages.js';
 
-// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Movy, 1Flow,
-// MP4Hydra, TungTube y MovieBox extraen HLS/MP4 reales. Los latinos
-// (Cuevana3K, HomeCine, Cuevana3) buscan por título y extraen los hosts de
-// sus embeds (FileMoon, Fastream, VOE…) con hostextract; VidSrc sigue su
-// cadena RCP y 2Embed extrae el medio directo de su página. Cyneva entra en
-// el fan-out con un adaptador (resolveCynevaExtra) que reutiliza su API
-// JSON con IDs genéricos, sin duplicar al primario cuando el ID ya es
-// cyneva:. Kaizoku y FrameXTV extraen HLS/MP4 de sus APIs JSON; Cinejoy,
-// el HLS de su puerta wing; Mapple, el de sus hosters tras sesión con PoW.
-// CineSrc, Zoryva y Unlimplay vuelven con extractores directos de su
-// reproductor (server actions de Next.js en CineSrc, /api/extract en
-// Zoryva, /f.php?_hlsextract=1 en Unlimplay): sin medio directo no
-// entregan nada. Cualquier externalUrl que otro proveedor genere como
-// respaldo se descarta antes de entregar (ver el filtro tras el dedupe).
-// Parsean el ID genérico por su cuenta y devuelven [] sin red si no lo
-// entienden. MoanaTV extrae de su API stream.lfmx.app (tokens por servidor
-// + Levi vía Rivestream con doblajes etiquetados; sin pase anti-bot solo
-// responde Levi) y Chillflix de /api/stream-cache y /api/cinepro/sources
-// de chillflix.pw, descartando la respuesta señuelo «advertise».
-// KissBae resuelve vía VidBolt por TMDB (token de página → /api/resolve)
-// y, con slug, la lista de servidores de su página watch (Vidozen, VidZen,
-// BingeBox (espejo de PopcornMovies): playToken del RSC de /watch →
-// /api/sources con x-play-token; exige cf_clearance de Cloudflare válida
-// para la IP del servidor (BINGEBOX_CF_CLEARANCE), sin ella no aporta.
-// ZXCStream descubre su backend por los portales (base cacheada 10 min),
-// pide token SHA-512 y enumera sus servidores; el esquema ofuscado rota
-// entre despliegues, así que puede dejar de aportar sin aviso.
-// VidLy y VidLux, con sus cifrados). Solo temporada 1.
-// Nuevos (investigación 2026-12-25): VixSrc (API TMDB + embed firmado),
-// VidPrime y VidSpark (API vidora; VidSpark con clave rotativa
-// redescubierta) y VidNest (agregador cifrado AES-GCM con 11 backends y
-// secreto rotativo). Ninguno ejecuta código de terceros: todo es
-// fetch + parseo/descifrado propio, con presupuestos del resolver.
-// Latinos/castellano nuevos (2026-12-25): PoseidonHD (Next.js, TMDB en URL y
-// videos por idioma en __NEXT_DATA__ → player.php/r.php → hostextract),
-// PelisPlus (búsqueda por título; servidores li.playurl y #link_url) y
-// LaMovie (API JSON wp-api/v1 con score título+año). Solo entregan
-// Latino/Castellano con medio directo; el extractor StreamWish de
-// hostextract (familia JWPlayer empaquetado) los alimenta a todos.
+// Proveedores adicionales (opts.providers / STREAM_PROVIDERS). Todos
+// extraen HLS/MP4 reales: Movy, 1Flow, MovieBox, 7Movies, VidPrime, VixSrc,
+// Kaizoku, FrameXTV y MovieNerds desde sus APIs JSON; Cinejoy, Mapple y
+// Bikiniflix desde sus portales de media; los latinos (Cuevana3K, HomeCine,
+// PoseidonHD, LaMovie, Pelispanda, EntrePeliculas, MegaDede, CineCalidad,
+// Pelis182, Hackstore, Vimeus) buscan por título y extraen los hosts de sus
+// embeds (StreamWish/vimeos, VOE, FileMoon, Fastream…) con hostextract;
+// VidSrc sigue su cadena RCP, Unlimplay su /f.php?_hlsextract=1 y CineSrc las
+// server actions de Next.js. Cyneva, CinemaOS y SvStream entran también con
+// adaptadores que reutilizan su API con IDs genéricos, sin duplicar al
+// primario. Cualquier externalUrl que otro proveedor genere como respaldo se
+// descarta antes de entregar (ver el filtro tras el dedupe): parsean el ID
+// genérico por su cuenta y devuelven [] sin red si no lo entienden.
+// MoanaTV extrae de su API stream.lfmx.app (tokens por servidor + Levi vía
+// Rivestream con doblajes etiquetados; sin pase anti-bot solo responde Levi).
+// Vestroia y Bajeczki24 (catálogos polacos de Blogspot) van apagados por
+// defecto. Ninguno ejecuta código de terceros: todo es fetch + parseo y
+// descifrado propios, con presupuestos del resolver.
 // Proveedores que solo aportan con configuración extra (cookie anti-bot,
 // contraseña de su API, clave de TMDb): sin ella devuelven [] POR DISEÑO, no
 // porque su extractor esté roto. Lo usa el arranque del servidor para avisar
@@ -102,61 +75,86 @@ export function providerConfigHints(env = process.env) {
   // hace falta panel ni configuración manual: el workflow de despliegue los
   // fija solo si existe el secreto en el repositorio (scripts/beamup-env.js).
   const how = 'opcional; si el despliegue lo tiene como secreto del repo se fija solo';
-  if (!String(env.BINGEBOX_CF_CLEARANCE || '').trim()) {
-    hints.push({ provider: 'bingebox', env: 'BINGEBOX_CF_CLEARANCE', note: 'cookie cf_clearance de Cloudflare, atada a la IP del servidor: sin ella el sitio responde 403', how });
-  }
   if (!String(env.MOANATV_PASS || '').trim()) {
     hints.push({ provider: 'moanatv', env: 'MOANATV_PASS', note: 'pase anti-bot de ~2 h: sin él solo responde el servidor Levi', how });
   }
   if (!String(env.TMDB_TOKEN || env.TMDB_API_KEY || '').trim()) {
     hints.push({ provider: 'movienerds/bikiniflix', env: 'TMDB_TOKEN', note: 'con un TMDb pelado hay que adivinar título y año; con IMDb se resuelve vía Cinemeta', how });
+    hints.push({
+      provider: 'lamovie/cinecalidad/hackstore/pelispanda',
+      env: 'TMDB_TOKEN',
+      note: 'buscan por el título del sitio (español) y Cinemeta solo da el inglés: con el token llega el título de TMDB ES y aciertan; sin él solo responden con su slug o su ID',
+      how,
+    });
   }
   return hints;
 }
 
+/**
+ * Proveedores que solo entienden un ID de su propio sitio: con un IMDb/TMDb
+ * genérico devuelven [] sin tocar la red. No es un fallo, pero el doctor lo
+ * pintaba como «no entiende el id o falta configuración»; aquí va el motivo
+ * exacto y el ID que sí aceptan. (`cinemaos` y `svstream` ya no están: se
+ * consultan también como extra con IDs genéricos vía Cinemeta.)
+ */
+export function providerIdHints() {
+  return [
+    {
+      provider: 'uniquestream',
+      note: 'solo con su ID propio o enlace del sitio (`uniquestream:watch:<id>`, `uniquestream:series:<id>:<S>:<E>`); su API no tiene búsqueda pública verificada',
+    },
+    {
+      provider: 'gnulahd',
+      note: 'solo con slug o enlace de ficha (`gnulahd:<slug>`, `https://ww3.gnulahd.nu/ver/<slug>/`); no se busca por IMDb',
+    },
+    {
+      provider: 'vestroiakr',
+      note: 'blog polaco: con IMDb/TMDb casa por el feed de Blogger y exige que el post nombre el título pedido; con `vestroiakr:<slug>` o la URL del post va directo',
+    },
+    {
+      provider: 'bajeczki24',
+      note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
+    },
+  ];
+}
+
 export const EXTRA_PROVIDERS = {
   sevenmovies: resolveSevenMovies,
-  dramahq: resolveDramaHQ,
   movy: resolveMovy,
   oneflow: resolveOneFlow,
-  mp4hydra: resolveMp4Hydra,
-  tungtube: resolveTungTube,
   moviebox: resolveMovieBox,
   cuevana3k: resolveCuevana3K,
   homecine: resolveHomeCine,
-  cuevana: resolveCuevana,
   vidsrc: resolveVidSrc,
-  '2embed': resolveTwoEmbed,
   cinejoy: resolveCinejoy,
+  cinemaos: resolveCinemaOsExtra,
+  svstream: resolveSvStreamExtra,
   cyneva: resolveCynevaExtra,
   kaizoku: resolveKaizoku,
   framextv: resolveFrameXTV,
   mapple: resolveMapple,
   cinesrc: resolveCineSrc,
-  zoryva: resolveZoryva,
   unlimplay: resolveUnlimplay,
   moanatv: resolveMoanaTV,
-  chillflix: resolveChillflix,
-  kissbae: resolveKissbae,
-  bingebox: resolveBingeBox,
-  zxcstream: resolveZxcStream,
   bikiniflix: resolveBikiniflix,
   movienerds: resolveMovieNerds,
   vixsrc: resolveVixsrc,
   vidprime: resolveVidprime,
-  vidspark: resolveVidspark,
-  vidnest: resolveVidnest,
   poseidonhd: resolvePoseidonHD,
-  pelisplus: resolvePelisPlus,
   lamovie: resolveLaMovie,
+  pelispanda: resolvePelispanda,
+  hdplay4u: resolveHdplay4u,
+  moviemaster: resolveMoviemaster,
+  pelisplushd: resolvePelisplushd,
+  repelis24: resolveRepelis24,
   entrepeliculas: resolveEntrePeliculas,
   megadede: resolveMegaDede,
-  sololatino: resolveSoloLatino,
   cinecalidad: resolveCineCalidad,
   pelis182: resolvePelis182,
-  seriesflix: resolveSeriesFlix,
   hackstore: resolveHackstore,
   vimeus: resolveVimeus,
+  vestroiakr: resolveVestroiakr,
+  bajeczki24: resolveBajeczki24,
 };
 
 /**
@@ -377,14 +375,42 @@ function primaryCapMsOf(opts, deadlineMs) {
 // breaker: define el ID pedido y tiene sus propios presupuestos.
 const breakers = new Map();
 
+// Retiros por salud del sitio: un proveedor cuyo propio host responde 403/410
+// (muro de WAF, dominio muerto, incautado) no va a mejorar en esta sesión, así
+// que se aparta durante un enfriamiento largo en vez de pagar su timeout por
+// título. Se rellena desde el fetch observado de cada proveedor y se consulta
+// en cada resolución; `GET /api/metrics` lo publica como `retirados`.
+const retirements = new Map();
+
 export function resetProviderBreakers() {
   breakers.clear();
+  retirements.clear();
+}
+
+/** Proveedores apartados ahora mismo (para /api/metrics y el doctor). */
+export function providerRetirements() {
+  const now = Date.now();
+  const out = [];
+  for (const [name, info] of retirements) {
+    if (info.until <= now) continue;
+    out.push({ proveedor: name, motivo: info.motivo, retiradoHaceMs: now - info.retiredAt, hastaMs: info.until - now });
+  }
+  return out.sort((a, b) => a.proveedor.localeCompare(b.proveedor));
+}
+
+/**
+ * Enfriamiento del retiro por salud del sitio: 6 h por defecto (un dominio
+ * caído o un muro de WAF no se arregla en 20 s como el breaker de timeouts).
+ */
+function retiredCooldownOf(opts) {
+  const n = Number(opts.retiredCooldownMs ?? process.env.STREAM_RETIRED_COOLDOWN_MS);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 6 * 60 * 60 * 1000;
 }
 
 function breakerOf(name) {
   let state = breakers.get(name);
   if (!state) {
-    state = { failures: 0, openUntil: 0 };
+    state = { failures: 0, openUntil: 0, retiredUntil: 0, hardStrikes: 0 };
     breakers.set(name, state);
   }
   return state;
@@ -497,6 +523,11 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const fn = EXTRA_PROVIDERS[name];
     if (typeof fn !== 'function') return;
     const state = breakerOf(name);
+    if (state.retiredUntil > Date.now()) {
+      slots[index + 1] = [];
+      if (Array.isArray(opts.trace)) opts.trace.push(`retirado: ${name} en enfriamiento (${retirements.get(name)?.motivo || 'sitio caído'})`);
+      return;
+    }
     if (state.openUntil > Date.now()) {
       slots[index + 1] = [];
       if (Array.isArray(opts.trace)) opts.trace.push(`breaker: ${name} en enfriamiento`);
@@ -513,7 +544,38 @@ export async function resolveStreams(type, rawId, opts = {}) {
     const controller = new AbortController();
     const abortTimer = Number.isFinite(budget) ? setTimeout(() => controller.abort(), budget) : null;
     if (abortTimer && typeof abortTimer.unref === 'function') abortTimer.unref();
-    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal };
+    // Vigilancia de salud del proveedor con su propio fetch: el primer host
+    // que responde es su sitio; si responde duro (403 de WAF, 410/451, 52x) y
+    // el proveedor NO entrega nada, se anota un toque y al segundo (o al
+    // primero si es 410/451) el proveedor se retira. Se mira «y no entrega»
+    // porque hay proveedores cuyo portal da 403 y su API/lector sí sirve:
+    // esos siguen aportando y no se tocan.
+    const health = { siteHost: '', hard: '' };
+    const retiredCooldownMs = retiredCooldownOf(opts);
+    const markRetired = (motivo) => {
+      if (state.retiredUntil > Date.now()) return;
+      state.retiredUntil = Date.now() + retiredCooldownMs;
+      state.openUntil = state.retiredUntil;
+      state.failures = 0;
+      retirements.set(name, { retiredAt: Date.now(), until: state.retiredUntil, motivo });
+      if (typeof opts.metrics?.countProviderRetired === 'function') opts.metrics.countProviderRetired(name, motivo);
+      if (Array.isArray(opts.trace)) opts.trace.push(`retirado: ${name} — ${motivo} (${Math.round(retiredCooldownMs / 1000)} s)`);
+    };
+    const baseFetch = opts.fetchImpl || globalThis.fetch;
+    const healthFetch = (input, init) => {
+      const peticion = Promise.resolve(baseFetch(input, init));
+      return peticion.then((res) => {
+        try {
+          const raw = input && typeof input === 'object' && 'url' in input ? input.url : String(input);
+          const host = new URL(raw).host.toLowerCase();
+          if (!health.siteHost) health.siteHost = host;
+          const status = Number(res?.status);
+          if (host === health.siteHost && isHardStatus(status)) health.hard = `HTTP ${status} en ${host}`;
+        } catch { /* URL no parseable: no se toca */ }
+        return res;
+      });
+    };
+    const scopedOpts = { ...opts, providerBudgetMs: budget, deadlineAt: jobStartedAt + budget, signal: controller.signal, fetchImpl: healthFetch };
     const runExtra = async () => {
       await acquireProviderSlot(slotLimit);
       try {
@@ -534,6 +596,18 @@ export async function resolveStreams(type, rawId, opts = {}) {
         // "éxito" reiniciaba el contador del breaker y nunca abría.
         if (controller.signal.aborted || Date.now() - jobStartedAt >= budget) {
           throw new Error('provider budget exceeded');
+        }
+        // El toque de salud se cuenta solo si además el proveedor sale vacío:
+        // entrega con el portal bloqueado = sigue vivo para el add-on.
+        const entrego = Array.isArray(result) && result.length > 0;
+        if (entrego) {
+          state.hardStrikes = 0;
+        } else if (health.hard) {
+          state.hardStrikes = (state.hardStrikes || 0) + 1;
+          const status = Number((health.hard.match(/\d+/) || [])[0]);
+          // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
+          // para no retirar por un bloqueo puntual del CDN.
+          if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(health.hard);
         }
         return result;
       } finally {

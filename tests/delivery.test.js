@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { enforceDeliveryPolicy, isAdLikeUrl, normalizeStream, rejectReason, sanitizeRequestHeaders } from '../src/delivery.js';
 import { validateStreams } from '../src/validate.js';
 import { createMetrics } from '../src/metrics.js';
-import { extractTwoEmbedCandidates, resolveTwoEmbed } from '../src/twoembed.js';
 
 const stream = (overrides = {}) => ({ name: 'Cine · HLS', title: 'Título', url: 'https://cdn.example/movie.m3u8', ...overrides });
 
@@ -162,41 +161,6 @@ test('último recurso de la validación: sin verificados se entregan los dudosos
   // Y se puede apagar el último recurso.
   const off = await validateStreams(input, { fetchImpl, budgetMs: 3000, fallback: false });
   assert.deepEqual(off.streams, []);
-});
-
-test('2Embed solo entrega candidatos con formato real y con las cabeceras del embed', async () => {
-  const html = `<script>
-    var a = "/assets/player.js";            // no es medio
-    var b = "//cdn-2e.example/h/master.m3u8?token=1";  // HLS válido (protocol-relative)
-    var c = "https://cdn-2e.example/movie.mp4";        // MP4 válido
-    var d = "https://cdn-2e.example/embed/page";       // página
-  </script>`;
-  const fetchImpl = async (url) => (String(url).includes('2embed.cc')
-    ? new Response(html, { headers: { 'content-type': 'text/html' } })
-    : new Response('', { status: 404 }));
-
-  const candidates = extractTwoEmbedCandidates(html, 'https://2embed.cc/embed/tt0137523');
-  assert.deepEqual(candidates.map((media) => media.format), ['HLS', 'MP4']);
-
-  const streams = await resolveTwoEmbed('movie', 'tt0137523', { fetchImpl });
-  assert.equal(streams.length, 2);
-  assert.ok(streams.every((entry) => entry.name.startsWith('2Embed')));
-  assert.equal(streams[0].url, 'https://cdn-2e.example/h/master.m3u8?token=1');
-  assert.deepEqual(streams[0].behaviorHints.proxyHeaders.request, { Referer: 'https://2embed.cc/embed/tt0137523' });
-  assert.equal(streams[0].behaviorHints.notWebReady, true, 'el Referer exige cliente nativo');
-});
-
-test('2Embed no inventa nada sin medio en la página ni cruza el deadline', async () => {
-  const sinMedio = await resolveTwoEmbed('movie', 'tt0137523', {
-    fetchImpl: async () => new Response('<html><div id="player"></div></html>'),
-  });
-  assert.deepEqual(sinMedio, []);
-
-  const caducado = await resolveTwoEmbed('movie', 'tt0137523', {
-    deadlineAt: Date.now() - 1000,
-    fetchImpl: async () => { throw new Error('no debería llamarse'); },
-  });
-  assert.deepEqual(caducado, []);
 });
 
 test('las métricas separan «responde vacío» de «falla» por proveedor', () => {

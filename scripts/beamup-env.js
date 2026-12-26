@@ -28,8 +28,6 @@ export const KNOWN_ENV = [
   'METRICS_TOKEN',
   'TMDB_TOKEN',
   'TMDB_API_KEY',
-  'BINGEBOX_CF_CLEARANCE',
-  'BINGEBOX_UA',
   'MOANATV_PASS',
   'VIMEUS_VIEW_KEY',
   'STREAM_PROVIDERS',
@@ -143,7 +141,7 @@ function main() {
   for (const name of names) console.log(`  · ${name}`);
   for (const item of skipped) console.log(`  ! ignorada ${item.key}: ${item.reason}`);
   if (!entries.length) {
-    console.log('\nNada que fijar: define secretos del repo (TMDB_TOKEN, BINGEBOX_CF_CLEARANCE, MOANATV_PASS…)\n'
+    console.log('\nNada que fijar: define secretos del repo (TMDB_TOKEN, MOANATV_PASS…)\n'
       + 'o un único secreto ADDON_ENV con líneas CLAVE=valor.');
     return 0;
   }

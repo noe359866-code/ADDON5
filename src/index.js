@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { providerConfigHints, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
+import { providerConfigHints, providerRetirements, resolveStreams, PRIMARY_PROVIDER_IDS } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { createStreamCache, CacheShedError } from './cache.js';
@@ -88,7 +88,12 @@ const POLICY_FILES = {
 const MAX_ID_LENGTH = 4096;
 // Proveedores adicionales en paralelo al primario del ID. STREAM_PROVIDERS
 // vacío ('') desactiva el fan-out; los nombres desconocidos se ignoran.
-const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus')
+// `cinemaos` no va en la lista por defecto: su extractor (reproductor +
+// lector renderizado, 15 s de presupuesto) no cabe en el corte por proveedor
+// (7 s por defecto), y un proveedor cortado marca la respuesta como parcial
+// y le baja el TTL de caché a 60 s para TODOS los títulos. Quien lo quiera
+// activa `providers=cinemaos` (y un STREAM_PROVIDER_MAX_MS holgado).
+const DEFAULT_PROVIDERS = (process.env.STREAM_PROVIDERS ?? 'sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24')
   .split(',')
   .map((name) => name.trim())
   .filter(Boolean);
@@ -585,6 +590,7 @@ export function createApp(options = {}) {
       version: manifest.version,
       cache: streamCache?.snapshot(),
       limiter: limiter.stats(),
+      providersOut: providerRetirements(),
     }));
   });
 

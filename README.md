@@ -8,17 +8,10 @@ Add-on de **Stremio** que resuelve streams desde:
 - **cyneva.space** (HLS y archivos de video de películas y episodios)
 - **gnulahd.nu** (incluido `ww3.gnulahd.nu`; Vidara y archivos directos)
 - **7movies.mn** (calidades MP4, HLS y subtítulos vía VidLink; respaldo de descargas directas)
-- **dramahq.tv** (m3u8/MP4 de la página de reproducción, películas, doramas y animes)
 - **movy.sc** (HLS Auto y calidades de sus servidores, payload cifrado MVM1)
 - **cinesrc.st** (extractor directo de su reproductor: telemetría + server action de Next.js; HLS/MP4/MKV)
-- **zoryva.me** (extractor directo vía su API `/api/extract`; HLS/MP4/MKV/WebM)
 - **unlimplay.com** (extractor directo latino: token de sesión del embed + `/f.php?_hlsextract=1`; HLS/MP4)
 - **1flow.st** (ciudades de wecollege + servidores peak/dcloud de vidzee, HLS)
-- **mp4hydra.org / mp4hydra.top** (MP4 directo por título con failover entre
-  dominios; solo películas)
-- **media.tung.download** (TungTube: lista TMDB + `POST /api/play` con HLS
-  directo; los IDs IMDb pasan por Cinemeta. Cloudflare puede responder403 a
-  clientes de datoscenter: en ese caso no aporta streams)
 - **movieboxonline.net** (MovieBox: búsqueda por título con JWT anónimo y
   MP4360P–1080P vía `subject/play` con respaldo `subject/download`; el CDN
   exige Referer del sitio)
@@ -27,9 +20,12 @@ Las fuentes entregan solo HLS, MP4 u otros archivos compatibles con
 Stremio: está prohibido entregar embeds o enlaces externos (`externalUrl`),
 así que un proveedor sin medio directo no entrega nada. No incluye catálogo. 4movie
 acepta los IDs IMDb habituales de Stremio y también sus enlaces y aliases;
-CinemaOS, SvStream y Cyneva usan IDs TMDb explícitos; los proveedores nuevos
-también entienden los IDs IMDb (Cinemeta los convierte a TMDb o a título).
-GnulaHD usa los identificadores indicados abajo.
+CinemaOS, SvStream y Cyneva se indexan por TMDb, pero aceptan tanto su
+prefijo (`cinemaos:550`) como los IDs IMDb/TMDb genéricos de Stremio, que se
+convierten con Cinemeta; los proveedores nuevos también entienden los IDs
+IMDb (Cinemeta los convierte a TMDb o a título).
+GnulaHD y UniqueStream usan los identificadores indicados abajo (su ID propio
+o su enlace: no tienen búsqueda pública verificada por IMDb).
 
 ## Instalación
 
@@ -76,14 +72,14 @@ pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 **Variables en Beamup: no hay que tocar ningún panel.** El panel de Beamup no
 tiene sección de variables de entorno, así que el add-on **no depende de que
 fijes nada**: sin configuración arranca con los valores por defecto (los
-proveedores que necesitan un dato opcional —`TMDB_TOKEN`, `BINGEBOX_CF_CLEARANCE`,
+proveedores que necesitan un dato opcional —`TMDB_TOKEN`,
 `MOANATV_PASS`…— simplemente se saltan y el resto sigue aportando; el `/debug`
 usa un token temporal del log de arranque). Si algún día quieres fijar alguna,
 la app corre sobre Dokku y el workflow **Desplegar en Beamup** ya lo hace solo:
 
 ```text
 Settings → Secrets and variables → Actions
-  · un secreto por variable (TMDB_TOKEN, BINGEBOX_CF_CLEARANCE, MOANATV_PASS,
+  · un secreto por variable (TMDB_TOKEN, MOANATV_PASS,
     DEBUG_TOKEN, METRICS_TOKEN, VIMEUS_VIEW_KEY…), o
   · un único secreto ADDON_ENV con líneas CLAVE=valor (acepta comentarios con #)
 ```
@@ -157,12 +153,13 @@ fichas de ejemplo no son un catálogo: el manifiesto sigue exponiendo solo
 requiere claves ni una compilación adicional.
 
 El diseño es corporativo (paleta azul marino/azul, tema claro por defecto con
-alternativa oscura) y la interfaz está disponible en **7 idiomas**: español,
-English, português, français, Deutsch, italiano e हिन्दी. El selector está en
+alternativa oscura) y la interfaz está disponible en **8 idiomas**: español,
+English, português, français, Deutsch, italiano, हिन्दी y **polski** (para los
+catálogos polacos: Vestroia y Bajeczki24). El selector está en
 la barra superior; la elección se guarda en el navegador y, si no hay una
 guardada, se detecta del idioma del sistema. Los textos viven en
 `public/i18n.js` (diccionario `RAPTOR_I18N` con paridad de claves entre
-locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en) y se
+locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en/pl) y se
 aplican con atributos `data-i18n` en el HTML y la función `t()` en `app.js`.
 Las páginas legales se sirven en español.
 
@@ -212,27 +209,18 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Alias de episodio GnulaHD | `gnulahd:the-crown-6x10` |
 | Película 7movies | `tmdb:693134` o `https://7movies.mn/movie/693134` |
 | Episodio 7movies | `4movie:tv:1399:1:2` (cualquier alias TMDb) |
-| Película DramaHQ | `https://dramahq.tv/movie/ramayana-rise-of-a-legend` |
-| Episodio DramaHQ | `https://dramahq.tv/drama/tantara` con `tt…:1:2`, o la URL de episodio completa |
 | Película Movy | `movy:278` o `https://www.movy.sc/movie/278` |
 | Episodio Movy | `movy:1399:1:2` o `tmdb:1399:1:2` |
 | Película 1Flow | `1flow:278` o `https://www.1flow.st/play?id=278&type=movie` |
 | Episodio 1Flow | `1flow:1399:1:2` o `tmdb:1399:1:2` |
-| Película MP4Hydra | `tt0133093` (busca por título) o `https://mp4hydra.org/watch/{slug}` |
-| Película TungTube | `tt0133093` (vía Cinemeta) o `tmdb:278` |
-| Episodio TungTube | `tt0944947:1:2` o `tmdb:1399:1:2` |
 | Película MovieBox | `tt0133093` (título vía Cinemeta) o `https://movieboxonline.net/movies/{slug-id}` |
 | Episodio MovieBox | `tt0944947:1:2` |
 | Película Cuevana3K | `tt0137523` o `cuevana3k:tt0137523` (busca por título; FileMoon/Dood y embeds externos) |
 | Episodio Cuevana3K | `tt0944947:1:1` o su URL `https://cuevana3k.pro/…` |
 | Película HomeCine | `tt0137523` o `homecine:tt0137523` (busca por título; pestañas Fastream/FileMoon) |
 | Episodio HomeCine | `tt0944947:1:1` |
-| Película Cuevana3 | `tt0137523` o `cuevana:tt0137523` (busca por título; VOE/FileMoon/Dood) |
-| Episodio Cuevana3 | `tt0944947:1:1` |
 | Película VidSrc | `tmdb:550`, `vidsrc:550` o `tt0137523` (cadena RCP; embed externo de respaldo) |
 | Episodio VidSrc | `tmdb:1399:1:1` |
-| Película 2Embed | `tt0137523` o `2embed:tt0137523` (solo si su página trae el medio directo; sin medio no entrega nada) |
-| Episodio 2Embed | `tt0944947:1:1` |
 | Película Cinejoy | `tmdb:278`, `cinejoy:278` o `https://cinejoy.pk/movie/278-...` (HLS directo vía su puerta `api.wing.st`) |
 | Episodio Cinejoy | `tmdb:1399:1:1` o `https://cinejoy.pk/watch/tv/1399/1/1` |
 | Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
@@ -244,20 +232,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio Mapple | `tmdb:1399:1:1`, `mapple:1399:1:1` o `https://mapple.fun/watch/tv/1399-1-1` |
 | Película CineSrc | `tmdb:278`, `cinesrc:278` o `https://cinesrc.st/embed/movie/278` (HLS/MP4/MKV directos vía server action) |
 | Episodio CineSrc | `tmdb:1399:1:1` o `https://cinesrc.st/embed/tv/1399?s=1&e=1` |
-| Película Zoryva | `tmdb:278`, `zoryva:278` o `https://zoryva.me/embed/movie/278` (directos de su API `/api/extract`) |
-| Episodio Zoryva | `tmdb:1399:1:1` o `https://zoryva.me/embed/tv/1399/1/1` |
 | Película Unlimplay | `tt0137523` o `unlimplay:tt0137523` (latino; directos vía `/f.php?_hlsextract=1`) |
 | Episodio Unlimplay | `tt0944947:1:1` o `unlimplay:tt0944947:1:1` |
 | Película MoanaTV | `moanatv:278` o `https://moanatv.live/movie/278` (directos de su API; sin pase anti-bot solo Levi) |
 | Episodio MoanaTV | `moanatv:tv:1396:1:1` |
-| Película Chillflix | `chillflix:278` o `https://www.chillflix.pw/embed/movie/278` (directos vía stream-cache/cinepro) |
-| Episodio Chillflix | `chillflix:tv:1396:1:1` |
-| Película KissBae | `kissbae:278` o una URL `https://kissbae.com/movie/<slug>-<tmdb>` (directos vía VidBolt/watch; solo temporada 1) |
-| Episodio KissBae | `kissbae:tv:289517:1:2` o `https://kissbae.com/watch/<slug>?ep=2` |
-| Película BingeBox | `bingebox:278` o `https://bingebox.st/watch/movie/278` (necesita cf_clearance válida en el servidor) |
-| Episodio BingeBox | `bingebox:tv:1396:1:1` |
-| Película ZXCStream | `zxcstream:278` o `https://zxcstream.com/player/movie/278` (descubre su backend por los portales) |
-| Episodio ZXCStream | `zxcstream:tv:1396:1:1` |
 | Película Bikiniflix | `bikiniflix:tt15239678` o `tt15239678` (HLS de su API de media por título/año/IMDb; con TMDb pelado hace falta TMDB_TOKEN) |
 | Episodio Bikiniflix | `bikiniflix:tt15398776:1:1` |
 | Película MovieNerds | `movienerds:tt15239678` o `tt15239678` (fuentes de su API pública api.movienerds.online por ID TMDb) |
@@ -266,23 +244,26 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio VixSrc | `vixsrc:tt0944947:1:2` |
 | Película VidPrime | `vidprime:tt0137523` o `tt0137523` (API vidora por TMDB: Helix, Orion y Zenith) |
 | Episodio VidPrime | `vidprime:tt0944947:1:2` |
-| Película VidSpark | `vidspark:tt0137523` o `tt0137523` (API vidora por TMDB con clave rotativa) |
-| Episodio VidSpark | `vidspark:tt0944947:1:2` |
-| Película VidNest | `vidnest:tt0137523` o `tt0137523` (agregador cifrado: 11 backends tras una API por TMDB) |
-| Episodio VidNest | `vidnest:tt0944947:1:2` |
 | Película PoseidonHD | `poseidonhd:tt0137523` o `tt0137523` (TMDB en la URL; Latino/Castellano vía player.php) |
 | Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
-| Película PelisPlus | `pelisplus:tt0137523` o `tt0137523` (búsqueda por título; servidores StreamWish/VOE) |
-| Episodio PelisPlus | `pelisplus:tt0944947:1:2` |
 | Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
+| Película Pelispanda | `pelispanda:tt0137523` o `pelispanda:matrix` (API `wpreact/v1`) |
+| Película HDPlay4u | `hdplay4u:tt38686316` (catálogo por IMDb, audio en/hi/ta/te/ml) |
+| Episodio HDPlay4u | `hdplay4u:tt0944947:1:2` |
+| Película PelisPlusHD | `pelisplushd:tt0133093` (HLS del CDN de nupload) |
+| Episodio PelisPlusHD | `pelisplushd:tt0455275:1:2` |
+| Película RePelis24 | `repelis24:tt0133093` |
+| Episodio RePelis24 | `repelis24:tt0455275:1:2` |
+| Película MovieMaster | `moviemaster:tt0133093` (CMS español por TMDB) |
+| Episodio MovieMaster | `moviemaster:tt0455275:1:2` |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
 | Película/serie EntrePeliculas, MegaDede | `entrepeliculas:tt0137523` / `megadede:tt0944947:1:2` (embed69 por IMDb) |
-| Película/serie SoloLatino | `sololatino:tt0137523` (catálogo propio + embed69.org) |
 | Película CineCalidad | `cinecalidad:tt0137523` (API `wp-api/v1` por título TMDB) |
 | Película/serie Pelis182 | `pelis182:tt0137523` / `pelis182:tt0944947:1:1` (búsqueda por título) |
-| Película/serie SeriesFlix | `seriesflix:tt0137523` / `seriesflix:tt0944947:1:1` (sondeo por slug) |
 | Película/serie Hackstore | `hackstore:tt0137523` / `hackstore:tt0944947:1:1` (API `wp-api/v1` por título TMDB) |
 | Película/serie Vimeus | `vimeus:tt0137523` / `vimeus:tt0944947:1:1` (página `/e/movie|serie` con `view_key`) |
+| Película/serie Vestroia | `vestroiakr:tt0099785` / `vestroiakr:harry-potter-2026:1:2`, slug o URL del post |
+| Película/serie Bajeczki24 | `bajeczki24:tt0099785` / `bajeczki24:peppa-pig:1:3`, slug o URL de la ficha |
 
 Los IDs IMDb se convierten a TMDb mediante la API pública de **4movie**, no de
 CinemaOS ni GnulaHD. Las URLs completas se deben codificar al usarlas
@@ -346,11 +327,6 @@ el fallback son las descargas directas del sitio (`/api/downloads`, hasta tres
 calidades). Los IDs IMDb pasan antes por Cinemeta para obtener el TMDb. Las
 reproducciones usan el UA `okhttp` que VidLink exige.
 
-**DramaHQ**: extrae los m3u8/mp4/mpd (DASH) embebidos en la página de reproducción. Los `.mpd` se entregan solo si la validación confirma un MPD real (`<MPD`); sus enlaces están firmados (`st`/`exp`) y caducan
-(`/watch/movie/<slug>` o `/watch/drama|anime/<slug>/season-N/episode-N`) y
-los sirve con `Referer` del propio sitio. Los IDs IMDb se mapean a slug con el
-buscador del sitio y, si este no responde, con un slug derivado del título
-verificado en la ficha. Sin título (IDs TMDb puros) la lista queda vacía.
 
 **Movy**: front end indexado por TMDb sobre la API de wecollege. Pide un
 `seed` por título, consulta los parámetros del sitio en `db.wecollege.net` y
@@ -380,13 +356,6 @@ subtítulos `vtt`, descartando másteres 404/410. Si la puerta no responde
 no entrega nada (embeds prohibidos). Acepta también las fichas del catálogo
 (`/movie|series/{tmdb}-{slug}-{año}`). Los IDs IMDb pasan por Cinemeta.
 
-**Zoryva**: extractor directo. Su embed consume `GET /api/extract` con
-`mediaType`, `externalId` (TMDb), `title`, `imdbId` y temporada/episodio,
-que responde `{result: {videos[], servers[], headers}}` con las URLs
-directas (HLS/MP4/MKV/WebM…) y los headers que exigen, más subtítulos. Se
-descartan los servidores rotos o desactivados y las entradas sin pinta de
-medio directo. Si el API no da fuentes no entrega nada (embeds prohibidos).
-Los IDs IMDb pasan por Cinemeta.
 
 **Kaizoku**: extractor directo HLS/MP4. Su API JSON pública
 (`api.kaizoku.site`) entrega por rondas de servidores (polaris; luego
@@ -428,11 +397,6 @@ peak/dcloud de `core.vidzee.wtf`, cuyo payload `{c}` se descifra con el WASM
 embebido (`src/vidzee.js`) o se lee en claro si viene `{url}`. Subtítulos del
 payload vidy o de `core.vidzee.wtf/subs`.
 
-**MP4Hydra**: busca por título (`/search`, IMDb vía Cinemeta) y pide el
-reproductor a `POST /info2` con el slug; ensambla el servidor automático
-primero y el resto después. Dominios oficiales `.org` y `.top` con failover
-automático (`MP4HYDRA_BASE` fija uno). Solo películas: las series devuelven
-lista vacía.
 
 ### Política de entrega (la misma para todos los proveedores)
 
@@ -491,6 +455,20 @@ proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten el corte por proveedor de 7 s
 (`STREAM_PROVIDER_MAX_MS`).
 
+**Retiro por sitio caído**: además del breaker de tiempo, cada proveedor
+vigila su propio host. Si el dominio del proveedor responde 403 (muro de
+WAF), 410/451 (dominio muerto o retirado por orden legal), 52x de CDN, o
+no resuelve por DNS **y además la pasada acaba sin streams**, el proveedor se
+**retira en caliente** durante 6 h
+(`STREAM_RETIRED_COOLDOWN_MS`) y deja de gastar una petición por título; al
+vencer el enfriamiento se le vuelve a sondear. Un 403 puntual necesita dos
+toques para retirar, un 410/451 retira al primero; un proveedor cuyo portal
+da 403 pero cuya API sí entrega no se toca (entregar borra los toques). Los
+404 de ruta, los timeouts, los 429 y los 5xx genéricos **no** retiran: eso es
+`src/sitehealth.js`, la misma clasificación que usa el doctor. Los retiros
+vivos se publican en `/api/metrics` (`retiredProviders` y `providersOut`)
+con su motivo, y el contador `providerRetired` los suma.
+
 **Unlimplay**: extractor directo latino. Descarga el embed
 (`/f/embed/movie|tv/{imdb}`), lee el token de sesión que publica
 (`ULP_SESSION_TOKEN`, HMAC de unos 5 minutos) y el mapa de proveedores
@@ -511,47 +489,8 @@ La API exige un pase anti-bot de unas 2 h (`MOANATV_PASS`): sin pase válido,
 los tokens propios resuelven al clip señuelo `watch-on-moanatv.mp4`, que se
 descarta siempre — sin fuentes reales no entrega nada.
 
-**Chillflix**: extractor directo del reproductor en `chillflix.pw`. Abre
-sesión con la página del embed (`/embed/movie/<tmdb>` o
-`/embed/tv/<tmdb>/<s>/<e>`, que fija la cookie) y pide las fuentes a
-`/api/stream-cache` y, si hace falta, a `/api/cinepro/sources` (NovaHD,
-Rivestream, CineVerse, …), que devuelven HLS/MP4 directos con cabeceras de
-reproducción. A clientes sin sesión válida la API responde un par de
-fuentes «advertise» (token con scope advertise): se descartan siempre.
 
-**KissBae**: dramas asiáticos. Su backend principal, VidBolt, indexa por
-TMDB: la página `/embed/movie|tv/<tmdb>…` publica un token de un solo uso
-(`__vbTok`) que se cambia en `/api/resolve` por fuentes firmadas (la
-respuesta trae la playlist master, de la que se resuelven los
-subtítulos). Con un enlace del sitio (`/watch/<slug>`, slug =
-`<nombre>-<tmdbId>`) se leen además los servidores de su propia lista:
-Vidozen (master en el estado `window.VZ`), VidZen, VidLy (payload
-`v1.*` cifrado) y VidLux (`/api/extract`, a veces AES-256-GCM). El sitio
-solo indexa la primera temporada: temporada > 1 no entrega nada, y el
-episodio pedido se verifica contra el de la página watch.
 
-**BingeBox** (espejo de PopcornMovies): la página `/watch/<movie|tv>/<tmdb>`
-publica un `playToken` firmado en su payload RSC (se verifica que el
-título y, en series, la temporada/episodio servidos sean los pedidos);
-con ese token, `/api/sources` (cabecera `x-play-token`, sin Referer)
-devuelve fuentes directas firmadas en `vidpop.st` que exigen Referer del
-sitio al reproducir. Todo el sitio está tras el desafío gestionado de
-Cloudflare: sin una cookie `cf_clearance` válida para la IP y el
-User-Agent del servidor (`BINGEBOX_CF_CLEARANCE` + `BINGEBOX_UA`, acuñada
-desde la propia máquina del servidor) responde 403 y no entrega nada.
-
-**ZXCStream**: su backend rota de origen entre despliegues, así que se
-descubre siguiendo la redirección de los portales (`zxcstream.com/.xyz`,
-`zxcprime.xyz`) y verificándolo con un token de prueba (respaldo: sonda a
-subdominios conocidos); la base válida se cachea 10 minutos o se fija con
-`ZXC_BASE`. El token es local: `sha512("<ts>:<salt>:<tmdbId>")` en campos
-ofuscados de `/backend/token`, y con él se enumeran los servidores
-(Icarus, Berkas, Orion, Athena, Atlas V2, Daedalus, Zeus) en
-`/backend_/servers/<server>`, que devuelven enlaces directos con
-Referer/Origin del reproductor. El título y el año se extraen de la
-página del reproductor (sin meta de TMDB). Los nombres ofuscados y el
-salt rotan con cada despliegue: si el sitio despliega una versión nueva,
-el proveedor deja de aportar hasta actualizarlos.
 
 **Bikiniflix**: una llamada JSON a `media.bikiniflix.xyz/source1/<movie|tv>/<tmdb>[/<s>/<e>]`
 con título, año e IMDb (cabeceras Referer/Origin del sitio) devuelve el HLS adaptativo y
@@ -575,18 +514,6 @@ Sin la página o sin máster no entrega nada. Los IMDb se convierten a TMDB vía
 servidores (Helix, Orion, Zenith) con subtítulos; el resto de su catálogo solo da DASH/HEVC
 o 502 y no se pregunta (la API limita a 15 req/min/IP).
 
-**VidSpark**: la misma API vidora en `vidspark.to`, pero la clave sí se exige: ante una
-respuesta sin fuentes se redescubren las candidatas en los scripts del sitio (cooldown de
-10 min entre rondas; `VIDSPARK_KEY` fija una manual).
-
-**VidNest**: agregador cuya API (`new.vidnest.fun`) responde cifrada con AES-256-GCM
-(clave SHA-256 de `nonce|secreto`; el secreto va en el bundle del reproductor,
-`VIDNEST_SECRET` lo sobreescribe y rota con redescubrimiento y cooldown). Detrás hay once
-backends (yflix, rogflix, vidzee, ophim, flixhq, onehd, rpmvid, nextgen, klikxxi,
-hollymoviehd, allmovies) cuyas respuestas se mapean como las ramas de su reproductor; las
-rutas relativas de alfa se prefijan con sus hosts rotativos. Nunca ejecuta código de
-terceros: solo fetch, parseo y descifrado propios.
-
 **PoseidonHD**: port de Master-HLS (PR #18) adaptado al repo. Sitio Next.js cuyas fichas
 (`/pelicula/{tmdb}/{slug}`, `/serie/{tmdb}/{slug}`) llevan el TMDB en la URL: la búsqueda
 (`/search?q=…`) casa primero por ese ID exacto y solo después por título+año. Los videos
@@ -595,29 +522,20 @@ cada `result` apunta a `player.php`, que expone el embed real en `var url` (un t
 relativo se canjea con POST a `/r.php`). Solo Latino y Castellano (`latino`/`spanish`);
 el inglés se descarta sin llegar a pedirlo. Base sobreescribible con `POSEIDONHD_BASE`.
 
-**PelisPlus**: búsqueda por título (`/search?s=…`, TMDB ES/Cinemeta vía `titleinfo`) y
-servidores en los dos formatos de su tema: `li.playurl[data-url]` (películas) y los
-`span` de `#link_url` con nombres `.TbVideoNv` (series/capítulos). «Español Latino»
-cuenta como Latino y «Castellano»/«Español» como Castellano; «Subtitulado» se descarta.
-La base por defecto es `https://www.pelisplushd.la` (redirige al `.to` vigente;
-`PELISPLUS_BASE` la fija). A PelisPlus, PoseidonHD y LaMovie —y a los latinos actuales—
-los alimenta el extractor **StreamWish** de `hostextract` (familia JWPlayer empaquetado:
-`links.hls*`, `file:` plano y ruta `/dl`), que hasta ahora faltaba.
 
 **LaMovie**: API JSON pública `/wp-api/v1` —`search` (con el score título+año del
 proveedor original, umbral 45: sin coincidencia clara no entrega nada),
 `single/episodes/list` para el `_id` del episodio y `player?postId=…&demo=0` para los
 embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BASE`.
 
-**EntrePeliculas, MegaDede y SoloLatino** (familia embed69): port de esencial-providers.
-EntrePeliculas y MegaDede resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`;
-SoloLatino casa la tarjeta en su propio buscador y resuelve en `embed69.org/f/<imdb>…`.
+**EntrePeliculas y MegaDede** (familia embed69): port de esencial-providers.
+Ambos resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`; el medio sale de
+`embed69.org`.
 El payload `dataLink` trae los enlaces cifrados con AES-256-CBC (clave derivada del
 HTML: `SHA-256(LINK_CHALLENGE+LINK_SALT)` en el layout actual o PoW SHA-256 acotado en
 el legado; algunos enlaces llegan como JWT-like con `{link}`). Solo se aceptan
 `LAT`/`ESP`, se descartan los enlaces de descarga y el directo sale de los extractores
-de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
-`EMBED69_BASE`.
+de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE` y `EMBED69_BASE`.
 
 **CineCalidad**: la misma API `/wp-api/v1` que LaMovie sobre `cinecalidad.org`
 (blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
@@ -625,7 +543,129 @@ de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE`, `SOLOLATINO_BASE` y
 
 **Hackstore** (`hackstore.mx`): WordPress con la misma API `/wp-api/v1` (verificada: `search?postType=any&q=` y `player?postId=&demo=0`). Los embeds de idioma «latino» (incluido «latino - inglés» dual) se resuelven a directo con el motor compartido; los servidores vimeos/voe/videoapp los extrae hostextract. Base con `HACKSTORE_BASE`.
 
+**Pelispanda** (`pelispanda.org`, tema «wpreact»): API REST pública
+`/wp-json/wpreact/v1`. `search?query=…` devuelve `{slug,title,year,type,tmdb_id}`
+(casa primero por `tmdb_id` exacto y, si no, con el score título+año de LaMovie)
+y `/movie|serie/{slug}/related` trae `embeds[{url,lang,quality,season,episode}]`
+—en series, el embed de cada episodio en el mismo listado—. Los embeds son
+vimeos/VOE, que hostextract lleva a HLS/MP4 directo; solo se entregan en
+Latino o Castellano. Base con `PELISPANDA_BASE`.
+
+**MovieMaster** (`demo.moviemaster.lat`, cualquier instalación con
+`MOVIEMASTER_BASE`): CMS español con reproductor propio (`money-player`) y una
+API aparte. Cadena: `/api/suggest?q=<título>` (sin credenciales) → ficha
+`/movie/<slug>` o `/series/<slug>/season/<s>/episode/<e>` → `data-pass`
+(`/api/player-pass?t=<tipo>:<tmdb>:<nonce>`, el nonce solo existe en la ficha)
+→ `pass` firmado → `{papi}/embed/<tipo>/<tmdb>?pass=…` que entrega `PM_UI` →
+`{papi}/servers?tmdb=…&ui=…` (con `pendiente` se vuelve a pedir) →
+`{papi}/video?…&noembed&r=1` → playlist HLS real, en el propio API
+(`api-encrypted…/s/…`, `mode:"directo"`) o en su proxy
+(`px1|px2.moviemaster.lat/n/…`). Esas playlists responden **sin cabeceras ni
+cookies**, así que los streams salen limpios. Declara audio LAT/ESP/ENG/SUB y
+varios servidores por título (Matrix: 13; Loki: 5); los que devuelven 502 o no
+contestan se descartan y solo se entrega lo que devuelve `#EXTM3U`.
+
+**PelisPlusHD** (`pelisplushd1.ws`) y **RePelis24** (`repelis24.pm`): dos
+catálogos latinos que acaban en el mismo envoltorio, `nupload`. Los dos buscan
+por su cuenta (PelisPlusHD con `/?s=`, RePelis24 con la API REST
+`/wp-json/wp/v2/search?subtype=movies|tvshows`) y se casan por título y año.
+
+- PelisPlusHD: la ficha `/pelicula/<slug>/` (o
+  `/serie/<slug>/` → `/temporada/<slug>-<n>/` → `/episodio/<slug>-<n>x<m>/`)
+  trae cada reproductor en un `data-server` en **base64**; al decodificarlo sale
+  `https://nupload.my/watch/<token>`.
+- RePelis24: WordPress con el tema **DooPlay**; la ficha no lleva reproductor,
+  solo su número de entrada (`postid-…`). Se pide por AJAX a
+  `/wp-admin/admin-ajax.php` con `action=doo_player_ajax&post=…&nume=<1..4>` y
+  cada respuesta es `{"embed_url": …}`; algunos de esos embeds son el mismo
+  `nupload`. Solo **películas**: los episodios se cargan por JS dentro de la
+  ficha de la serie (no hay ruta ni acción AJAX que los liste al servidor: las
+  dos devuelven el `postid` de la serie y un `embed_url` vacío), así que
+  `repelis24:<imdb>:<t>:<e>` devuelve lista vacía.
+
+El paso final lo hace `hostextract` (`extractNupload`): la página de nupload
+arma su playlist con una lista de números ofuscados
+(`atob(v).replace(/\D/g,'') - <desplazamiento>`, con el desplazamiento dentro
+del propio script) más una sesión `sesz`. El resultado
+(`https://sjN.ibra.lat/?s=…`) es una playlist real… **solo si se pide con
+`Referer: https://nupload.my/`**: sin él el CDN responde `200` con el mismo
+`content-type` pero el cuerpo es «File deleted by DMCA request». Por eso los
+streams de los dos proveedores salen con `notWebReady` y ese `Referer`, y solo
+se entrega lo que trae `#EXTM3U` de verdad.
+
+La antigua **PlayLatinSRC** (`playlatinsrc.co`) **se retiró**: sus hosters
+(fastream, dropcdn, supercdn) devuelven 403 a las playlists desde cualquier
+IP que no sea la del reproductor, con o sin `Referer`, `Origin`, cookies o
+contexto de navegador completo (probado el 2026-12-26 desde el runner), así
+que el usuario solo veía 403 al reproducir.
+
+**HDPlay4u** (`hdplay4u.tv`, espejo `hdplay4u.net`): catálogo **por IMDb**, sin
+buscador —`/watch/<imdb>` para películas y `/series/<imdb>/s-XX/ep-YY` para
+series—. La página trae los streams en `window.__PA_PLAY__` (`__PA_SERIES__`
+en series) con la URL **sellada**: «pa!~» + base64url XOR con
+`window.__PA_SEAL_KEY__`; algunos payloads llegan con un desafío
+`k: {v:2,s,c,m,b}` que se abre con PoW SHA-256 y parches JSON. Los CDN exigen
+`Referer` del sitio, así que los streams salen con esa cabecera. Es la fuente
+que cubre **inglés, hindi, tamil, telugu, malayalam y kannada**: el audio de
+cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
+`STREAM_ONLY_LANGUAGES`. Base con `HDPLAY4U_BASE`.
+
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
+
+> **Los dos van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
+> reproducción depende de Byse y el sitio bloquea los POST del reproductor
+> (`captcha`, `playback`) desde IPs de centro de datos —verificado desde GitHub
+> Actions el 2026-12-26: `settings` responde 200 con `captcha_required: true` y
+> `captcha`/`playback` devuelven `403` de nginx—. El protocolo está implementado
+> y probado sin red; se activan con
+> `STREAM_PROVIDERS=…,vestroiakr,bajeczki24` (o desde el selector de la web).
+> El blog de Vestroia además responde `429` a la página del post desde esas IPs:
+> por eso las fuentes se leen del feed JSON, que sí contesta.
+
+**Byse** (`src/byse.js`, compartido): reproductor SPA de hosts rotativos
+(`bysewihe.com`, `bysesayeveum.com`, `bysekoze.com`, `gn1r5n.org`…) que usan
+varios catálogos polacos. La página `/e/<code>` no lleva el vídeo: hay que pedir
+las fuentes a su API y descifrarlas. Cadena implementada, verificada con capturas
+reales del reproductor: detalles de embed (`embed_frame_url`, el host del frame
+rota) → ajustes (`captcha_required`) → reto de captcha → solución
+proof-of-work → token → `playback` con `X-Captcha-Token` y cuerpo
+`{"fingerprint":{}}` → payload **AES-256-GCM**. La clave son **dos** trozos de
+`key_parts` elegidos por `version` (`parts[version-1]` + `parts[31-version-1]`,
+en base64url sin relleno); concatenar todos los trozos no descifra nada. El reto
+se anuncia como `sha256-leading-zero-bits` y el bundle del reproductor trae
+además un hash propio: se prueban los dos (SHA-256 resuelve 16 bits en ~50 ms;
+el propio tarda ~4 s) y decide el servidor. Sin `X-Embed-Origin`,
+`X-Embed-Referer` y `X-Embed-Parent` la API responde 403 «embedding from this
+domain»; la solución del PoW cede el hilo cada 2 048 intentos para no bloquear el
+event loop. Los enlaces `/d/<code>` de los blogs son el mismo vídeo que
+`/e/<code>` y se reescriben. **Solo se entregan HLS/MP4/MKV públicos**: sin
+medios verificados no se devuelve nada (nunca el embed).
+
+**Vestroia Kreskówki** (`vestroiakr.js`, `vestroiakr.blogspot.com`): blog de
+Blogspot con series, películas y dibujos doblados al polaco. Índice = feed JSON
+de Blogger (`/feeds/posts/default?q=<título>&alt=json&max-results=15`), que busca
+en el texto de los posts y devuelve el enlace **y el HTML completo del post** (la
+página del post responde 429 desde IPs de centro de datos; el feed, no). Ese HTML
+se parsea a enlaces
+de reproductor con su marca «ODCINEK n» / «SEZON k» más cercana por encima y cada
+embed se lleva a directo: Byse con `extractByse`, FileMoon y clones con
+`hostextract`. **Veev no tiene extractor público verificado y se ignora.**
+Los títulos del blog están en polaco, así que con un IMDb/TMDb el casado por
+título solo se acepta si el **texto del post** nombra el título pedido y el año
+no se contradice (el `q` del feed ya encontró ese post por su texto); si no hay
+prueba se devuelve `[]` antes que otra película. Con `vestroiakr:<slug>` o la URL
+del post no hace falta esa prueba. Base con `VESTROIAKR_BASE`.
+
+**Bajeczki24** (`bajeczki24.js`, `bajeczki24.pl`): catálogo polaco estático, sin
+buscador en el servidor (`/szukaj/?q=` no existe y `/?s=` ignora la consulta), así
+que el índice es su `sitemap-index.xml` → `sitemap-0.xml` (4 970 rutas medidas el
+2026-12-26: `/filmy/<género>/<slug>/`, `/seriale|bajki/<slug>/<temporada>/<episodio>/`), en
+memoria con TTL de 6 h y sin abortarse si el proveedor agota su presupuesto (si
+no, el índice no se llenaría nunca). El título se casa con los slugs posibles
+(sin acentos, con año y sin artículo inicial); en series se exige la ruta del
+episodio pedido. La ficha se lleva a directo por Byse. Con `bajeczki24:<slug>` o
+la URL de la ficha no se usa el índice para casar el título. Base con
+`BAJECZKI24_BASE`.
 
 **Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
 `article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
@@ -633,12 +673,6 @@ los reproductores de la ficha como botones `data-iframe` (con salto a la tarjeta
 hermana de la temporada pedida). Se descartan las etiquetas Subtitulado/Inglés
 explícitas. Base con `PELIS182_BASE`.
 
-**SeriesFlix**: port de esencial-providers. Sondea `/pelicula/<slug>/` o
-`/episodio/<slug>-<s>x<e>` con los slugs de los títulos TMDB aceptando la primera
-página cuyo año de ficha no contradiga el buscado; los servidores vienen en bloques
-por idioma con `data-url` en base64 (a veces envuelto en `/iframe/?url=…`) y se
-resuelven a directo, incluido el host Nupload (prefijo por dígitos ofuscados +
-sesión). Base con `SERIESFLIX_BASE`.
 
 **Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
 proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
@@ -646,7 +680,15 @@ la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream`
 sobre la config del usuario). La selección es **estricta**: solo corren los proveedores
 elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
 slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
-si no está en la lista. Solo se aceptan proveedores del servidor (los extras activos por
+si no está en la lista. `cinemaos` y `svstream` corren además como proveedores extra:
+con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan la misma API que
+su primario, así que aceptan `tt…` sin escribir el prefijo. `svstream` va en la
+lista por defecto (responde en ~0,4 s); `cinemaos` no, porque su reproductor
+renderizado necesita hasta 15 s y el corte por proveedor (7 s) lo dejaría cortado
+en cada título — eso marca la respuesta como parcial y acorta la caché de todos
+los títulos, así que se activa con `providers=cinemaos` y un
+`STREAM_PROVIDER_MAX_MS` holgado.
+Solo se aceptan proveedores del servidor (los extras activos por
 `STREAM_PROVIDERS` más esos primarios): nunca se habilitan los apagados, y sin selección
 válida se usa la lista completa del servidor con su primario. En el propio Stremio, el
 campo `providers` de la configuración acepta los mismos IDs separados por comas.
@@ -654,21 +696,24 @@ campo `providers` de la configuración acepta los mismos IDs separados por comas
 ### Idiomas de audio
 
 Cada stream se etiqueta con su idioma de audio cuando se conoce: el nombre
-lleva la etiqueta al final («Unlimplay · HLS · Latino», «Zoryva · MKV ·
-1080p · Hindi»). La detección usa, en orden: el idioma declarado por el
-proveedor (Zoryva trae `audioLabel` por servidor; Unlimplay, la categoría
-de su mapa —latino/castellano = español, subtitulado = inglés—; CineSrc,
-su campo de idioma si lo trae), la palabra del título (Cuevana3K, HomeCine
-y Cuevana3 ya titulan «Latino»/«Castellano») y la afinidad de la fuente
-(Unlimplay, Cuevana3K, HomeCine, Cuevana3, GnulaHD, PoseidonHD, PelisPlus, LaMovie,
-EntrePeliculas, MegaDede, SoloLatino, CineCalidad y SeriesFlix
+lleva la etiqueta al final («Unlimplay · HLS · Latino», «Bikiniflix · HLS ·
+Hindi»). La detección usa, en orden: el idioma declarado por el proveedor
+(Unlimplay, la categoría de su mapa —latino/castellano = español,
+subtitulado = inglés—; CineSrc, su campo de idioma si lo trae), la palabra
+del título (Cuevana3K y HomeCine ya titulan «Latino»/«Castellano») y la
+afinidad de la fuente (Unlimplay, Cuevana3K, HomeCine, GnulaHD, PoseidonHD,
+LaMovie, Pelispanda, EntrePeliculas, MegaDede y CineCalidad
 son de español doblado (latino/castellano);
-el resto no se presupone).
+el resto no se presupone). Los proveedores que declaran varios audios
+(HDPlay4u con hindi/tamil/telugu/malayalam) se ordenan por el preferido.
+PelisPlusHD, RePelis24 y MovieMaster entran por el otro lado: son español
+puro y etiquetan el audio como `es`.
 
 | Variable | Defecto | Qué hace |
 |---|---|---|
 | `STREAM_LANGUAGES` | *(vacío)* | Orden de preferencia, p. ej. `es,en` o `latino,english,hindi,tamil`: esos idiomas van primero (en el orden dado), luego los sin etiquetar y al final el resto. Vacío = orden actual de los proveedores. |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Filtro estricto, p. ej. `es`: descarta los streams cuyo idioma conocido no esté en la lista (los sin etiquetar se conservan). |
+| idiomas del catálogo | — | `STREAM_LANGUAGES=hi,ta,te` ordena primero hindi/tamil/telugu (HDPlay4u declara el audio de cada stream); `pl` sigue dependiendo de `vestroiakr`/`bajeczki24` |
 
 Códigos y nombres aceptados (se pueden mezclar): `es` (latino, castellano,
 español), `en` (english, inglés), `hi` (hindi), `ta` (tamil), `te`
@@ -700,7 +745,12 @@ comporta como siempre (defecto del servidor).
 
 Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
 latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
-`STREAM_LANGUAGES=hi,ta,te,en`.
+`STREAM_LANGUAGES=hi,ta,te,en`; catálogos polacos primero →
+`STREAM_LANGUAGES=pl,en`. En la web, el selector **Idioma preferido** del
+resolver y los campos del diálogo de instalación (**Polaco, luego inglés**,
+**Polaco**, **Solo polaco**) escriben `pl` en esa misma configuración, y
+Vestroia y Bajeczki24 etiquetan sus streams como `pl` para que el orden y
+el filtro funcionen.
 
 ### Proveedores retirados o no verificados
 
@@ -710,7 +760,7 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | 4movie: Jupiter | Las comprobaciones públicas devolvieron `No direct streams resolved from JUPITER`; no aportó medios. |
 | 4movie: HubCloud / MOON / VENUS | En las comprobaciones devolvió los mismos enlaces de Castle con otra etiqueta; también ejecuta búsquedas y scrapers adicionales antes de ese fallback. Se conserva Castle, no el duplicado. |
 | 4movie: Mars en series | No devolvió medios en los episodios comprobados; se mantiene únicamente para películas, donde sí devolvió HLS. |
-| GnulaHD: Byse y VOE | Byse requiere ECDSA/AES/PoW no implementado; VOE requería redirecciones y una prueba SHA-256. No se consultan. |
+| GnulaHD: Byse y VOE | VOE requería redirecciones y una prueba SHA-256. Byse ya está implementado y verificado (`src/byse.js`, lo usan Vestroia y Bajeczki24), pero no se ha conectado al primario GnulaHD: su lista de servidores no se ha vuelto a comprobar con el extractor nuevo. |
 | GnulaHD: Savefiles, Vidsonic, Vixeo y Filemoon | Savefiles mostró CAPTCHA en la comprobación pública; los otros no aportaron medios verificados. Se retiraron también sus fallbacks genéricos. |
 | FlyStream (`flystream.net`) | Las rutas de búsqueda de reproducción probadas devolvieron `403 Playback unavailable`; no se obtuvo ningún medio. Hoy la web resuelve las fuentes en el navegador vía su propia API no documentada y no hay extractor público que portar. |
 | StreamlyFun (`streamlyfun.nl`) | `/api/stream/resolve` devolvió `401 TOKEN_REQUIRED`; no se verificó ningún `streamUrl`. |
@@ -721,7 +771,23 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 | ArrowTV (`arrowtv.net`) | Fork de P-Stream: la página del reproductor responde «Are You a Robot?» (desafío anti-bots) a peticiones sin navegador. Sin extractor HTTP verificable no se registra. |
 | Nexa (`nexa.mov`) | SvelteKit con las fuentes tras un puzzle cliente (`sourcesPuzzle` con ticket en los datos de página): resolverlo exige invertir su JS sin extractor público conocido. No se registra hasta tener un protocolo HTTP verificado. |
 | StreamingUnity (`streamingunity.day`) | Catálogo con IDs internos propios y reproductor que carga las fuentes por JS/API no documentada; sin mapeo ID↔TMDb/IMDb ni endpoint verificado no se registra. |
+| MaxVOD (`maxvod.tv`) | Su reproducción exige cuenta: las fichas de película y los `?sezon=&odcinek=&player=<uuid>` de serie responden «Dostęp tylko dla zalogowanych». Las páginas listan versiones por idioma (Dubbing/Lektor/Oryginał) y UUID de reproductor, pero sin sesión no hay ninguna fuente que resolver. Sin medio público verificado no se registra. |
 | Youplex (`youplex.site`) | Frontend y API devolvieron `403` en las comprobaciones; no se verificó ningún medio. No se consulta ni se anuncia. |
+| DramaHQ (`dramahq.tv`) | Retirado en la auditoría del 2026-12-26: su buscador responde `403` a clientes de centro de datos y no aportó ningún stream en ninguna de las dos pasadas del doctor. |
+| MP4Hydra (`mp4hydra.org/.top`) | Retirado: `.org` sirve una página «back soon» y `.top` ya no resuelve por DNS. |
+| TungTube (`media.tung.download`) | Retirado: su API responde `403` (Cloudflare) a la IP del runner en todas las llamadas. |
+| Cuevana3 (`www3.cuevana3.is`) | Retirado: `/search/<título>/` responde `403` a clientes de centro de datos. Cuevana3K sigue activo. |
+| 2Embed (`2embed.cc`) | Retirado: su embed responde `403`; además solo aportaba enlaces externos, nunca medios directos. |
+| Zoryva (`zoryva.me`) | Retirado: `403` en su API `/api/extract`. |
+| Chillflix (`chillflix.pw`) | Retirado: `403` en el embed y en la API de fuentes. |
+| KissBae (`kissbae.com`) | Retirado: `403` en las páginas watch desde el runner. |
+| BingeBox (`popcornmovies.st`) | Retirado: desafío gestionado de Cloudflare, `403` sin cookie válida atada a la IP. |
+| ZXCStream (`zxcstream.com/.xyz`) | Retirado: sus dominios y espejos ya no resuelven por DNS. |
+| VidSpark (`vidspark.to`) | Retirado: dominio sin DNS; su API vidora tampoco responde. |
+| VidNest (`vidnest.fun`) | Retirado: su API (`new.vidnest.fun`) responde `523` (origen caído). |
+| PelisPlus (`pelisplushd.la`) | Retirado: `/search` responde `403` a la IP del runner. |
+| SoloLatino (`sololatino.net`) | Retirado: `/buscar` responde `403`. |
+| SeriesFlix (`seriesflixhd.casa`) | Retirado: el dominio redirige a `seriesflixhd.homes`, cuyas rutas (`/serie/…`) ya no coinciden con las que sondeaba el extractor (`/pelicula/…`): todo daba 404. |
 
 Los proveedores retirados o no verificados no se anuncian en el manifiesto ni se
 consultan al resolver. Sus URLs y aliases devuelven una lista vacía, sin
@@ -761,11 +827,12 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,dramahq,movy,oneflow,mp4hydra,tungtube,moviebox,cuevana3k,homecine,cuevana,vidsrc,2embed,cinejoy,cyneva,kaizoku,framextv,mapple,cinesrc,zoryva,unlimplay,moanatv,chillflix,kissbae,bingebox,zxcstream,bikiniflix,movienerds,vixsrc,vidprime,vidspark,vidnest,poseidonhd,pelisplus,lamovie,entrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix,hackstore,vimeus` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
 | `STREAM_PROVIDER_MAX_MS` | `7000` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 7 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
+| `STREAM_RETIRED_COOLDOWN_MS` | `21600000` | Enfriamiento del retiro por salud del sitio (6 h): cuando el host del proveedor responde 403/410/451/52x o no resuelve, se aparta ese tiempo y la resolución ni lo llama. `0` lo desactiva. Retiros vivos en `/api/metrics` (`providersOut`) |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `3000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones, 12 en paralelo) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
 | `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
@@ -779,32 +846,30 @@ proxy no conserva ningún host reconocible.
 | `PROVIDER_BREAKER_THRESHOLD` | `5` | Agotamientos de presupuesto seguidos de un proveedor extra antes de abrir su circuit breaker |
 | `PROVIDER_BREAKER_COOLDOWN_MS` | `20000` | Enfriamiento del breaker; al vencer, la siguiente petición hace de sonda |
 | `SEVENMOVIES_BASE` | `https://7movies.mn` | Base de 7movies (dominio espejo si cambia) |
-| `DRAMAHQ_BASE` | `https://dramahq.tv` | Base de DramaHQ |
 | `MOVY_BASE` | `https://www.movy.sc` | Base de Movy (Origin/Referer de sus streams) |
 | `ONEFLOW_BASE` | `https://www.1flow.st` | Base de 1Flow (Referer del metadato) |
-| `TUNGTUBE_BASE` | `https://media.tung.download` | Base de TungTube (API `/api/streams`) |
-| `TUNGTUBE_DISABLED` | *(vacío)* | `1` desactiva TungTube |
 | `MOVIEBOX_API` | `https://h5-api.aoneroom.com` | Backend BFF de MovieBox |
 | `MOVIEBOX_BASE` | `https://movieboxonline.net` | Sitio MovieBox (proxy de descargas y Referer del CDN) |
 | `MOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva MovieBox |
-| `MP4HYDRA_BASE` | *(vacío = `.org` y `.top`)* | Fija un único dominio de MP4Hydra |
 | `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
 | `HOMECINE_BASE` | `https://www3.homecine.to` | Base de HomeCine |
-| `CUEVANA_BASE` | `https://www3.cuevana3.is` | Base de Cuevana3 |
 | `POSEIDONHD_BASE` | `https://www.poseidonhd2.co` | Base de PoseidonHD |
-| `PELISPLUS_BASE` | `https://www.pelisplushd.la` | Base de PelisPlus (redirige a la vigente) |
 | `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
 | `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | Base de EntrePeliculas |
 | `MEGADEDE_BASE` | `https://megadede.mobi` | Base de MegaDede |
-| `SOLOLATINO_BASE` | `https://sololatino.net` | Buscador de SoloLatino |
-| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de SoloLatino |
+| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de EntrePeliculas y MegaDede |
 | `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
 | `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
-| `SERIESFLIX_BASE` | `https://seriesflixhd.casa` | Base de SeriesFlix |
 | `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |
+| `PELISPANDA_BASE` | `https://pelispanda.org` | Base de la API wpreact de Pelispanda |
+| `HDPLAY4U_BASE` | *(vacío)* | Base de HDPlay4u; por defecto prueba `hdplay4u.tv` y su espejo `hdplay4u.net` |
+| `PELISPLUSHD_BASE` | `https://pelisplushd1.ws` | Base de PelisPlusHD (el dominio rota: `pelisplushd1.ws`, `pelisplushd.bz`…) |
+| `REPELIS24_BASE` | `https://repelis24.pm` | Base de RePelis24 (rota: `.pm`, `.tf`, `.ing`…) |
+| `MOVIEMASTER_BASE` | `https://demo.moviemaster.lat` | Instalación de MovieMaster a usar (la demo sirve; cualquier sitio del CMS responde igual) |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |
-| `TWOEMBED_BASE` | `https://2embed.cc` | Base de 2Embed (página de la que se extrae el medio directo) |
+| `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
+| `BAJECZKI24_BASE` | `https://bajeczki24.pl` | Base de Bajeczki24 (de ahí sale el sitemap) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |
 | `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (origen de cabeceras) |
@@ -814,14 +879,7 @@ proxy no conserva ningún host reconocible.
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |
 | `MOANATV_PASS` | *(vacío)* | Pase anti-bot (~2 h) de la API de MoanaTV; sin él solo responde Levi |
 | `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
-| `CHILLFLIX_BASE` | `https://www.chillflix.pw` | Base del reproductor de Chillflix (embed + API de fuentes) |
-| `KISSBAE_BASE` | `https://kissbae.com` | Base de KissBae (páginas watch) |
-| `BINGEBOX_BASE` | `https://popcornmovies.st` | Base de BingeBox/PopcornMovies (espejos) |
-| `BINGEBOX_CF_CLEARANCE` | *(vacío)* | Cookie `cf_clearance` de Cloudflare válida para la IP del servidor; sin ella BingeBox responde 403 |
-| `BINGEBOX_UA` | *(Chrome 155)* | User-Agent con el que se acuñó la `cf_clearance` |
-| `ZXC_BASE` | *(descubierta)* | Base actual de ZXCStream; vacío = descubrir por portales/subdominios |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
-| `ZORYVA_BASE` | `https://zoryva.me` | Base de Zoryva (API `/api/extract`) |
 | `UNLIMPLAY_BASE` | `https://unlimplay.com` | Base de Unlimplay (embed y `/f.php`) |
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
 | `DISCORD_PROMO` | `0` | Con `1` se antepone la invitación a Discord al principio de `/stream` (por defecto está apagada: es un enlace que no reproduce y desplaza la primera fuente real) |
@@ -953,33 +1011,51 @@ npm run doctor -- tt0944947:1:1 movy  # solo un proveedor y un episodio
 
 `npm run doctor` resuelve el título contra cada proveedor por separado y
 muestra streams, milisegundos y el motivo del vacío (variable sin configurar,
-presupuesto agotado, 403 del sitio, sin fuentes). Es la forma rápida de saber
+presupuesto agotado, 403 del sitio, sin fuentes). Si el vacío es porque el
+proveedor solo entiende su propio ID, el motivo lo dice y trae el ID que
+acepta (`solo con su ID → …`, ver `providerIdHints()`), en vez de «no
+entiende el id o falta configuración». Es la forma rápida de saber
 qué proveedor «no da streams» y por qué; el arranque del servidor avisa en el
-log de los que necesitan configuración (`BINGEBOX_CF_CLEARANCE`,
-`MOANATV_PASS`, `TMDB_TOKEN`) y `/api/metrics` desglosa `providerYield` por
+log de los que necesitan configuración (`MOANATV_PASS`, `TMDB_TOKEN`) y `/api/metrics` desglosa `providerYield` por
 proveedor (llamadas, streams, vacíos y errores).
 
 En el repositorio, el workflow **Doctor de proveedores** lo ejecuta en GitHub
 Actions (que sí tiene salida a internet) para una película y una serie, y
-publica el informe como anotación del check run y artefacto descargable. Así se
-audita la aportación real de los 48 proveedores sin depender de la red local.
+publica el informe como anotación del check run y artefacto descargable. El
+mismo informe incluye ahora una **auditoría de enlaces**: pide cada base, API y
+espejo del código (58 URLs) y dice si responde, si hay muro anti-bot, si el
+dominio está aparcado o muerto y si redirige a otro host. El veredicto lo pone
+`src/sitehealth.js` (el mismo módulo que retira proveedores en caliente): el
+informe cierra con una **propuesta de retirada** —los enlaces que responden
+403 de WAF, 410/451, DNS inexistente, dominio aparcado o incautado, y los que
+redirigen fuera de su marca— y escribe esa lista en `retirar-<tipo>.json`,
+que el workflow publica junto al informe. La última pasada, con
+sus conclusiones, está en
+[`docs/auditoria-proveedores-2026-12.md`](docs/auditoria-proveedores-2026-12.md).
+Así se audita la aportación real de los 29 proveedores por defecto (más `vestroiakr` y
+`bajeczki24` si se añaden a `STREAM_PROVIDERS`) sin depender de la red local.
 
 Los IDs que manda Stremio son IMDb: los proveedores que se indexan por TMDb
-convierten con Cinemeta antes de rendirse (`chillflix`, `bingebox`, `kissbae`,
-`moanatv`, `zxcstream`, `cinesrc`, `movienerds`…). Sin esa conversión devolvían
-`[]` en 1 ms y no aportaban nada en la app real — es justo lo que detectó el
-doctor.
+convierten con Cinemeta antes de rendirse (`moanatv`, `cinesrc`, `movienerds`,
+`cinemaos`, `svstream`, `vestroiakr`, `bajeczki24`…). Sin esa
+conversión devolvían `[]` en 1 ms y no aportaban nada en la app real — es justo lo
+que detectó el doctor. Cuando el vacío es por diseño (un proveedor que solo
+entiende su propio ID), el informe ya no lo mezcla con los fallos: lo dice con
+`providerIdHints()` («solo con su ID → …») en vez de «no entiende el id».
 
 Las pruebas unitarias verifican parsing, descifrado del payload de GnulaHD,
+la clasificación de salud del sitio (`sitehealth.test`: 403/410/451, DNS,
+aparcado, incautado, reto anti-bot, redirecciones) y el retiro en caliente
+(`retiros.test`: dos 403 o un 410 retiran, 404/500 no, el 403 de un hoster
+externo no condena al proveedor, el enfriamiento caduca),
 pipelines simulados de GnulaHD, 4movie, CinemaOS, SvStream y Cyneva, límites de
 espera y que los proveedores retirados no se consultan. También cubren la
 validación condicional, el proxy HLS y el desenvuelto AES de UniqueStream, y la
-suite `newproviders` ejercita7movies (VidLink y descargas), DramaHQ (búsqueda,
-slug y extracción), el orden y la deduplicación del fan-out y su presupuesto
-por proveedor, más `movy.test` (descifrado MVM1 con fixtures cifradas y
-servidores en cascada), la prohibición de entregar embeds (los proveedores
-de solo-embed no entregan nada), `oneflow.test` (descifrado
-vidy cifrado + servidores vidzee) y `mp4hydra.test` (búsqueda con failover
-.org/.top) — todo con respuestas simuladas, sin salir a la red.
+suite `newproviders` ejercita 7movies (VidLink y descargas), el orden y la
+deduplicación del fan-out y su presupuesto por proveedor, más `movy.test`
+(descifrado MVM1 con fixtures cifradas y servidores en cascada), la prohibición
+de entregar embeds (los proveedores de solo-embed no entregan nada) y
+`oneflow.test` (descifrado vidy cifrado + servidores vidzee) — todo con
+respuestas simuladas, sin salir a la red.
 GitHub Actions incluye verificaciones de red de las fuentes activas; los
 enlaces firmados no se fijan en las pruebas.

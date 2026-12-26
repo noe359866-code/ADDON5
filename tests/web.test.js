@@ -37,7 +37,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
   // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
   assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
-  for (const provider of ['sevenmovies', 'dramahq', 'tungtube', 'moviebox', 'cuevana3k', 'homecine', 'cuevana', 'vidsrc', '2embed', 'cinesrc', 'zoryva', 'unlimplay', 'poseidonhd', 'pelisplus', 'lamovie']) {
+  for (const provider of ['sevenmovies', 'moviebox', 'cuevana3k', 'homecine', 'vidsrc', 'cinesrc', 'unlimplay', 'poseidonhd', 'lamovie']) {
     assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
   }
   assert.match(html, /lang="es"/);
@@ -288,28 +288,54 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
 });
 
 
-test('la interfaz soporta 7 idiomas con paridad de claves y selector persistido', () => {
+test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido', () => {
   const html = read('../public/index.html');
   const script = read('../public/app.js');
   const i18nSource = read('../public/i18n.js');
   assert.ok(html.includes('/i18n.js'), 'el diccionario se carga en la página');
   assert.ok(html.includes('id="lang-select"'), 'selector de idioma visible en la topbar');
-  for (const code of ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi']) assert.ok(html.includes(`<option value="${code}">`), `opción de idioma ${code}`);
+  for (const code of ['es', 'en', 'pt', 'fr', 'de', 'it', 'hi', 'pl']) assert.ok(html.includes(`<option value="${code}">`), `opción de idioma ${code}`);
   const shim = {};
   new Function('window', i18nSource)(shim);
   const locales = Object.keys(shim.RAPTOR_I18N).sort();
-  assert.deepEqual(locales, ['de', 'en', 'es', 'fr', 'hi', 'it', 'pt']);
+  assert.deepEqual(locales, ['de', 'en', 'es', 'fr', 'hi', 'it', 'pl', 'pt']);
   const base = Object.keys(shim.RAPTOR_I18N.es).sort();
   assert.ok(base.length > 100, 'diccionario amplio');
   for (const code of locales) {
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 49);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 49);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 42);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 42);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 42);
+  assert.match(shim.RAPTOR_I18N.pl.installTitle, /Stremio/, 'el polaco traduce la interfaz, no copia el inglés');
+  assert.match(shim.RAPTOR_I18N.pl.foundMany, /\{n\}/, 'los marcadores sobreviven a la traducción');
+  // El manifiesto se configura en polaco: el resolver y el instalador
+  // ofrecen «pl» y el idioma del sitio es independiente de esa preferencia.
+  for (const code of locales) assert.equal(typeof shim.RAPTOR_I18N[code].langPolish, 'string', `${code}.langPolish`);
+  assert.equal(shim.RAPTOR_I18N.pl.langPolish, 'Polski');
+  assert.match(html, /<select id="resolver-lang" name="lang">[^]*?<option value="pl" data-i18n="langPolish">/);
+  assert.match(html, /<option value="pl,en" data-i18n="cfgPlEn">/);
+  assert.match(html, /<option value="pl" data-i18n="cfgPlOnly">/);
+  assert.match(html, /<option value="pl" data-i18n="onlyPl">/);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
   assert.match(script, /activeProviderSelection\(\)\.length/, 'la selección persistida entra en la URL de instalación sin tocar controles');
   assert.match(script, /view-manifest/, 'Ver manifiesto usa la URL personalizada si la hay');
+  // Toda clave que la página usa (data-i18n, data-i18n-attr y t('…'))
+  // existe en cada idioma: una traducción nueva no puede dejar huecos.
+  const used = new Set();
+  for (const match of html.matchAll(/data-i18n="([^"]+)"/g)) used.add(match[1]);
+  for (const match of html.matchAll(/data-i18n-attr="([^"]+)"/g)) {
+    for (const pair of match[1].split(';')) {
+      const key = pair.split(':').pop().trim();
+      if (key) used.add(key);
+    }
+  }
+  for (const match of script.matchAll(/\bt\(\s*['"]([A-Za-z0-9_]+)['"]/g)) used.add(match[1]);
+  for (const code of locales) {
+    const missing = [...used].filter((key) => !(key in shim.RAPTOR_I18N[code]));
+    assert.deepEqual(missing, [], `claves sin traducir en ${code}`);
+  }
   assert.match(script, /data-i18n/, 'los textos estáticos se traducen desde el HTML');
 });
 
@@ -360,18 +386,18 @@ test('selector estricto: la selección también descarta (o conserva) el primari
     assert.deepEqual(seen.at(-1), { providers: [], strict: ['gnulahd'] });
 
     // Extra + primario: el extra se conserva en orden del servidor.
-    const segMixed = encodeURIComponent(JSON.stringify({ providers: 'pelisplus,gnulahd' }));
+    const segMixed = encodeURIComponent(JSON.stringify({ providers: 'lamovie,gnulahd' }));
     await fetch(`${base}/${segMixed}/stream/movie/tt0111161.json`);
-    assert.deepEqual(seen.at(-1).providers, ['pelisplus']);
-    assert.deepEqual(seen.at(-1).strict, ['pelisplus', 'gnulahd']);
+    assert.deepEqual(seen.at(-1).providers, ['lamovie']);
+    assert.deepEqual(seen.at(-1).strict, ['lamovie', 'gnulahd']);
 
     // ?providers= de la web también es estricto.
-    await fetch(`${base}/stream/movie/tt0111161.json?providers=pelisplus`);
-    assert.deepEqual(seen.at(-1), { providers: ['pelisplus'], strict: ['pelisplus'] });
+    await fetch(`${base}/stream/movie/tt0111161.json?providers=lamovie`);
+    assert.deepEqual(seen.at(-1), { providers: ['lamovie'], strict: ['lamovie'] });
 
     // Sin selección: nada estricto (manda la lista del servidor).
     await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.equal(seen.at(-1).strict, null);
-    assert.ok(seen.at(-1).providers.includes('pelisplus'));
+    assert.ok(seen.at(-1).providers.includes('lamovie'));
   }, { resolve: fakeResolve });
 });

@@ -1,5 +1,7 @@
 // CinemaOS: enlaces públicos del reproductor, sin guardar URLs firmadas.
 import { decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
+import { parseGenericId } from './genericids.js';
+import { cinemetaMeta } from './tmdbmap.js';
 
 export const CINEMAOS_BASE = 'https://cinemaos.live';
 export const CINEMAOS_READER_BASE = 'https://r.jina.ai/';
@@ -301,4 +303,29 @@ export async function resolveCinemaOs(target, opts = {}) {
     'X-Wait-For-Selector': 'video[src]', 'X-Timeout': String(Math.ceil(remaining / 1000)),
   }, remaining, fetchImpl, retryController, opts.trace, 'reintento renderizado');
   return toStreams(extractCinemaOsMedia(retry.text), target);
+}
+
+/**
+ * Adaptador para el fan-out: el reproductor de CinemaOS se direcciona con ID
+ * TMDb, así que un ID genérico de Stremio (`tt…`, `tmdb:…`) se convierte con
+ * Cinemeta y se resuelve igual que el primario. Antes, con un ID IMDb, este
+ * proveedor devolvía [] sin pedir nada a la red (el «sin fuentes» del doctor
+ * era en realidad «no entiende el id»). Con prefijo `cinemaos:` o URL del
+ * sitio devuelve [] y manda el primario.
+ */
+export async function resolveCinemaOsExtra(type, rawId, opts = {}) {
+  const raw = String(rawId ?? '').trim();
+  if (/^cinemaos:/i.test(raw) || /^https?:\/\/(?:www\.)?cinemaos\.live(?:[/?#]|$)/i.test(raw)) return [];
+  const generic = parseGenericId(raw, type);
+  if (!generic) return [];
+  let tmdbId = generic.tmdbId || '';
+  if (!tmdbId && generic.imdbId) {
+    const meta = await cinemetaMeta(generic.kind, generic.imdbId, opts);
+    tmdbId = meta ? meta.tmdbId : '';
+  }
+  if (!tmdbId) return [];
+  const built = target(generic.kind, tmdbId, generic.season ?? (generic.kind === 'series' ? 1 : null),
+    generic.episode ?? (generic.kind === 'series' ? 1 : null));
+  if (!built) return [];
+  return resolveCinemaOs(built, opts);
 }
