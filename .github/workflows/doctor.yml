@@ -3,19 +3,22 @@ name: Doctor de proveedores
 # Resuelve un título contra CADA proveedor por separado y publica el resultado
 # como reporte. Se ejecuta en GitHub Actions porque los runners sí tienen
 # salida a internet: desde ahí se ve qué proveedor aporta streams, cuánto tarda
-# y por qué devuelve vacío (variable sin configurar, presupuesto agotado o el
-# sitio sin fuentes para ese título).
+# y por qué devuelve vacío (variable sin configurar, presupuesto agotado, 403
+# del sitio o el título que no está en su catálogo).
+#
+# Se dispara solo (push que toque este workflow o el script) y también a mano
+# desde la pestaña Actions → «Doctor de proveedores» → Run workflow.
 on:
   workflow_dispatch:
     inputs:
       id:
         description: 'ID a probar (IMDb, TMDb con prefijo o propio del proveedor)'
-        default: 'tt0137523'
-        required: true
+        default: ''
+        required: false
       type:
-        description: 'movie o series'
-        default: 'movie'
-        required: true
+        description: 'movie o series (vacío = ambos por defecto)'
+        default: ''
+        required: false
       provider:
         description: 'Un solo proveedor (vacío = todos)'
         default: ''
@@ -27,17 +30,30 @@ on:
   push:
     paths:
       - '.github/workflows/doctor.yml'
+      - 'scripts/providers-doctor.mjs'
 
 jobs:
   doctor:
-    name: Aportación por proveedor
+    name: Aportación · ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: 'tt0137523'
+            type: 'movie'
+            label: 'película'
+          - id: 'tt0944947:1:1'
+            type: 'series'
+            label: 'serie'
     env:
-      REPORTE_FILE: doctor.md
-      DOCTOR_REPORTE_FILE: doctor.md
       DOCTOR_CONCURRENCY: '6'
+      DOCTOR_PROVIDER_MS: ${{ inputs.provider_ms || '9000' }}
+      DOCTOR_REPORTE_FILE: doctor-${{ matrix.label }}.md
+      REPORTE_FILE: doctor-${{ matrix.label }}.md
     steps:
+      # Con un id escrito a mano solo corre la entrada que coincide.
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -49,15 +65,16 @@ jobs:
       # BINGEBOX_CF_CLEARANCE, MOANATV_PASS y TMDB_TOKEN. Sin ellas esos
       # proveedores devuelven [] por diseño (el informe lo dice).
       - name: Doctor
+        if: ${{ inputs.id == '' || inputs.id == matrix.id }}
         env:
           BINGEBOX_CF_CLEARANCE: ${{ secrets.BINGEBOX_CF_CLEARANCE }}
           MOANATV_PASS: ${{ secrets.MOANATV_PASS }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         run: |
           node scripts/providers-doctor.mjs \
-            "${{ inputs.id || 'tt0137523' }}" \
+            "${{ inputs.id || matrix.id }}" \
             "${{ inputs.provider }}" \
-            "${{ inputs.type || 'movie' }}"
+            "${{ inputs.type || matrix.type }}"
 
       # El informe se anota en el check run: los logs de Actions no se pueden
       # descargar desde el sandbox de desarrollo.
@@ -69,6 +86,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: doctor
-          path: doctor.md
+          name: doctor-${{ matrix.label }}
+          path: doctor-${{ matrix.label }}.md
           if-no-files-found: ignore
