@@ -67,6 +67,21 @@ const casos = [
     id: 'pelispanda:tt0944947:1:1',
   },
   {
+    nombre: 'pelisplushd · película (IMDb)',
+    type: 'movie',
+    id: 'pelisplushd:tt0133093',
+  },
+  {
+    nombre: 'pelisplushd · episodio (IMDb)',
+    type: 'series',
+    id: 'pelisplushd:tt0455275:1:2',
+  },
+  {
+    nombre: 'repelis24 · película (IMDb)',
+    type: 'movie',
+    id: 'repelis24:tt0133093',
+  },
+  {
     nombre: 'moviemaster · película (IMDb)',
     type: 'movie',
     id: 'moviemaster:tt0133093',
@@ -75,16 +90,6 @@ const casos = [
     nombre: 'moviemaster · episodio (IMDb)',
     type: 'series',
     id: 'moviemaster:tt0455275:1:2',
-  },
-  {
-    nombre: 'playlatinsrc · película (IMDb)',
-    type: 'movie',
-    id: 'playlatinsrc:tt0137523',
-  },
-  {
-    nombre: 'playlatinsrc · episodio (IMDb)',
-    type: 'series',
-    id: 'playlatinsrc:tt0944947:1:1',
   },
   {
     nombre: 'hdplay4u · película (IMDb)',
@@ -255,7 +260,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|playlatinsrc|moviemaster|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|moviemaster|pelisplushd|repelis24|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

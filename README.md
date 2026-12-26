@@ -250,8 +250,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película Pelispanda | `pelispanda:tt0137523` o `pelispanda:matrix` (API `wpreact/v1`) |
 | Película HDPlay4u | `hdplay4u:tt38686316` (catálogo por IMDb, audio en/hi/ta/te/ml) |
 | Episodio HDPlay4u | `hdplay4u:tt0944947:1:2` |
-| Película PlayLatinSRC | `playlatinsrc:tt0137523` (latino/castellano, HLS o MP4 del hoster) |
-| Episodio PlayLatinSRC | `playlatinsrc:tt0944947:1:1` |
+| Película PelisPlusHD | `pelisplushd:tt0133093` (HLS del CDN de nupload) |
+| Episodio PelisPlusHD | `pelisplushd:tt0455275:1:2` |
+| Película RePelis24 | `repelis24:tt0133093` |
+| Episodio RePelis24 | `repelis24:tt0455275:1:2` |
 | Película MovieMaster | `moviemaster:tt0133093` (CMS español por TMDB) |
 | Episodio MovieMaster | `moviemaster:tt0455275:1:2` |
 | Episodio LaMovie | `lamovie:tt0944947:1:2` |
@@ -549,19 +551,39 @@ cookies**, así que los streams salen limpios. Declara audio LAT/ESP/ENG/SUB y
 varios servidores por título (Matrix: 13; Loki: 5); los que devuelven 502 o no
 contestan se descartan y solo se entrega lo que devuelve `#EXTM3U`.
 
-**PlayLatinSRC** (`playlatinsrc.co`): catálogo **latino indexado por IMDb**, en
-dos pasos. La ficha `/custom/movie/<imdb>?lang=latino` (o
-`/custom/serial/<imdb>/<temporada>/<episodio>`) incrusta un
-`data-resolve-token`, y `POST /api/resolve` devuelve los `sources` del título:
-embeds de dropload, supervideo, doodstream y mixdrop con su `version`
-(latino/castellano) y su `rank`. El embed trae el medio empaquetado con
-`eval(function(p,a,c,k,e,d)…)`; al desenvolverlo sale el `master.m3u8` firmado
-del CDN (o el `wurl` de mixdrop), que se resuelve a su mejor variante. Los CDN
-exigen el `Referer` **del hoster** —con el del sitio responden 403—, así que
-cada stream sale con esa cabecera. La API a veces asocia mal el id
-(`/custom/movie/603` devuelve `tt0085862`): se exige que `imdb_id` coincida con
-el pedido y, en series, la misma temporada/episodio. Base con
-`PLAYLATINSRC_BASE`.
+**PelisPlusHD** (`pelisplushd1.ws`) y **RePelis24** (`repelis24.pm`): dos
+catálogos latinos que acaban en el mismo envoltorio, `nupload`. Los dos buscan
+por su cuenta (PelisPlusHD con `/?s=`, RePelis24 con la API REST
+`/wp-json/wp/v2/search?subtype=movies|tvshows`) y se casan por título y año.
+
+- PelisPlusHD: la ficha `/pelicula/<slug>/` (o
+  `/serie/<slug>/` → `/temporada/<slug>-<n>/` → `/episodio/<slug>-<n>x<m>/`)
+  trae cada reproductor en un `data-server` en **base64**; al decodificarlo sale
+  `https://nupload.my/watch/<token>`.
+- RePelis24: WordPress con el tema **DooPlay**; la ficha no lleva reproductor,
+  solo su número de entrada (`postid-…`). Se pide por AJAX a
+  `/wp-admin/admin-ajax.php` con `action=doo_player_ajax&post=…&nume=<1..4>` y
+  cada respuesta es `{"embed_url": …}`; algunos de esos embeds son el mismo
+  `nupload`. Solo **películas**: los episodios se cargan por JS dentro de la
+  ficha de la serie (no hay ruta ni acción AJAX que los liste al servidor: las
+  dos devuelven el `postid` de la serie y un `embed_url` vacío), así que
+  `repelis24:<imdb>:<t>:<e>` devuelve lista vacía.
+
+El paso final lo hace `hostextract` (`extractNupload`): la página de nupload
+arma su playlist con una lista de números ofuscados
+(`atob(v).replace(/\D/g,'') - <desplazamiento>`, con el desplazamiento dentro
+del propio script) más una sesión `sesz`. El resultado
+(`https://sjN.ibra.lat/?s=…`) es una playlist real… **solo si se pide con
+`Referer: https://nupload.my/`**: sin él el CDN responde `200` con el mismo
+`content-type` pero el cuerpo es «File deleted by DMCA request». Por eso los
+streams de los dos proveedores salen con `notWebReady` y ese `Referer`, y solo
+se entrega lo que trae `#EXTM3U` de verdad.
+
+La antigua **PlayLatinSRC** (`playlatinsrc.co`) **se retiró**: sus hosters
+(fastream, dropcdn, supercdn) devuelven 403 a las playlists desde cualquier
+IP que no sea la del reproductor, con o sin `Referer`, `Origin`, cookies o
+contexto de navegador completo (probado el 2026-12-26 desde el runner), así
+que el usuario solo veía 403 al reproducir.
 
 **HDPlay4u** (`hdplay4u.tv`, espejo `hdplay4u.net`): catálogo **por IMDb**, sin
 buscador —`/watch/<imdb>` para películas y `/series/<imdb>/s-XX/ep-YY` para
@@ -670,8 +692,8 @@ LaMovie, Pelispanda, EntrePeliculas, MegaDede y CineCalidad
 son de español doblado (latino/castellano);
 el resto no se presupone). Los proveedores que declaran varios audios
 (HDPlay4u con hindi/tamil/telugu/malayalam) se ordenan por el preferido.
-PlayLatinSRC entra por el otro lado: es latino/castellano puro y sus dos
-versiones se etiquetan por separado.
+PelisPlusHD, RePelis24 y MovieMaster entran por el otro lado: son español
+puro y etiquetan el audio como `es`.
 
 | Variable | Defecto | Qué hace |
 |---|---|---|
@@ -791,7 +813,7 @@ proxy no conserva ningún host reconocible.
 | `SVSTREAM_TIMEOUT_MS` | `7000` | Presupuesto total de SvStream; una única consulta |
 | `CYNEVA_TIMEOUT_MS` | `9000` | Presupuesto total de Cyneva; una única consulta JSON |
 | `UNIQUE_STREAM_TIMEOUT_MS` | `8000` | Presupuesto total del soporte condicional de UniqueStream, incluida la validación del master |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,playlatinsrc,moviemaster` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -826,7 +848,8 @@ proxy no conserva ningún host reconocible.
 | `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |
 | `PELISPANDA_BASE` | `https://pelispanda.org` | Base de la API wpreact de Pelispanda |
 | `HDPLAY4U_BASE` | *(vacío)* | Base de HDPlay4u; por defecto prueba `hdplay4u.tv` y su espejo `hdplay4u.net` |
-| `PLAYLATINSRC_BASE` | `https://playlatinsrc.co` | Base de PlayLatinSRC (dominio que rota) |
+| `PELISPLUSHD_BASE` | `https://pelisplushd1.ws` | Base de PelisPlusHD (el dominio rota: `pelisplushd1.ws`, `pelisplushd.bz`…) |
+| `REPELIS24_BASE` | `https://repelis24.pm` | Base de RePelis24 (rota: `.pm`, `.tf`, `.ing`…) |
 | `MOVIEMASTER_BASE` | `https://demo.moviemaster.lat` | Instalación de MovieMaster a usar (la demo sirve; cualquier sitio del CMS responde igual) |
 | `VIMEUS_BASE` | `https://vimeus.net` | Base de Vimeus |
 | `VIMEUS_VIEW_KEY` | clave de embed de vimeus-streamer | `view_key` de las páginas de Vimeus |

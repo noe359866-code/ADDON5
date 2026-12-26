@@ -8,7 +8,9 @@ Estado tras añadir **Hackstore** (`hackstore.mx`, id `hackstore`). Solo se marc
 | Proveedor | Dominio | Vía | Estado |
 |---|---|---|---|
 | MovieMaster | demo.moviemaster.lat | `/api/suggest` → ficha con `data-pass` → `/api/player-pass` → `{papi}/embed` (PM_UI) → `/servers` → `/video` | **Verificado el 2026-12-26**: Matrix (13 servidores, HLS 720p), Endgame (480p), Spider-Verse (720p), Loki S1E1 (1080p), Attack on Titan S1E1 (1080p) y Prison Break S1E2 (720p), todas `200 application/vnd.apple.mpegurl` sin cabeceras |
-| PlayLatinSRC | playlatinsrc.co | `/custom/{movie\|serial}/<imdb>` + `POST /api/resolve` | **Verificado el 2026-12-26 desde el runner**: película (`tt0137523`) y episodios (`tt0944947:1:1`, `tt0108778:2:3`, `tt0903747:1:1`) devuelven sources latino de dropload/supervideo y el `master.m3u8` responde 200 `application/vnd.apple.mpegurl` con su `RESOLUTION=` |
+| PelisPlusHD | pelisplushd1.ws | `/?s=` → ficha con `data-server` (base64) → `/serie/<slug>/temporada/<n>/capitulo-equivalente` → `nupload` → `sjN.ibra.lat` | **Verificado el 2026-12-26 desde el runner**: Matrix (2 streams, 2,9 s) y Prison Break S01E02 (2 streams) con `200 application/vnd.apple.mpegurl` |
+| RePelis24 | repelis24.pm | `/wp-json/wp/v2/search` → ficha con `postid` → `admin-ajax` `doo_player_ajax` → `nupload` | **Verificado el 2026-12-26**: Matrix y Prison Break S01E02 por el mismo CDN (`sjN.ibra.lat`) |
+| ~~PlayLatinSRC~~ | playlatinsrc.co | `/custom/{movie\|serial}/<imdb>` + `POST /api/resolve` | **Retirado**: los CDN (dropcdn/supercdn/fastream) devuelven 403 con cualquier cabecera o cookie; el token va atado al reproductor, no al servidor |
 | Hackstore | hackstore.mx | `wp-api/v1` (search + player), motor de LaMovie | Verificado: búsqueda devuelve posts, player devuelve embeds `latino - inglés` (vimeos, videoapp, voe) |
 
 ## Verificados como API compatible con el motor existente
@@ -21,11 +23,28 @@ Estado tras añadir **Hackstore** (`hackstore.mx`, id `hackstore`). Solo se marc
 
 | Proveedor | Motivo | Próximo paso |
 |---|---|---|
-| ~~PlayLatinSRC~~ | Integrado en `src/playlatinsrc.js` (ver arriba) | Hecho |
+| ~~PlayLatinSRC~~ | Retirado (403 irresoluble en su CDN) | Hecho |
 | SeriesMetro | Mismo ecosistema latino que Hackstore; trembed + admin-ajax (esencial-providers) | Localizar dominio vigente y comprobar `wp-api` |
 | Magis VOD | Sesión anónima de dispositivo; URLs directas del CDN (esencial-providers) | Evaluar coste de sesión antes de integrar |
 | Peliculify, Noveleria, Pelis4Du, SeriesLatino, DoDoPlay, MetaVidrios | Listados en repos públicos de add-ons latinos; sin verificar | Sondear dominio y API |
 | Lat-Add, Nuve+, Peerflix, Duckstreams | Add-ons de Stremio (no scrapers web) | Fuera de alcance del motor HTTP actual |
+
+## Sondeados en esta ronda (2026-12-26, desde el runner)
+
+Vivos pero sin cadena aprovechable: `fuegocine.com` (sin reproductor en el
+HTML), `pelisplus.lat` (página de incautación de ACE), `repelisplus.lat`/
+`repelisplus.my` (`/ver/<slug>` sin reproductor accesible), `pelisxd.com`
+(410), `magistv24.com` (`?trembed=` → `fastream.to`, que da 403 igual que
+PlayLatinSRC), `homecine.to` y `cinecalidad.my` (Tema WordPress, sin
+reproductor en el HTML servido al runner), `unlimplay.com` y `poseidonhd2.co`
+(ya integrados como proveedor; este barrido confirma que responden 200).
+Muertos o con WAF de datacenter: `cuevana3.ai`, `cuevana3i.tv`, `pelisgratis.tv`,
+`gnula.nu`, `lamovie.co`, `pelispanda.tv`, `hackstore.tv`, `pelis182.com`,
+`verpelis.plus`, `repeliscity.com`, `monopeliculas.com`, `pelisflixhd.com`,
+`latino-series.com`, `cinehoy.online`, `repelishd.blog` (challenge de
+Cloudflare), `jkanime.net` (challenge de Cloudflare), `serieslatino.tv`
+(aparcado), `pelismart.tv` (redirige a `magistv24.com`), `megadede.xyz`
+(aparcado).
 
 ## Sondeados en esta ronda y descartados (2026-12-26, desde el runner)
 

@@ -150,13 +150,30 @@ playlist responde `200 application/vnd.apple.mpegurl` **con y sin** `Referer`.
 Repetido en seis títulos distintos, con audios LAT/ESP y resoluciones de 480p a
 1080p.
 
-**PlayLatinSRC** (`playlatinsrc.co`). Comprobado a mano el 2026-12-26 con la
-cadena completa: ficha `/custom/movie/tt0137523?lang=latino` → token →
-`POST /api/resolve` (`ok:true`, `imdb_id` idéntico al pedido) → embeds de
-`dr0pstream.com` y `superplayer.ws` → `master.m3u8` firmado en
-`r1.dropcdn.io` / `srv2.supercdn.ws` con `200 application/vnd.apple.mpegurl`.
-En series, tres casos (`tt0944947:1:1`, `tt0108778:2:3`, `tt0903747:1:1`)
-devuelven el episodio correcto en `title`.
+**PlayLatinSRC** (`playlatinsrc.co`). **Retirado el 2026-12-26.** La cadena
+seguía respondiendo (ficha → token → `POST /api/resolve` con sources latinos de
+dropload/supervideo), pero **la playlist ya no se puede reproducir**: los CDN
+`r1.dropcdn.io`, `srv1/srv2.supercdn.ws` y `s40.fastream.to` devuelven `403`
+con cualquier combinación de `Referer` (del hoster, del sitio, propio),
+`Origin`, `User-Agent` de navegador, `Sec-Fetch-*`, `Accept` o cookies del
+embed (las páginas no emiten ninguna). El token `?t=…&s=…` va atado al
+reproductor, no al servidor, así que el usuario final también recibía 403. Se
+quitan el proveedor, su tarjeta, sus pruebas y sus casos de verificación.
+
+**PelisPlusHD** (`pelisplushd1.ws`) y **RePelis24** (`repelis24.pm`).
+Comprobado en vivo desde el runner el 2026-12-26, de punta a punta:
+
+| Proveedor | Título | Resultado |
+|---|---|---|
+| PelisPlusHD | The Matrix (`tt0133093`) | 2 streams, 2,9 s, `https://sj4.ibra.lat/71/13/….m3u8` y `sj3.ibra.lat/…` → `200 application/vnd.apple.mpegurl` |
+| PelisPlusHD | Prison Break S01E02 | 2 streams, 2,4 s (serie → `/temporada/…` → `/episodio/…1x2/` → `data-server`) |
+| RePelis24 | The Matrix (`tt0133093`) | búsqueda REST → `postid` → `admin-ajax` (4 salidas; la 4.ª es `nupload`) → mismo CDN. **Solo películas**: en series ni `/episodio/<slug>-1x2/` ni `action_select_season` listan los episodios (devuelven el `postid` de la serie y `embed_url` vacío) |
+
+El punto delicado es el final: el CDN de `nupload` entrega la playlist **solo**
+si la petición lleva `Referer: https://nupload.my/`; sin él responde `200` con
+`content-type: application/vnd.apple.mpegurl` y el cuerpo «File deleted by DMCA
+request». El extractor exige ahora `#EXTM3U` en el cuerpo antes de aceptar el
+medio, y los streams salen con `notWebReady` + ese `Referer`.
 
 **HDPlay4u** (`hdplay4u.tv`, espejo `.net`). Comprobado a mano el 2026-12-26:
 `/watch/tt0137523` responde 200 con la ficha de «Fight Club» (poster de TMDb,
