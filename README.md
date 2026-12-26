@@ -73,38 +73,52 @@ ninguna variable —la app reconstruye sola el dominio público de Beamup
 la petición (ver `requestOrigin` en `src/index.js`). El workflow ejecuta las
 pruebas, despliega y comprueba `/manifest.json`; no se dispara automáticamente.
 
-**Variables en Beamup (p. ej. `DEBUG_TOKEN`).** El panel de Beamup no tiene
-sección de variables de entorno, pero la app corre sobre Dokku y admite las
-dos vías siguientes, sin tocar el panel:
+**Variables en Beamup: no hay que tocar ningún panel.** El panel de Beamup no
+tiene sección de variables de entorno, así que el add-on **no depende de que
+fijes nada**: sin configuración arranca con los valores por defecto (los
+proveedores que necesitan un dato opcional —`TMDB_TOKEN`, `BINGEBOX_CF_CLEARANCE`,
+`MOANATV_PASS`…— simplemente se saltan y el resto sigue aportando; el `/debug`
+usa un token temporal del log de arranque). Si algún día quieres fijar alguna,
+la app corre sobre Dokku y el workflow **Desplegar en Beamup** ya lo hace solo:
 
-1. **Secreto de GitHub (recomendado para un token fijo).** Crea el secreto
-   `DEBUG_TOKEN` en Settings → Secrets and variables → Actions (un valor
-   largo y aleatorio). El workflow **Desplegar en Beamup** lo fija en la app
-   con `dokku config:set --no-restart <app> DEBUG_TOKEN=…` y el push
-   posterior lo aplica. En el primer
-   despliegue la app aún no existe y el paso avisa: re-ejecuta el workflow
-   para fijarlo. El nombre `<app>` es el primer segmento del subdominio
-   (p. ej. `abc123-addon5` en `https://abc123-addon5.baby-beamup.club`).
-2. **Token temporal por arranque (sin configurar nada).** Si no hay
-   `DEBUG_TOKEN`, al arrancar el servidor genera uno efímero y lo imprime
-   una sola vez en su log (`[addon] token temporal de /debug…`). Cópialo
-   del log de la app en Beamup —o con
-   `ssh dokku@a.baby-beamup.club logs <app>`— y úsalo al momento, p. ej.:
+```text
+Settings → Secrets and variables → Actions
+  · un secreto por variable (TMDB_TOKEN, BINGEBOX_CF_CLEARANCE, MOANATV_PASS,
+    DEBUG_TOKEN, METRICS_TOKEN, VIMEUS_VIEW_KEY…), o
+  · un único secreto ADDON_ENV con líneas CLAVE=valor (acepta comentarios con #)
+```
 
-   ```bash
-   curl -H "Authorization: Bearer <token-del-log>" \
-     https://<tu-host>/debug/movie/tt0111161
-   ```
+En cada despliegue el paso «Fijar variables del add-on» reúne esos secretos con
+`node scripts/beamup-env.js` y los aplica con
+`dokku config:set --no-restart <app> …` **antes** del push, así que entran en
+esa misma versión. Los valores se enmascaran en el log (`::add-mask::`) y solo
+se imprimen los nombres; en el primer despliegue la app todavía no existe y el
+paso deja un aviso —re-ejecuta el workflow y quedan fijadas—. El nombre `<app>`
+es el primer segmento del subdominio (`abc123-addon5` en
+`https://abc123-addon5.baby-beamup.club`).
 
-   Rota en cada reinicio/despliegue. Quien tenga ese token puede usar
-   `/debug` hasta el siguiente arranque: no compartas el log con el token.
-
-El equivalente manual a mano (con tu clave SSH de Beamup ya registrada) es:
+Para verlas o fijarlas a mano (por ejemplo desde tu máquina, con tu clave SSH de
+Beamup ya registrada):
 
 ```bash
-ssh dokku@a.baby-beamup.club config:set <app> DEBUG_TOKEN=<token-largo>
+npm run beamup:env -- --file .env.beamup      # resumen: qué se fijaría (sin valores)
+BEAMUP_URL=https://<tu-host> BEAMUP_SSH_KEY=~/.ssh/id_ed25519 \
+  npm run beamup:env -- --apply               # aplica por SSH con dokku config:set
+ssh dokku@a.baby-beamup.club config:set <app> TMDB_TOKEN=<valor>
 # config:set reinicia la app salvo --no-restart; el token aplica al instante
 ```
+
+Y si prefieres no configurar `DEBUG_TOKEN`, sigue disponible el token temporal:
+al arrancar, el servidor genera uno efímero y lo imprime una sola vez en su log
+(`[addon] token temporal de /debug…`). Cópialo del log de la app
+(`ssh dokku@a.baby-beamup.club logs <app>`) y úsalo al momento:
+
+```bash
+curl -H "Authorization: Bearer <token-del-log>" \
+  https://<tu-host>/debug/movie/tt0111161
+```
+
+Rota en cada reinicio/despliegue: no compartas el log con el token.
 
 ### Local o Render
 

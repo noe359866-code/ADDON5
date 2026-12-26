@@ -707,7 +707,8 @@ async function main() {
     ...(configHints.length ? { configHints } : {}),
   }));
   for (const hint of configHints) {
-    console.log(`[addon] ${hint.provider}: sin ${hint.env} no aporta (${hint.note})`);
+    // Aviso, no instrucción: el add-on sirve streams igual sin esta variable.
+    console.log(`[addon] ${hint.provider}: sin ${hint.env} ese sitio no aporta (${hint.note}); ${hint.how}`);
   }
   // Detrás del proxy de Beamup/Render el keep-alive corto corta conexiones
   // vivas:65 s mantiene por encima del timeout por defecto de nginx (60 s).

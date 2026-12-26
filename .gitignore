@@ -9,3 +9,7 @@ coverage/
 reporte.md
 addon.log
 /beamup.json
+
+# Pegote local de variables para Beamup (npm run beamup:env -- --file .env.beamup)
+.env.beamup
+!.env.beamup.example

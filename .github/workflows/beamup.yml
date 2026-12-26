@@ -94,28 +94,47 @@ jobs:
           echo "::error::Beamup no autorizó la clave efímera tras sync-github-keys. Revisa que $PUBLIC_HOST esté accesible y que https://github.com/$BEAMUP_GITHUB_USER.keys publique la clave."
           exit 1
 
-      - name: Fijar DEBUG_TOKEN si existe el secreto
+      # Beamup no tiene panel de variables, pero la app corre sobre Dokku:
+      # `config:set` sí funciona (es lo que ya se hacía con DEBUG_TOKEN). Aquí
+      # se fijan TODAS las opcionales de una vez, tomadas de los secretos del
+      # repositorio o de un único secreto ADDON_ENV con líneas CLAVE=valor.
+      # Los valores nunca se imprimen (se enmascaran como secretos del log).
+      - name: Fijar variables del add-on (sin panel)
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
-          BEAMUP_DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          BINGEBOX_CF_CLEARANCE: ${{ secrets.BINGEBOX_CF_CLEARANCE }}
+          BINGEBOX_UA: ${{ secrets.BINGEBOX_UA }}
+          MOANATV_PASS: ${{ secrets.MOANATV_PASS }}
+          VIMEUS_VIEW_KEY: ${{ secrets.VIMEUS_VIEW_KEY }}
+          ADDON_ENV: ${{ secrets.ADDON_ENV }}
         run: |
-          # El token fijo se fija con dokku config:set --no-restart (el logo
-          # ya no necesita nada de esto: se deriva solo, sin variables). Sin secreto
-          # no se toca nada y /debug usa el token temporal del log de arranque
-          # (ver src/index.js). En el primer despliegue la app aún no existe:
-          # avisar y continuar; al re-ejecutar el workflow ya quedará fijado.
-          if [ -z "$BEAMUP_DEBUG_TOKEN" ]; then
-            echo "Sin secreto DEBUG_TOKEN: se deja el token temporal de /debug (log de arranque)."
+          mapfile -t pairs < <(node scripts/beamup-env.js --lines)
+          if [ "${#pairs[@]}" -eq 0 ]; then
+            echo "Sin variables que fijar: el add-on funciona con los valores por defecto."
+            echo "(Opcional: secretos TMDB_TOKEN / BINGEBOX_CF_CLEARANCE / MOANATV_PASS, o un ADDON_ENV con líneas CLAVE=valor.)"
             exit 0
           fi
+          for pair in "${pairs[@]}"; do echo "::add-mask::${pair#*=}"; done
+          echo "Fijando ${#pairs[@]} variable(s): $(printf '%s\n' "${pairs[@]}" | cut -d= -f1 | paste -sd' ' -)"
           app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
-          if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
-              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
-              "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "DEBUG_TOKEN=$BEAMUP_DEBUG_TOKEN"; then
-            echo "DEBUG_TOKEN fijado en la app $app (aplicará en el despliegue de este workflow)"
-          else
-            echo "::warning::No se pudo fijar DEBUG_TOKEN en $app (¿primera creación?). Re-ejecuta el workflow tras el primer despliegue."
-          fi
+          # Dokku aplica el cambio al siguiente despliegue (--no-restart): este
+          # mismo workflow hace el push después, así que entran en esta versión.
+          for intento in 1 2 3; do
+            if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+                -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+                "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "${pairs[@]}"; then
+              echo "Variables aplicadas en $app."
+              exit 0
+            fi
+            echo "Reintentando config:set ($intento/3)…"
+            sleep 10
+          done
+          # Primera creación: la app aún no existe. No es un fallo del despliegue.
+          echo "::warning::No se pudieron fijar las variables en $app (¿primer despliegue?). Re-ejecuta el workflow y quedarán aplicadas."
 
       - name: Empujar a Beamup
         id: deploy

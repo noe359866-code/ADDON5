@@ -36,10 +36,21 @@ test('el despliegue de Beamup es manual y no deja claves en el repo', () => {
   assert.doesNotMatch(workflow, /BEGIN (?:OPENSSH |RSA )?PRIVATE KEY/);
   // Crea la clave, la autoriza en Beamup, la usa y la revoca siempre.
   assert.match(workflow, /beamup-deploy\.js register/);
-  // DEBUG_TOKEN llega como secreto de GitHub y el workflow lo fija con
-  // dokku config:set (es lo único que va como variable de la app).
+  // Las variables de la app (DEBUG_TOKEN, TMDB_TOKEN, BINGEBOX_CF_CLEARANCE…)
+  // llegan como secretos de GitHub o como un único ADDON_ENV, y el workflow las
+  // aplica con `dokku config:set --no-restart` antes del push: el panel de
+  // Beamup no tiene variables, así que nada se configura a mano. beamup-env.js
+  // es quien las reúne y nunca imprime valores.
   assert.match(workflow, /secrets\.DEBUG_TOKEN/);
-  assert.match(workflow, /config:set --no-restart[^\n]*DEBUG_TOKEN=/);
+  assert.match(workflow, /secrets\.ADDON_ENV/);
+  assert.match(workflow, /node scripts\/beamup-env\.js --lines/);
+  assert.match(workflow, /config:set --no-restart[^\n]*\$\{pairs\[@\]\}/);
+  assert.match(workflow, /::add-mask::/);
+  assert.doesNotMatch(workflow, /DEBUG_TOKEN=\$\{?\{? ?secrets/, 'los valores van por argv, no en línea de comando visible');
+  const envScript = read('../scripts/beamup-env.js');
+  assert.match(envScript, /dokku@/);
+  assert.match(envScript, /'config:set'/);
+  assert.match(envScript, /Nunca imprime valores/);
   assert.match(workflow, /beamup-sync-keys\.js/);
   assert.match(workflow, /if: always\(\)[\s\S]*beamup-deploy\.js revoke/);
   assert.match(workflow, /\/manifest\.json/);

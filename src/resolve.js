@@ -95,14 +95,21 @@ import { applyLanguageConfig } from './languages.js';
 // en el log y `npm run doctor` para explicar los vacíos por proveedor.
 export function providerConfigHints(env = process.env) {
   const hints = [];
+  // Ninguno es requisito: son datos que ese sitio pide y que el add-on no
+  // puede inventar (cookies de Cloudflare atadas a la IP del servidor, pases
+  // de 2 h, una clave de TMDb). Se listan para que un «ese proveedor no da
+  // streams» tenga explicación; el resto del add-on aporta sin tocarlos y no
+  // hace falta panel ni configuración manual: el workflow de despliegue los
+  // fija solo si existe el secreto en el repositorio (scripts/beamup-env.js).
+  const how = 'opcional; si el despliegue lo tiene como secreto del repo se fija solo';
   if (!String(env.BINGEBOX_CF_CLEARANCE || '').trim()) {
-    hints.push({ provider: 'bingebox', env: 'BINGEBOX_CF_CLEARANCE', note: 'cookie cf_clearance de Cloudflare: sin ella el sitio no entrega fuentes' });
+    hints.push({ provider: 'bingebox', env: 'BINGEBOX_CF_CLEARANCE', note: 'cookie cf_clearance de Cloudflare, atada a la IP del servidor: sin ella el sitio responde 403', how });
   }
   if (!String(env.MOANATV_PASS || '').trim()) {
-    hints.push({ provider: 'moanatv', env: 'MOANATV_PASS', note: 'pase anti-bot: sin él solo responde el servidor Levi' });
+    hints.push({ provider: 'moanatv', env: 'MOANATV_PASS', note: 'pase anti-bot de ~2 h: sin él solo responde el servidor Levi', how });
   }
   if (!String(env.TMDB_TOKEN || env.TMDB_API_KEY || '').trim()) {
-    hints.push({ provider: 'movienerds/bikiniflix', env: 'TMDB_TOKEN', note: 'con un TMDb pelado hay que adivinar título y año' });
+    hints.push({ provider: 'movienerds/bikiniflix', env: 'TMDB_TOKEN', note: 'con un TMDb pelado hay que adivinar título y año; con IMDb se resuelve vía Cinemeta', how });
   }
   return hints;
 }

@@ -18,7 +18,7 @@ const type = args[2] || (/:(\d+):(\d+)$/.test(rawId) ? 'series' : 'movie');
 const CONCURRENCY = Number(process.env.DOCTOR_CONCURRENCY) || 4;
 const providerMs = Number(process.env.DOCTOR_PROVIDER_MS) || 9000;
 
-const hints = new Map(providerConfigHints().map((hint) => [hint.provider.split('/')[0], `${hint.env}: ${hint.note}`]));
+const hints = new Map(providerConfigHints().map((hint) => [hint.provider.split('/')[0], `${hint.env} (opcional): ${hint.note}`]));
 const extras = Object.keys(EXTRA_PROVIDERS).filter((name) => !only || name === only);
 const primaries = PRIMARY_PROVIDER_IDS.filter((name) => !only || name === only);
 const targets = [...extras, ...primaries];
