@@ -114,6 +114,156 @@ reportLines.push('', `**Resumen: ${working.length}/${rows.length} proveedores ap
 if (working.length) reportLines.push(`Con streams: ${working.map((row) => row.name).join(', ')}`);
 if (victims.length) reportLines.push(`Sin streams: ${victims.join(', ')}`);
 
+// --- Auditoría de enlaces -----------------------------------------------------
+// El doctor mide qué proveedor aporta streams; esta segunda parte mira los
+// enlaces tal cual: se pide cada host que el código usa (base, API y espejos)
+// y se informa del estado, el tipo de contenido y la redirección. Así un
+// dominio caducado, aparcado o con Cloudflare se distingue de un proveedor
+// que simplemente no tiene el título pedido.
+const LINKS = [
+  ['4movie', 'https://4movie.in'],
+  ['cinemaos', 'https://cinemaos.live'],
+  ['svstream', 'https://svstream.cc'],
+  ['svstream-api', 'https://streamstart.cfd'],
+  ['cyneva', 'https://cyneva.space'],
+  ['cyneva-api', 'https://api.cyneva.space'],
+  ['uniquestream', 'https://anime.uniquestream.net'],
+  ['gnulahd', 'https://ww3.gnulahd.nu'],
+  ['sevenmovies', 'https://7movies.mn'],
+  ['vidlink', 'https://vidlink.pro'],
+  ['enc-dec', 'https://enc-dec.app'],
+  ['dramahq', 'https://dramahq.tv'],
+  ['movy', 'https://www.movy.sc'],
+  ['wecollege', 'https://api.wecollege.net'],
+  ['oneflow', 'https://www.1flow.st'],
+  ['vidzee', 'https://player.vidzee.wtf'],
+  ['mp4hydra', 'https://mp4hydra.org'],
+  ['mp4hydra-top', 'https://mp4hydra.top'],
+  ['tungtube', 'https://media.tung.download'],
+  ['moviebox', 'https://movieboxonline.net'],
+  ['moviebox-api', 'https://h5-api.aoneroom.com'],
+  ['cuevana3k', 'https://cuevana3k.pro'],
+  ['homecine', 'https://www3.homecine.to'],
+  ['cuevana', 'https://www3.cuevana3.is'],
+  ['vidsrc', 'https://vidsrcme.ru'],
+  ['vidsrc-to', 'https://vidsrc.to'],
+  ['vidsrc-pm', 'https://vidsrc.pm'],
+  ['2embed', 'https://2embed.cc'],
+  ['cinejoy', 'https://cinejoy.pk'],
+  ['cinejoy-api', 'https://api.wing.st'],
+  ['kaizoku', 'https://kaizoku.site'],
+  ['kaizoku-api', 'https://api.kaizoku.site'],
+  ['framextv', 'https://framextv.app'],
+  ['framextv-api', 'https://api.framextv.cc'],
+  ['mapple', 'https://mapple.fun'],
+  ['mapple-subs', 'https://sub.wyzie.io'],
+  ['cinesrc', 'https://cinesrc.st'],
+  ['zoryva', 'https://zoryva.me'],
+  ['unlimplay', 'https://unlimplay.com'],
+  ['moanatv-api', 'https://stream.lfmx.app/api/v'],
+  ['moanatv-scrapper', 'https://scrapper.rivestream.app'],
+  ['chillflix', 'https://www.chillflix.pw'],
+  ['kissbae', 'https://kissbae.com'],
+  ['vidbolt', 'https://vidbolt.pro'],
+  ['bingebox', 'https://popcornmovies.st'],
+  ['zxcstream', 'https://r1.zxcstream.xyz'],
+  ['zxcstream-com', 'https://zxcstream.com'],
+  ['zxcprime', 'https://zxcprime.xyz'],
+  ['bikiniflix', 'https://bikiniflix.xyz'],
+  ['bikiniflix-media', 'https://media.bikiniflix.xyz'],
+  ['movienerds', 'https://movienerds.site'],
+  ['movienerds-api', 'https://api.movienerds.online'],
+  ['vixsrc', 'https://vixsrc.to'],
+  ['vidprime', 'https://vidprime.top'],
+  ['vidspark', 'https://vidspark.to'],
+  ['vidnest', 'https://vidnest.fun'],
+  ['vidnest-api', 'https://new.vidnest.fun'],
+  ['vidnest-w1', 'https://long-night-d802.streamed-5.workers.dev'],
+  ['vidora', 'https://vidora.stream'],
+  ['poseidonhd', 'https://www.poseidonhd2.co'],
+  ['pelisplus', 'https://www.pelisplushd.la'],
+  ['lamovie', 'https://lamovie.org'],
+  ['entrepeliculas', 'https://entrepeliculasyseries.nz'],
+  ['megadede', 'https://megadede.mobi'],
+  ['sololatino', 'https://sololatino.net'],
+  ['embed69', 'https://embed69.org'],
+  ['cinecalidad', 'https://cinecalidad.org'],
+  ['pelis182', 'https://pelis182.net'],
+  ['seriesflix', 'https://seriesflixhd.casa'],
+  ['hackstore', 'https://hackstore.mx'],
+  ['vimeus', 'https://vimeus.net'],
+  ['vestroiakr', 'https://vestroiakr.blogspot.com'],
+  ['bajeczki24', 'https://bajeczki24.pl'],
+  ['maxvod', 'https://maxvod.tv'],
+  ['ghostflix', 'https://ghostflix.st'],
+  ['youplex', 'https://youplex.site'],
+  ['cinemeta', 'https://v3-cinemeta.strem.io/meta/movie/tt0137523.json'],
+  ['tmdb', 'https://api.themoviedb.org/3/movie/550'],
+];
+
+const AUDIT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const PARKED = /domain (?:is |name is )?(?:for sale|available)|buy this domain|this domain (?:may be|is) for sale|sedoparking|afternic|hugedomains|parkingpage/i;
+const CHALLENGE = /just a moment|cf-browser-verification|challenge-platform|attention required|cf_chl_/i;
+
+function verdictOf({ status, type, body, finalHost, host }) {
+  if (!status) return 'sin respuesta';
+  if (status === 403 || status === 429 || status === 503 || status === 1020) return 'muro (WAF)';
+  if (status >= 500) return `error ${status}`;
+  if (status >= 400) return `roto ${status}`;
+  if (PARKED.test(body)) return 'dominio aparcado';
+  if (CHALLENGE.test(body)) return 'ok (reto anti-bot)';
+  if (finalHost && finalHost !== host) return `ok, redirige a ${finalHost}`;
+  if (type === 'text/html' && !/<html|<!doctype html/i.test(body)) return 'ok, sin HTML (¿bloqueo?)';
+  return 'ok';
+}
+
+async function auditLink([name, url]) {
+  const started = Date.now();
+  const host = new URL(url).hostname.toLowerCase();
+  try {
+    const response = await fetch(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'User-Agent': AUDIT_UA, Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'es,en;q=0.8' },
+    });
+    const type = (response.headers.get('content-type') || '').split(';')[0].trim() || '-';
+    let body = '';
+    try { body = (await response.text()).slice(0, 60000); } catch { /* cuerpo no legible */ }
+    const finalHost = response.url ? new URL(response.url).hostname.toLowerCase() : host;
+    return { name, url, status: response.status, type, body, finalHost, host, ms: Date.now() - started };
+  } catch (error) {
+    return { name, url, status: 0, type: '-', body: '', finalHost: host, host, ms: Date.now() - started, error: error?.name || 'fetch error' };
+  }
+}
+
+const auditTargets = LINKS.filter(([name]) => !only || name === only || name.startsWith(`${only}-`));
+if (auditTargets.length) {
+  const results = [];
+  let linkCursor = 0;
+  async function linkWorker() {
+    while (linkCursor < auditTargets.length) {
+      const target = auditTargets[linkCursor];
+      linkCursor += 1;
+      const row = await auditLink(target);
+      row.verdict = verdictOf(row);
+      results.push(row);
+      console.log(`ENLACE ${String(row.status || row.error).padEnd(4)} ${row.name.padEnd(18)} ${row.url.padEnd(46)} ${row.type.padEnd(16)} ${row.verdict}`);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, auditTargets.length) }, () => linkWorker()));
+  // Orden estable: el de la tabla, no el de llegada.
+  const order = new Map(auditTargets.map(([name], index) => [name, index]));
+  results.sort((a, b) => order.get(a.name) - order.get(b.name));
+  const bad = results.filter((row) => row.verdict !== 'ok' && !/^ok,/.test(row.verdict));
+  reportLines.push('', '## Enlaces', '', '| Enlace | URL | Estado | Tipo | Veredicto |', '|---|---|---:|---|---|');
+  for (const row of results) {
+    reportLines.push(`| ${row.name} | ${row.url} | ${row.status || row.error || '-'} | ${row.type} | ${row.verdict} |`);
+  }
+  reportLines.push('', `**Enlaces: ${results.length - bad.length}/${results.length} responden bien.**`);
+  if (bad.length) reportLines.push(`Con problemas: ${bad.map((row) => `${row.name} (${row.verdict})`).join(', ')}`);
+  console.log(`\nEnlaces: ${results.length - bad.length}/${results.length} responden bien.`);
+}
+
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
