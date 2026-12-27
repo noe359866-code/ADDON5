@@ -517,6 +517,8 @@ export function createApp(options = {}) {
       // del servidor y sobre ?halo= de la web.
       const queryHalo = normalizeHaloMode(req.query?.halo || '');
       if (userConfig && userConfig.halo) opts.halo = userConfig.halo;
+      // Cupo de rescate por proveedor bloqueado (manifest/`config` del usuario).
+      if (userConfig && Number.isFinite(userConfig.blocked)) opts.blockedPerProvider = userConfig.blocked;
       if (queryHalo) opts.halo = queryHalo;
       // Selector de proveedores: la config del usuario manda sobre el
       // servidor; ?providers= de la web manda sobre ambas. La selección se
@@ -549,7 +551,17 @@ export function createApp(options = {}) {
       }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|h:${opts.halo || ''}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
+      // Polaco a la carta: `?lang=pl` o la config del usuario con `pl` activa
+      // los catálogos polacos opt-in (si el usuario no eligió proveedores).
+      if (!(Array.isArray(opts.strictProviders) && opts.strictProviders.length)) {
+        const polish = polishCatalogsFor(opts.languages || []);
+        if (polish.length) {
+          const base = Array.isArray(opts.providers) ? opts.providers : providerList;
+          opts.providers = [...new Set([...base, ...polish])];
+          if (Array.isArray(opts.trace)) opts.trace.push(`idioma: polaco pedido, se activan ${polish.join(', ')}`);
+        }
+      }
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|h:${opts.halo || ''}|b:${opts.blockedPerProvider ?? ''}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
       const resolveStartedAt = Date.now();
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
@@ -733,6 +745,20 @@ function ensureDebugToken() {
 // la variable se sirve con un solo proceso: en un contenedor pequeño el
 // nº de CPUs del host no dice nada del presupuesto real, y lanzar decenas
 // de workers contra 256 MB sería peor que no lanzar ninguno.
+// Catálogos que solo existen en polaco (Blogspot, bajeczki24, Archive.org de
+// dominio público). Están en CONDITIONAL_PROVIDERS (opt-in) porque su coste es
+// una petición por título y no aportan nada a quien no ve cine polaco. Pero un
+// usuario que pide POLACO no debería tener que adivinar que hay que marcarlos a
+// mano: si su configuración de idiomas pide `pl` y no eligió proveedores, se
+// suman solos. `STREAM_POLISH_ON_DEMAND=0` lo desactiva.
+export const POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg'];
+
+export function polishCatalogsFor(languages = [], env = process.env) {
+  const off = /^(?:0|false|no)$/i.test(String(env.STREAM_POLISH_ON_DEMAND ?? ''));
+  if (off) return [];
+  return parseLanguageConfig(languages).includes('pl') ? [...POLISH_CATALOGS] : [];
+}
+
 export function webConcurrency(env = process.env) {
   const n = Number(env.WEB_CONCURRENCY);
   return Number.isFinite(n) && n > 1 ? Math.min(Math.floor(n), 16) : 1;

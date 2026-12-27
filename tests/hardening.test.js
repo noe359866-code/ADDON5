@@ -10,7 +10,8 @@ import {
   fetchGuarded, fetchText, isBlockedHost, isPublicFetchUrl, readTextTruncated,
 } from '../src/http.js';
 import { clientIp } from '../src/rate-limit.js';
-import { requestOrigin } from '../src/index.js';
+import { POLISH_CATALOGS, polishCatalogsFor, requestOrigin } from '../src/index.js';
+import { CONDITIONAL_PROVIDERS } from '../src/provider-registry.js';
 import { probeStream } from '../src/validate.js';
 import { createStreamCache } from '../src/cache.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
@@ -218,4 +219,16 @@ test('deriva del manifiesto: todo proveedor extra tiene su prefijo <nombre>: anu
   for (const name of Object.keys(EXTRA_PROVIDERS)) {
     assert.ok(manifest.idPrefixes.includes(`${name}:`), `falta «${name}:» en idPrefixes`);
   }
+});
+
+test('pedir polaco activa los catálogos polacos opt-in sin tocar la lista base', () => {
+  assert.deepEqual(polishCatalogsFor(['pl']), POLISH_CATALOGS);
+  assert.deepEqual(polishCatalogsFor('latino, english, pl', {}), POLISH_CATALOGS);
+  // Todos son condicionales (opt-in): activarlos solos no los saca de esa lista.
+  for (const name of POLISH_CATALOGS) assert.ok(CONDITIONAL_PROVIDERS.includes(name), name);
+  // Quien no pide polaco no paga esas peticiones.
+  assert.deepEqual(polishCatalogsFor(['latino', 'english'], {}), []);
+  assert.deepEqual(polishCatalogsFor([], {}), []);
+  // Y se puede apagar del todo.
+  assert.deepEqual(polishCatalogsFor(['pl'], { STREAM_POLISH_ON_DEMAND: '0' }), []);
 });

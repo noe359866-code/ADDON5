@@ -183,6 +183,51 @@ export function subtitleList(items, site, base, max = 16) {
   return collectSubtitles(items, site, base, max, false);
 }
 
+// Origen de un stream (qué proveedor lo entregó): clave Symbol no enumerable,
+// así nunca se serializa a la API de Stremio pero validate.js puede agrupar por
+// proveedor para el rescate de los bloqueados por IP.
+const SOURCE_KEY = Symbol.for('addon5.streamSource');
+
+export function annotateSource(stream, source) {
+  if (!stream || typeof stream !== 'object' || !source) return stream;
+  try {
+    Object.defineProperty(stream, SOURCE_KEY, { value: String(source), enumerable: false, configurable: true });
+  } catch {
+    /* objeto congelado: se ignora, sin romper la entrega */
+  }
+  return stream;
+}
+
+// Marca de «el servidor no pudo comprobarlo» (403/timeout al sondear). Viaja
+// como propiedad ENUMERABLE (`unverified: true`) por dos razones: el halo
+// reescribe nombre y título —un texto pegado a mano se perdería— y la caché
+// serializa la lista final a JSON, así que un símbolo no enumerable
+// desaparecería al guardarla. Stremio ignora los campos que no conoce, igual
+// que ya hace con `provider` y `audioLanguage`.
+/** Etiqueta visible del stream rescatado (la pinta el halo o el pipeline). */
+export const UNVERIFIED_CHIP = '⚠️ sin verificar';
+
+export const UNVERIFIED_NOTE = '⚠️ el servidor no pudo comprobarlo (bloqueo por IP): suele reproducir en tu equipo';
+
+export function markUnverifiedStream(stream) {
+  if (!stream || typeof stream !== 'object') return stream;
+  stream.unverified = true;
+  return stream;
+}
+
+export function isUnverifiedStream(stream) {
+  return Boolean(stream && typeof stream === 'object' && stream.unverified === true);
+}
+
+/** Nombre del proveedor que entregó el stream ('' si no se anotó). */
+export function streamSourceOf(stream) {
+  const tagged = stream && typeof stream === 'object' ? stream[SOURCE_KEY] : '';
+  if (tagged) return String(tagged);
+  // Respaldo: la etiqueta del servidor (`provider`) o el nombre sin adornos.
+  const fallback = stream?.provider || stream?.name || '';
+  return String(fallback).split('\n')[0].trim();
+}
+
 export function streamOf({ site, url, format, quality = '', title = '', provider = '', kind, season, episode, headers = {}, subtitles = [], language = '' }) {
   const name = [PROVIDER_SITES[site]?.label || site, format !== 'VIDEO' ? format : '', quality].filter(Boolean).join(' · ');
   const detail = [title, provider].filter(Boolean);

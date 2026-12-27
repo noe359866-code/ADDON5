@@ -4,10 +4,10 @@
 import { resolveGnulahd } from './gnulahd.js';
 import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmovie.js';
 import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
-import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
+import { annotateSource, parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
 import { resolveSvStream } from './svstream.js';
 import { resolveCyneva } from './cyneva.js';
-import { isHardStatus } from './sitehealth.js';
+import { isHardStatus, isRefusalStatus, retireStrikesFor } from './sitehealth.js';
 import { parseArchiveItemId } from './archiveorg.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
@@ -602,11 +602,22 @@ export async function resolveStreams(type, rawId, opts = {}) {
         if (entrego) {
           state.hardStrikes = 0;
         } else if (health.hard) {
-          state.hardStrikes = (state.hardStrikes || 0) + 1;
           const status = Number((health.hard.match(/\d+/) || [])[0]);
-          // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
-          // para no retirar por un bloqueo puntual del CDN.
-          if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(health.hard);
+          // Un rechazo por IP (403/407/429/1020) es el estado MÁS común entre
+          // los sitios latinos y polacos y el que menos dice del proveedor:
+          // pide 3 toques seguidos sin entregar (y STREAM_RETIRE_REFUSALS=0 lo
+          // saca de la ecuación). 410/451 retiran al primero; 52x al segundo.
+          const refusalsOff = /^(?:0|false|no)$/i.test(String(process.env.STREAM_RETIRE_REFUSALS ?? ''));
+          const strikesNeeded = refusalsOff && isRefusalStatus(status) ? 0 : retireStrikesFor(status);
+          if (strikesNeeded > 0) {
+            state.hardStrikes = (state.hardStrikes || 0) + 1;
+            if (state.hardStrikes >= strikesNeeded) markRetired(health.hard);
+            else if (Array.isArray(opts.trace)) {
+              opts.trace.push(`salud: ${name} ${health.hard} (${state.hardStrikes}/${strikesNeeded}) — no se retira todavía`);
+            }
+          } else if (Array.isArray(opts.trace)) {
+            opts.trace.push(`salud: ${name} ${health.hard} — rechazo por IP, no se retira`);
+          }
         }
         return result;
       } finally {
@@ -662,7 +673,15 @@ export async function resolveStreams(type, rawId, opts = {}) {
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  return finalizeStreamPipeline(slots.flatMap((slot) => slot || []), opts, {
+  // Cada slot sabe de qué proveedor viene: se anota (símbolo no enumerable)
+  // antes de aplanar para que la validación pueda agrupar por proveedor y
+  // rescatar los que solo fallan desde la IP del servidor.
+  const delivered = [];
+  slots.forEach((slot, index) => {
+    const source = index === 0 ? primaryLabel : names[index - 1];
+    for (const stream of slot || []) delivered.push(annotateSource(stream, source));
+  });
+  return finalizeStreamPipeline(delivered, opts, {
     startedAt,
     deadlineMs,
     truncated: timedOut || cutBySlow,

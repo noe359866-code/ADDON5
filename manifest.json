@@ -200,6 +200,17 @@
         "compact",
         "off"
       ]
+    },
+    {
+      "key": "blocked",
+      "type": "select",
+      "title": "Si el servidor no puede comprobarlo (403/bloqueo por IP), probarlo igualmente: streams por proveedor",
+      "default": "2",
+      "options": [
+        "2",
+        "1",
+        "0"
+      ]
     }
   ],
   "behaviorHints": {

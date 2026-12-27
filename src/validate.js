@@ -5,12 +5,18 @@
 //  - 'ok' (verificado): responde 2xx y el contenido ES lo que promete —
 //    playlist HLS/MPD válida con segmentos vivos, o cabecera de contenedor
 //    real (MP4/MOV, MKV/WebM, AVI, TS, FLV…).
-//  - 'inconclusive' (dudoso): no se puede confirmar desde el servidor
-//    (timeout, 401/403/429/5xx, formato no reconocido). Solo se entregan
-//    directos verificados: por defecto el dudoso se descarta (modo
-//    estricto) y solo con STREAM_KEEP_UNVERIFIED=1 se conserva detrás de
-//    los verificados, para hosts que bloquean IPs de datacenter pero
-//    sirven bien al dispositivo del usuario.
+//  - 'blocked' (bloqueado): el origen nos cerró la puerta por quién somos,
+//    no porque el archivo falte — 401/403/407/429, o ni siquiera hubo
+//    respuesta (timeout/DNS/TLS). Es el caso típico de los CDN latinos y de
+//    los blogs polacos: muro anti-datacenter que el dispositivo del usuario
+//    final sí atraviesa. En modo estricto se reservan hasta
+//    `STREAM_BLOCKED_PER_PROVIDER` (2 por defecto) por proveedor, detrás de
+//    los verificados y con un aviso en el título; nacen de entregas REALES
+//    (URL directa encontrada), solo falla la comprobación desde el servidor.
+//  - 'inconclusive' (dudoso): respondió y no se puede confirmar el formato
+//    (archivo sin magia reconocible, playlist sin segmentos…). Solo se
+//    entregan directos verificados: el dudoso se descarta en modo estricto y
+//    con STREAM_KEEP_UNVERIFIED=1 se conserva detrás de los verificados.
 //  - 'dead' (descartado): prueba objetiva de que no sirve — 404/410, cero
 //    bytes, página HTML o JSON de error disfrazada de medio, playlist sin
 //    segmentos, o segmento del HLS caído. Descartar estos es lo que evita
@@ -36,8 +42,20 @@
 // STREAM_STRICT_FALLBACK=0 desactiva el último recurso.
 import { defaultHeaders, isPublicFetchUrl } from './http.js';
 import { annotateHaloMeta, hlsInfo } from './presentation.js';
+import { markUnverifiedStream, streamSourceOf } from './provider-common.js';
 
-const TIER = { ok: 0, inconclusive: 1, external: 2 };
+const TIER = { ok: 0, blocked: 1, external: 2, inconclusive: 3 };
+
+// Estados en los que el origen nos bloquea a NOSOTROS (IP de datacenter, muro
+// anti-bot, límite por IP): el archivo puede verse bien en el dispositivo del
+// usuario. Un 5xx, un 404 o un 410 no entran aquí: eso es un fallo real.
+const BLOCKED_STATUSES = new Set([401, 403, 407, 429]);
+
+/** ¿El fallo de la sonda es «nos bloquearon» en vez de «no sirve»? */
+function blockedStatus(status) {
+  const code = Number(status) || 0;
+  return code === 0 || BLOCKED_STATUSES.has(code);
+}
 
 function streamHeadersOf(stream) {
   const source = stream?.behaviorHints?.proxyHeaders?.request;
@@ -235,11 +253,11 @@ async function probeSegment(segmentUri, baseUrl, headers, opts) {
     signal: opts.signal,
     allowRedirects: opts.allowRedirects === true,
   });
-  if (!head) return 'inconclusive';
+  if (!head) return 'blocked';
   if (!opts.allowRedirects && isRedirectResponse(head)) return 'redirect';
   const category = statusCategory(head.status);
   if (category === 'dead') return 'dead';
-  if (category !== 'live') return 'inconclusive';
+  if (category !== 'live') return blockedStatus(head.status) ? 'blocked' : 'inconclusive';
   if (placeholderHead(head, true)) return 'dead';
   return head.bytes.length > 0 ? 'ok' : 'dead';
 }
@@ -253,11 +271,11 @@ async function probeVariant(variantUrl, masterText, headers, opts) {
     signal: opts.signal,
     allowRedirects: opts.allowRedirects === true,
   });
-  if (!variant) return 'inconclusive';
+  if (!variant) return 'blocked';
   if (!opts.allowRedirects && isRedirectResponse(variant)) return 'redirect';
   const category = statusCategory(variant.status);
   if (category === 'dead') return 'dead';
-  if (category !== 'live') return 'inconclusive';
+  if (category !== 'live') return blockedStatus(variant.status) ? 'blocked' : 'inconclusive';
   if (placeholderHead(variant)) return 'dead';
   const variantText = variant.bytes.toString('utf8');
   if (!variantText.includes('#EXTM3U')) return 'inconclusive';
@@ -298,6 +316,7 @@ async function probeHls(first, headers, opts) {
       if (verdict === 'ok') return 'ok';
     }
     if (verdicts.includes('inconclusive')) return 'inconclusive';
+    if (verdicts.includes('blocked')) return 'blocked';
     if (verdicts.includes('redirect')) return 'redirect';
     return 'dead';
   }
@@ -327,12 +346,12 @@ async function probeStreamDetailed(stream, opts = {}) {
     signal: opts.signal,
     allowRedirects: opts.allowRedirects === true,
   });
-  if (!first) return 'inconclusive';
+  if (!first) return 'blocked';
   if (!opts.allowRedirects && isRedirectResponse(first)) return 'redirect';
 
   const category = statusCategory(first.status);
   if (category === 'dead') return 'dead';
-  if (category !== 'live') return 'inconclusive';
+  if (category !== 'live') return blockedStatus(first.status) ? 'blocked' : 'inconclusive';
 
   const { bytes } = first;
   if (!bytes || bytes.length === 0) return 'dead';
@@ -392,7 +411,19 @@ async function probeStreamDetailed(stream, opts = {}) {
 /** Sonda pública: la redirección se reporta como 'dead' (descartado). */
 export async function probeStream(stream, opts = {}) {
   const verdict = await probeStreamDetailed(stream, opts);
-  return verdict === 'redirect' ? 'dead' : verdict;
+  if (verdict === 'redirect') return 'dead';
+  // El API público mantiene tres estados; 'blocked' es un matiz interno de
+  // «no se pudo confirmar desde el servidor».
+  return verdict === 'blocked' ? 'inconclusive' : verdict;
+}
+
+/** Cupo de rescatados por proveedor bloqueado (`STREAM_BLOCKED_PER_PROVIDER`). */
+export function blockedPerProviderOf(opts = {}) {
+  const raw = opts.blockedPerProvider ?? opts.streamBlockedPerProvider ?? process.env.STREAM_BLOCKED_PER_PROVIDER;
+  if (raw === undefined || raw === null || raw === '') return 2;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 2;
+  return Math.max(0, Math.min(Math.floor(n), 8));
 }
 
 /**
@@ -407,8 +438,12 @@ export async function probeStream(stream, opts = {}) {
  */
 export async function validateStreams(streams, opts = {}) {
   const list = Array.isArray(streams) ? streams : [];
-  const stats = { ok: 0, inconclusive: 0, external: 0, discarded: 0, redirects: 0 };
+  const stats = { ok: 0, blocked: 0, inconclusive: 0, external: 0, discarded: 0, redirects: 0 };
   const strict = opts.strict !== false;
+  const blockedCap = blockedPerProviderOf(opts);
+  // Tope global: el rescate nunca inunda la lista (12 como mucho, y siempre
+  // detrás de cualquier stream verificado).
+  const blockedGlobalCap = Math.max(blockedCap, 12);
   const envFallback = process.env.STREAM_STRICT_FALLBACK;
   const fallback = opts.fallback !== undefined
     ? opts.fallback !== false
@@ -461,8 +496,15 @@ export async function validateStreams(streams, opts = {}) {
 
   const kept = [];
   const inconclusive = [];
+  const blocked = [];
   list.forEach((stream, i) => {
     const verdict = verdicts[i] || 'inconclusive';
+    if (verdict === 'blocked') {
+      // Nos bloquearon a nosotros: se cuenta y se decide luego el cupo.
+      stats.blocked += 1;
+      blocked.push({ stream, index: i });
+      return;
+    }
     if (verdict === 'dead') {
       stats.discarded += 1;
       return;
@@ -491,10 +533,32 @@ export async function validateStreams(streams, opts = {}) {
     }
     kept.push({ stream, rank: TIER.inconclusive, index: i });
   });
+  if (blocked.length && blockedCap > 0) {
+    // Prioridad 1: proveedores que no aportaron NADA verificado — si su único
+    // material está bloqueado, sin rescate ese proveedor desaparece de la
+    // lista (el caso latino/polaco: siempre). Prioridad 2: el resto, por orden.
+    const verifiedSources = new Set(kept.map((entry) => streamSourceOf(entry.stream)));
+    const ordered = [
+      ...blocked.filter((entry) => !verifiedSources.has(streamSourceOf(entry.stream))),
+      ...blocked.filter((entry) => verifiedSources.has(streamSourceOf(entry.stream))),
+    ];
+    const perSource = new Map();
+    for (const entry of ordered) {
+      if (kept.filter((keptEntry) => keptEntry.rank === TIER.blocked).length >= blockedGlobalCap) break;
+      const source = streamSourceOf(entry.stream);
+      const used = perSource.get(source) || 0;
+      if (used >= blockedCap) continue;
+      perSource.set(source, used + 1);
+      markUnverifiedStream(entry.stream);
+      kept.push({ stream: entry.stream, rank: TIER.blocked, index: entry.index });
+      stats.rescued = (stats.rescued || 0) + 1;
+    }
+  }
   // Último recurso: en estricto, antes devolver los dudosos que nada. Solo
   // cuando no ha quedado un solo stream entregable (ni verificado ni
   // externo): si hay al menos uno, la lista sigue siendo solo verificada.
-  if (strict && fallback && !kept.length && inconclusive.length) {
+  const anyVerified = kept.some((entry) => entry.rank === TIER.ok || entry.rank === TIER.external);
+  if (strict && fallback && !anyVerified && inconclusive.length) {
     for (const entry of inconclusive) kept.push({ stream: entry.stream, rank: TIER.inconclusive, index: entry.index });
     stats.fallback = inconclusive.length;
     stats.discarded = Math.max(0, stats.discarded - inconclusive.length);

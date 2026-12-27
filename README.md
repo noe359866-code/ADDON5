@@ -486,12 +486,26 @@ sonda (magia de contenedor, playlist con segmento vivo o manifiesto
 DASH, siempre con respuesta directa 2xx). Se descartan los muertos
 objetivos (404/410, cuerpo vacío, HTML o JSON de error disfrazado,
 playlist sin segmentos o segmento caído), los que redirigen (cualquier
-3xx, aunque el destino sirva un medio válido) y los no verificados
-(403, timeout o formato no confirmado desde el servidor). Con
-`STREAM_KEEP_UNVERIFIED=1` los no verificados se conservan detrás de
-los verificados —para hosts que bloquean IPs de datacenter pero sirven
-bien al usuario final— y con `STREAM_ALLOW_REDIRECTS=1` se aceptan las
-redirecciones.
+3xx, aunque el destino sirva un medio válido) y los dudosos de verdad
+(200 con formato no confirmado desde el servidor). Con
+`STREAM_KEEP_UNVERIFIED=1` los dudosos se conservan detrás de los
+verificados y con `STREAM_ALLOW_REDIRECTS=1` se aceptan las redirecciones.
+
+**Bloqueados por IP ≠ enlace roto** (defecto): un 401/403/407/429 —o un
+timeout/DNS caído— al sondear significa que el CDN nos cerró la puerta *a
+nosotros*, no que el archivo no exista; es el estado normal de casi todo CDN
+latino y de los blogs polacos cuando el add-on corre en un datacenter. Esos
+streams se marcan `blocked` y se entregan **hasta 2 por proveedor**
+(`STREAM_BLOCKED_PER_PROVIDER`), siempre detrás de los verificados y con el
+aviso visible: la pastilla `⚠️ sin verificar` del halo (o la línea
+`⚠️ el servidor no pudo comprobarlo (bloqueo por IP)…` si el halo está
+apagado). El stream viaja además con `unverified: true` (campo que Stremio
+ignora, como `provider`/`audioLanguage`) para que el aviso sobreviva a la
+caché. Los proveedores que
+no aportaron nada verificado tienen prioridad en ese cupo, así que un catálogo
+bloqueado no desaparece de la lista. Un 404/410/5xx sigue siendo un fallo real
+y nunca se rescata. `STREAM_BLOCKED_PER_PROVIDER=0` restaura el criterio
+antiguo.
 
 **Último recurso** (defecto): si el modo estricto dejaría la lista *vacía*
 porque todos los candidatos son dudosos, se entregan esos dudosos en vez de
@@ -505,17 +519,26 @@ proveedores adicionales se controla con `STREAM_PROVIDERS` (vacío los
 desactiva); todos comparten el corte por proveedor de 8,5 s
 (`STREAM_PROVIDER_MAX_MS`).
 
+Los contadores `streamBlocked` y `streamRescued` de `/api/metrics` dicen
+cuántos candidatos cayeron en un muro contra esta IP y cuántos se entregaron
+igualmente: es la cifra que explica por qué un catálogo latino o polaco
+«aparece» ahora y antes no.
+
 **Retiro por sitio caído**: además del breaker de tiempo, cada proveedor
 vigila su propio host. Si el dominio del proveedor responde 403 (muro de
 WAF), 410/451 (dominio muerto o retirado por orden legal), 52x de CDN, o
 no resuelve por DNS **y además la pasada acaba sin streams**, el proveedor se
 **retira en caliente** durante 6 h
 (`STREAM_RETIRED_COOLDOWN_MS`) y deja de gastar una petición por título; al
-vencer el enfriamiento se le vuelve a sondear. Un 403 puntual necesita dos
-toques para retirar, un 410/451 retira al primero; un proveedor cuyo portal
-da 403 pero cuya API sí entrega no se toca (entregar borra los toques). Los
-404 de ruta, los timeouts, los 429 y los 5xx genéricos **no** retiran: eso es
-`src/sitehealth.js`, la misma clasificación que usa el doctor. Los retiros
+vencer el enfriamiento se le vuelve a sondear. Los toques que hacen falta
+dependen del estado (`retireStrikesFor` en `src/sitehealth.js`): **tres** para
+un rechazo por IP (403/407/429/1020, lo más frágil de interpretar), dos para un
+52x de CDN caído y uno para 410/451. Un proveedor cuyo portal da 403 pero cuya
+API sí entrega no se toca (entregar borra los toques).
+`STREAM_RETIRE_REFUSALS=0` saca los rechazos por IP de la ecuación: el
+proveedor nunca se retira por 403. Los 404 de ruta, los timeouts y los 5xx
+genéricos tampoco retiran: eso es `src/sitehealth.js`, la misma clasificación
+que usa el doctor. Los retiros
 vivos se publican en `/api/metrics` (`retiredProviders` y `providersOut`)
 con su motivo, y el contador `providerRetired` los suma.
 
@@ -998,7 +1021,10 @@ proxy no conserva ningún host reconocible.
 | `STREAM_RETIRED_COOLDOWN_MS` | `21600000` | Enfriamiento del retiro por salud del sitio (6 h): cuando el host del proveedor responde 403/410/451/52x o no resuelve, se aparta ese tiempo y la resolución ni lo llama. `0` lo desactiva. Retiros vivos en `/api/metrics` (`providersOut`) |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |
 | `STREAM_VALIDATE_MS` | `3000` | Presupuesto de la validación previa a la entrega: se sondean las URLs finales (sin seguir redirecciones, 12 en paralelo) y solo se entregan directos compatibles verificados (HLS/MKV/MP4/…); se descartan muertos, redirigidos y no verificados (0 lo desactiva) |
-| `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los directos no verificados (403/timeout/formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
+| `STREAM_BLOCKED_PER_PROVIDER` | `2` | Streams por proveedor que se entregan aunque la sonda reciba 403/429 o timeout (bloqueo por IP, no enlace roto): van detrás de los verificados y avisados en el título. `0` restaura el criterio estricto antiguo. También se ajusta por instalación con `blocked` en la config del manifiesto |
+| `STREAM_RETIRE_REFUSALS` | `1` | Con `0`, un 403/407/429/1020 del propio host nunca retira al proveedor (solo 410/451 y los 52x) |
+| `STREAM_POLISH_ON_DEMAND` | `1` | Con `0`, pedir polaco (`?lang=pl` o config con `pl`) deja de activar solo los catálogos polacos opt-in (`vestroiakr`, `bajeczki24`, `archiveorg`) |
+| `STREAM_KEEP_UNVERIFIED` | `0` | Con `1`, los dudosos reales (200 con formato no confirmado desde el servidor) se conservan detrás de los verificados en vez de descartarse |
 | `STREAM_STRICT_FALLBACK` | `1` | Último recurso de la validación: si en modo estricto la lista quedaría vacía, se entregan los dudosos en vez de nada (los muertos objetivos nunca). `0` lo desactiva |
 | `STREAM_DROP_DASH` | `0` | Con `1`, los streams DASH (`.mpd`) no se entregan; por defecto se entregan al final y marcados, porque el reproductor del navegador no los abre |
 | `STREAM_ALLOW_REDIRECTS` | `0` | Con `1`, la sonda sigue las redirecciones 3xx y se acepta el destino final; por defecto todo stream que redirige se descarta |

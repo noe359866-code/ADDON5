@@ -272,6 +272,12 @@ export function userLanguageConfig(config) {
       off: 'off', none: 'off', no: 'off', 0: 'off', false: 'off' }[value];
     if (mode) out.halo = mode;
   }
+  // Rescate de bloqueados por IP: cuántos streams probar por proveedor cuando
+  // la sonda del servidor recibe 403/timeout. 0 = no entregar ninguno.
+  if (Object.hasOwn(config, 'blocked')) {
+    const n = Number(String(config.blocked ?? '').trim());
+    if (Number.isFinite(n) && n >= 0) out.blocked = Math.min(Math.floor(n), 8);
+  }
   return out;
 }
 

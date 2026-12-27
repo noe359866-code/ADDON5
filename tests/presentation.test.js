@@ -13,6 +13,7 @@ import {
 } from '../src/presentation.js';
 import { validateStreams } from '../src/validate.js';
 import { finalizeStreamPipeline } from '../src/stream-pipeline.js';
+import { isUnverifiedStream } from '../src/provider-common.js';
 
 const MP4_HEAD = Buffer.alloc(64, 0);
 MP4_HEAD.write('ftypisom', 4, 'ascii');
@@ -238,4 +239,22 @@ test('el pipeline aplica halo solo cuando la opción está activa', async () => 
   const compact = await finalizeStreamPipeline([{ ...direct }], { validateMs: 0, halo: 'compact' });
   assert.equal(compact[0].name, 'Cine · 720p · 1.5 GB');
   assert.equal(Object.keys(compact[0]).includes('truncated'), false);
+});
+
+test('un stream bloqueado al servidor se anuncia también con el halo apagado', async () => {
+  const direct = { name: 'FanPelis · 1080p', title: 'FanPelis', url: 'https://cdn.example/wall.mp4' };
+  // CDN que responde 403 a la sonda: el stream se rescata y se marca.
+  const fetchImpl = async () => new Response('denied', { status: 403 });
+  // Con halo: pastilla de advertencia en la descripción.
+  const pretty = await finalizeStreamPipeline([{ ...direct }], { validateMs: 3000, fetchImpl, halo: 'full' });
+  assert.equal(pretty.length, 1);
+  assert.equal(isUnverifiedStream(pretty[0]), true);
+  assert.match(pretty[0].title, /sin verificar/);
+  // Sin halo: nadie compone el título, así que la nota se añade como línea.
+  const plain = await finalizeStreamPipeline([{ ...direct }], { validateMs: 3000, fetchImpl, halo: 'off' });
+  assert.match(plain[0].title, /el servidor no pudo comprobarlo/);
+  // Y un stream verificado (o sin bloqueo) no se toca.
+  const okFetch = async () => new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
+  const verified = await finalizeStreamPipeline([{ ...direct }], { validateMs: 3000, fetchImpl: okFetch, halo: 'off' });
+  assert.equal(verified[0].unverified, undefined);
 });

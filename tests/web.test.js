@@ -259,7 +259,7 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true);
-    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers', 'halo']);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers', 'halo', 'blocked']);
 
     // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
     const personal = await fetch(`${base}/${segment}/manifest.json`);

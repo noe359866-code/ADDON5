@@ -771,6 +771,12 @@
     if (!installCustom) return '/manifest.json';
     const config = { languages: $('cfg-languages').value, onlyLanguages: $('cfg-only-languages').value };
     if (haloChoice() !== 'full') config.halo = haloChoice();
+    // Ajustes que no se editan en esta página (p. ej. `blocked`, el cupo de
+    // streams bloqueados al servidor) se conservan si venían en la URL: el
+    // enlace personal no debe perder lo que el usuario ya había elegido.
+    const previous = configFromPath();
+    const blocked = Number(previous?.blocked);
+    if (previous && previous.blocked !== undefined && Number.isFinite(blocked) && blocked >= 0) config.blocked = String(Math.floor(blocked));
     const pickedProviders = activeProviderSelection();
     if (pickedProviders.length) config.providers = pickedProviders.join(',');
     return `/${encodeURIComponent(JSON.stringify(config))}/manifest.json`;

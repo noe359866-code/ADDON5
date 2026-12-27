@@ -135,7 +135,9 @@ test('el resumen de la política queda en la traza', () => {
 test('último recurso de la validación: sin verificados se entregan los dudosos, nunca los muertos', async () => {
   const fetchImpl = async (url) => {
     const href = String(url);
-    if (href.includes('maybe')) return new Response('denied', { status: 403 });
+    // «maybe» responde 200 con vídeo sin cabecera reconocible: dudoso de verdad
+    // (un 403 ya no es dudoso, es bloqueo y se rescata aparte).
+    if (href.includes('maybe')) return new Response('basura', { status: 200, headers: { 'content-type': 'video/mp4' } });
     if (href.includes('dead')) return new Response('gone', { status: 410 });
     throw new Error('sin red');
   };
@@ -154,7 +156,7 @@ test('último recurso de la validación: sin verificados se entregan los dudosos
     [{ name: 'maybe', url: 'https://cdn.example/maybe.mp4' }, { name: 'good', url: 'https://cdn.example/good.mp4' }],
     { fetchImpl: async (url) => (String(url).includes('good')
       ? new Response(Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]), { status: 206 })
-      : new Response('denied', { status: 403 })), budgetMs: 3000 },
+      : new Response('basura', { status: 200, headers: { 'content-type': 'video/mp4' } })), budgetMs: 3000 },
   );
   assert.deepEqual(withGood.streams.map((entry) => entry.name), ['good']);
   assert.equal(withGood.stats.fallback, undefined);

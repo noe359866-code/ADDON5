@@ -25,7 +25,7 @@
 // Los datos que descubre la sonda viajan en una propiedad Symbol (nunca se
 // serializa a JSON): así no ensucian la respuesta de Stremio ni la caché y
 // siguen disponibles para esta etapa, que corre justo después.
-import { hlsInfo, knownHeightLabel, qualityOf } from './provider-common.js';
+import { UNVERIFIED_CHIP, hlsInfo, isUnverifiedStream, knownHeightLabel, qualityOf } from './provider-common.js';
 import { LANGUAGE_LABELS, normalizeLanguage } from './languages.js';
 
 /** Metadatos de sonda/entrega que no deben salir en el JSON del add-on. */
@@ -303,6 +303,9 @@ export function haloLabels(stream, mode = 'full') {
   const glyphName = mode === 'compact' ? head : `${HALO_GLYPH} ${head}`;
 
   const detail = [];
+  // Stream rescatado por bloqueo de IP: la advertencia va PRIMERO en la
+  // descripción (el título se corta a 5 pastillas) y sin adornos en compacto.
+  if (isUnverifiedStream(stream)) detail.push(mode === 'compact' ? 'sin verificar' : UNVERIFIED_CHIP);
   if (quality) detail.push(mode === 'compact' ? quality : `🎞️ ${quality}`);
   if (weight?.text) detail.push(mode === 'compact' ? weight.text : `💾 ${weight.text}`);
   if (language) detail.push(mode === 'compact' ? language : `🌐 ${language}`);
