@@ -21,7 +21,7 @@ la evidencia es código de terceros mantenido + documentación pública):
 `megadede`, `cinecalidad`, `pelis182`, `hackstore`, `vimeus`, `pelispanda`,
 `hdplay4u`, `moviemaster`, `pelisplushd`, `repelis24`, `cinesrc`, `bikiniflix`,
 `moanatv`, `vixsrc`, `vidprime`, `unlimplay`, `seriesmetro`, `fanpelis`,
-`flixlatam`, `cuevanas3`, `pelisjuanita`, `pelispedia`, `primesrc`.
+`cuevanas3`, `pelisjuanita`, `primesrc` (`flixlatam` y `pelispedia` ya van en la lista por defecto).
 
 ## Los 10 seleccionados
 

@@ -6,7 +6,7 @@ import {
   resolveFlixLatam, parseFlixLatamTarget, embed69TasksFromHtml,
 } from '../src/flixlatam.js';
 import { extractAnubisChallenge, solveAnubisChallenge } from '../src/embed69-page.js';
-import { CONDITIONAL_PROVIDERS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
+import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
 const MASTER = `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n`;
 const HIGH = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
@@ -54,11 +54,13 @@ function player(url) {
   return html(`<script>var links={"hls4":"${url}"}</script>`);
 }
 
-test('FanPelis y FlixLatam quedan registrados como condicionales y sus IDs se enrutan', () => {
+test('FanPelis queda condicional y FlixLatam activo por defecto; ambos IDs se enrutan', () => {
   assert.equal(EXTRA_PROVIDERS.fanpelis, resolveFanPelis);
   assert.equal(EXTRA_PROVIDERS.flixlatam, resolveFlixLatam);
   assert.ok(CONDITIONAL_PROVIDERS.includes('fanpelis'));
-  assert.ok(CONDITIONAL_PROVIDERS.includes('flixlatam'));
+  // FlixLatam se activó por defecto: ya no es condicional.
+  assert.ok(!CONDITIONAL_PROVIDERS.includes('flixlatam'));
+  assert.ok(DEFAULT_PROVIDER_IDS.includes('flixlatam'));
   assert.equal(parseTarget('movie', 'fanpelis:tt0133093').site, 'fanpelis');
   assert.equal(parseTarget('series', 'fanpelis:tt0903747:1:1').episode, 1);
   assert.equal(parseTarget('movie', 'https://fanpelis.to/pelicula/matrix-1999/').site, 'fanpelis');

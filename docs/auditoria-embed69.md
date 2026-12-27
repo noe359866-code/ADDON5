@@ -11,8 +11,8 @@ puede probar desde este entorno**.
 | --- | --- | --- |
 | `entrepeliculas` | activo por defecto | `https://entrepeliculasyseries.nz/vidurl/<imdb>[-<S>x<EE>]/` |
 | `megadede` | activo por defecto | `https://megadede.mobi/vidurl/<imdb>…` |
-| `flixlatam` | opcional | `/vidurl/` del sitio y `embed69.org/f/<suffix>/`; `embed.php?customid=<id>` se reescribe a `/f/<id>/` |
-| `pelispedia` | opcional | contenedores `embed69.(org\|moe\|com\|net)` y `xupalace.(org\|com)`, `/vidurl/`, `embed.php` |
+| `flixlatam` | activo por defecto | `/vidurl/` del sitio y `embed69.org/f/<suffix>/`; `embed.php?customid=<id>` se reescribe a `/f/<id>/` |
+| `pelispedia` | activo por defecto | contenedores `embed69.(org\|moe\|com\|net)` y `xupalace.(org\|com)`, `/vidurl/`, `embed.php` |
 
 Cadena común: HTML con `LINK_CHALLENGE`+`LINK_SALT` (o PoW acotado) → clave
 AES-256-CBC → `let dataLink = [{video_language, sortedEmbeds:[{link,servername}]}]`
@@ -118,3 +118,5 @@ curl -s http://127.0.0.1:7002/stream/movie/tt0137523.json \
 ```
 
 y repetir con `?providers=flixlatam,pelispedia` en `/[config]/stream/…`.
+Ambos proveedores están activos por defecto desde que sus reproductores tienen
+extractor propio (ver `docs/extractores-reproductores.md`).

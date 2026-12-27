@@ -744,6 +744,314 @@ async function extractNupload(url, referer, opts) {
   };
 }
 
+/* --------------------- Familia JWPlayer / embeds ------------------------- */
+// Embed69 (EntrePeliculas, MegaDede, FlixLatam, PelisPedia) publica muchos
+// reproductores distintos. Todos comparten el mismo esqueleto: una página con
+// un `<script>` (a veces P.A.C.K.E.R.) que declara `sources:[{file:"…"}]`,
+// `file:"…"` o `links = {"hls4":"…"}`. Un único lector de evidencias cubre ese
+// patrón; cada host aporta su lista de rutas y su etiqueta.
+
+const AD_MEDIA_RE = /doubleclick|googlesyndication|adsystem|advert|popunder|\/ads?\//i;
+const MEDIA_RE = /\.(?:m3u8|mp4|mkv|webm|m4v)(?:$|[?#])|\/hls\//i;
+
+/** Normaliza el literal de un medio (escapes de JS, `//cdn…`, `\u0026`). */
+export function cleanMediaUrl(raw) {
+  let value = String(raw || '')
+    .replace(/\\\//g, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003d/gi, '=')
+    .replace(/&amp;/g, '&')
+    .trim();
+  if (!value || AD_MEDIA_RE.test(value)) return '';
+  if (/^(?:javascript|data|blob):/i.test(value)) return '';
+  if (value.startsWith('//')) value = `https:${value}`;
+  return value;
+}
+
+const MEDIA_PATTERNS = [
+  /sources\s*:\s*\[\s*\{[^{}]{0,400}?(?:file|src)\s*:\s*["']([^"']+)["']/gi,
+  /\{\s*(?:file|src)\s*:\s*["']([^"']+)["']/gi,
+  /["']hls\d*["']\s*:\s*["']([^"']+)["']/gi,
+  /<source[^>]{0,200}?src=["']([^"']+)["']/gi,
+  /og:video:secure_url["'][^>]{0,120}?content=["']([^"']+)["']/gi,
+  /["'](?:file|src)["']\s*:\s*["']([^"']+)["']/gi,
+];
+
+/**
+ * Primer medio con evidencia del HTML y de sus bloques empaquetados. Nunca
+ * ejecuta JS; acepta rutas relativas y descarta anuncios por patrón.
+ */
+export function mediaFromHtml(html, baseUrl) {
+  const text = String(html || '');
+  if (!text) return null;
+  const blocks = [text];
+  for (const match of text.matchAll(/eval\(function\(p,a,c,k,e,d\)[\s\S]{0,200000}?<\/script>/gi)) {
+    const unpacked = unpackEval(match[0]);
+    if (unpacked) blocks.push(unpacked);
+  }
+  const whole = unpackEval(text);
+  if (whole) blocks.push(whole);
+
+  for (const block of blocks) {
+    for (const pattern of MEDIA_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const match of block.matchAll(pattern)) {
+        const media = cleanMediaUrl(match[1]);
+        if (!media || !MEDIA_RE.test(media)) continue;
+        try {
+          const abs = new URL(media, baseUrl || undefined).href;
+          if (!/^https?:/i.test(abs)) continue;
+          return { url: abs };
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Master HLS → mejor variante; el MP4/HLS directo se entrega tal cual. */
+async function finalizeMedia(media, label, referer, opts) {
+  let best = media.url;
+  let height;
+  if (/\.m3u8(?:$|[?#])/i.test(best)) {
+    const resolved = await resolveHlsMaster(best, referer, opts);
+    best = resolved.url;
+    height = resolved.height;
+  }
+  return { url: best, label, height, referer };
+}
+
+function embedPathId(url) {
+  const last = String(url.pathname || '').replace(/\/+$/, '').split('/').pop() || '';
+  return last.replace(/^embed-/, '').replace(/\.html?$/i, '');
+}
+
+const PAGE_DEAD_RE = /could not be found|no longer available|file (?:was )?deleted|not found|we are sorry|file is not available/i;
+
+/**
+ * Recorre las rutas típicas de un player (`/e/`, `/v/`, `/d/`,
+ * `/embed-<id>.html`…) y se queda con la primera que exponga un medio.
+ */
+async function extractEmbedPlayer(url, referer, opts, label, pathTemplates = ['/e/{id}', '/v/{id}']) {
+  void referer;
+  const id = embedPathId(url);
+  if (!id) return null;
+  const host = url.hostname.toLowerCase();
+  // Referer del propio host: es lo que exigen estos CDN para servir el medio.
+  const ref = `https://${host}/`;
+  const pages = [];
+  if (/\/(?:e|v|d|f)\/|embed-|\.html?$/i.test(url.pathname)) pages.push(url.href);
+  for (const template of pathTemplates) pages.push(`https://${host}${template.replace('{id}', id)}`);
+
+  for (const page of [...new Set(pages)]) {
+    const res = await getText(page, ref, opts);
+    if (!res || PAGE_DEAD_RE.test(res.text)) continue;
+    const media = mediaFromHtml(res.text, res.url || page);
+    if (!media) continue;
+    return finalizeMedia(media, label, ref, opts);
+  }
+  return null;
+}
+
+/* --------------------------------- MixDrop ------------------------------- */
+
+export const MIXDROP_HOST_RE =
+  /(^|\.)(mixdrop\.(?:co|to|ag|ps|bf|top|ch|si|io|club|nl|sx|me|pm|ink|tube|link)|m1xdrop\.[a-z]+)$/i;
+
+export function isMixdropHost(host) {
+  return MIXDROP_HOST_RE.test(String(host || ''));
+}
+
+async function extractMixdrop(url, referer, opts) {
+  const id = embedPathId(url);
+  if (!id) return null;
+  const host = url.hostname.toLowerCase();
+  const ref = referer || `https://${host}/`;
+  // `/f/` es la ficha pública: el reproductor vive en `/e/`.
+  const res = await getText(`https://${host}/e/${id}`, ref, opts);
+  if (!res || PAGE_DEAD_RE.test(res.text)) return null;
+  const corpora = [res.text];
+  const unpacked = unpackEval(res.text);
+  if (unpacked) corpora.push(unpacked);
+  for (const corpus of corpora) {
+    // El nombre de la variable cambia a menudo: cualquier MDCore.<var> con medio.
+    for (const match of corpus.matchAll(/MDCore\.(\w+)\s*=\s*["']([^"']+)["']/g)) {
+      const value = cleanMediaUrl(match[2]);
+      if (!value || !MEDIA_RE.test(value)) continue;
+      try {
+        return finalizeMedia({ url: new URL(value, `https://${host}/`).href }, 'MixDrop', ref, opts);
+      } catch { /* siguiente evidencia */ }
+    }
+  }
+  const media = mediaFromHtml(res.text, `https://${host}/`);
+  return media ? finalizeMedia(media, 'MixDrop', ref, opts) : null;
+}
+
+/* ---------------------- VidHide, FileLions, LuluStream ------------------- */
+
+export const VIDHIDE_HOST_RE =
+  /(^|\.)(vidhide\.(?:com|pro|sbs|to|vip|xyz|top|site|cc|net|org|in|biz|fun|store)|minochinos\.com|dintezuvio\.com|dramiyos\.com|callistanise\.com|vedonm\.com|masukestin\.com|morencius\.com|vidhidepro\.[a-z]+)$/i;
+
+export function isVidHideHost(host) {
+  return VIDHIDE_HOST_RE.test(String(host || ''));
+}
+
+export const FILELIONS_HOST_RE =
+  /(^|\.)(filelions\.(?:to|live|top|com|sbs|vip|xyz|lol|online|site|store|fun|me|cc|biz)|filelion\.[a-z]+)$/i;
+
+export function isFileLionsHost(host) {
+  return FILELIONS_HOST_RE.test(String(host || ''));
+}
+
+export const LULUSTREAM_HOST_RE =
+  /(^|\.)(lulustream\.(?:com|to|net|org|tv|xyz|site)|luluvid\.com|luluvdo\.com)$/i;
+
+export function isLuluStreamHost(host) {
+  return LULUSTREAM_HOST_RE.test(String(host || ''));
+}
+
+async function extractVidHide(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']);
+}
+
+async function extractFileLions(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'FileLions', ['/v/{id}', '/e/{id}', '/d/{id}']);
+}
+
+async function extractLuluStream(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'LuluStream', ['/v/{id}', '/d/{id}', '/e/{id}']);
+}
+
+/* --------------------------- Vidmoly, Vidoza, StreamHub ------------------ */
+
+export const VIDMOLY_HOST_RE =
+  /(^|\.)(vidmoly\.(?:to|me|net|biz|org|com|sx|sic|cc)|vmoly\.[a-z]+)$/i;
+
+export function isVidmolyHost(host) {
+  return VIDMOLY_HOST_RE.test(String(host || ''));
+}
+
+export const VIDOZA_HOST_RE =
+  /(^|\.)(vidoza\.(?:net|co|com|org|to|sx|pw|tv)|vidoza\.[a-z]{2,4})$/i;
+
+export function isVidozaHost(host) {
+  return VIDOZA_HOST_RE.test(String(host || ''));
+}
+
+export const STREAMHUB_HOST_RE =
+  /(^|\.)(streamhub\.(?:to|xyz|world|ink|io|com|fun|site|cc|tv|net|me|one)|streamhls\.[a-z]+)$/i;
+
+export function isStreamHubHost(host) {
+  return STREAMHUB_HOST_RE.test(String(host || ''));
+}
+
+async function extractVidmoly(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'Vidmoly', ['/embed-{id}.html', '/w/{id}', '/e/{id}']);
+}
+
+async function extractVidoza(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'Vidoza', ['/embed-{id}.html', '/e/{id}']);
+}
+
+async function extractStreamHub(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'StreamHub', ['/e/{id}', '/v/{id}']);
+}
+
+/* ------------------------- WolfStream, GoodStream, etc. ------------------ */
+
+export const WOLFSTREAM_HOST_RE = /(^|\.)(wolfstream\.(?:tv|to|com|net|xyz|online|site)|wolfstream\.[a-z]{2,4})$/i;
+
+export function isWolfStreamHost(host) {
+  return WOLFSTREAM_HOST_RE.test(String(host || ''));
+}
+
+export const GOODSTREAM_HOST_RE =
+  /(^|\.)(goodstream\.(?:one|to|com|net|xyz|site)|gs\.one|streamhide\.(?:com|to|eu|xyz|cc|sbs)|earnvids\.(?:com|pro|to|xyz)|lacloud\.(?:to|com|net)|streamvid\.(?:net|to|com)|vidhidepro\.com)$/i;
+
+export function isGoodStreamHost(host) {
+  return GOODSTREAM_HOST_RE.test(String(host || ''));
+}
+
+async function extractWolfStream(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'Wolfstream', ['/e/{id}', '/v/{id}', '/d/{id}']);
+}
+
+async function extractGoodStream(url, referer, opts) {
+  return extractEmbedPlayer(url, referer, opts, 'GoodStream', ['/e/{id}', '/v/{id}', '/d/{id}']);
+}
+
+/* ---------------------------------- OkRu --------------------------------- */
+
+export const OKRU_HOST_RE = /(^|\.)(ok\.ru|odnoklassniki\.ru|okru\.link)$/i;
+
+export function isOkRuHost(host) {
+  return OKRU_HOST_RE.test(String(host || ''));
+}
+
+// Ok.ru nombra las variantes «mobile», «low», «sd», «hd», «full»… sin dígitos.
+function okruRank(label, height) {
+  if (height) return 400 + height;
+  if (/full|4k|2160|uhd/.test(label)) return 900;
+  if (/\bhd\b|1080/.test(label)) return 800;
+  if (/\bsd\b|480|360/.test(label)) return 300;
+  if (/low/.test(label)) return 100;
+  return 500;
+}
+
+async function extractOkRu(url, referer, opts) {
+  const host = url.hostname.toLowerCase();
+  const ref = referer || 'https://ok.ru/';
+  const res = await getText(url.href, ref, opts);
+  if (!res) return null;
+  if (/copyrightsRestricted|COPYRIGHTS_RESTRICTED|LIMITED_ACCESS/i.test(res.text)) return null;
+  // Los metadatos llegan escapados dentro del HTML (`u0026`, `\"`).
+  const text = res.text.replace(/\\u0026/gi, '&').replace(/\\\//g, '/').replace(/\\"/g, '"');
+  const options = [];
+  for (const match of text.matchAll(/\{"name":"([^"]{1,40})","url":"([^"]+)"/g)) {
+    const label = match[1].toLowerCase();
+    const media = cleanMediaUrl(match[2]);
+    if (!media || !/\.(?:mp4|m3u8|mkv)(?:$|[?#])/i.test(media)) continue;
+    const explicit = Number((label.match(/(\d{3,4})p?/) || [])[1]) || 0;
+    options.push({ url: media, height: explicit, rank: okruRank(label, explicit), mobile: /mobile/i.test(label) });
+  }
+  const best = options.filter((item) => !item.mobile).sort((a, b) => b.rank - a.rank || b.height - a.height)[0];
+  if (!best) return null;
+  return { url: best.url, label: 'OkRu', referer: ref, ...(best.height ? { height: best.height } : {}) };
+}
+
+/* -------------------------------- StreamLare ----------------------------- */
+
+export const STREAMLARE_HOST_RE = /(^|\.)(streamlare\.(?:com|to|net|org|xyz|site)|slmaxed\.[a-z]+)$/i;
+
+export function isStreamLareHost(host) {
+  return STREAMLARE_HOST_RE.test(String(host || ''));
+}
+
+async function extractStreamLare(url, referer, opts) {
+  const id = embedPathId(url);
+  if (!id) return null;
+  const host = url.hostname.toLowerCase();
+  const ref = referer || `https://${host}/`;
+  // API propia del player: POST de formulario con el id del vídeo.
+  const api = await postForm(`https://${host}/api/video/stream/get`, new URLSearchParams({ id }), {
+    referer: ref,
+    timeoutMs: pageTimeout(opts),
+    fetchImpl: opts.fetchImpl,
+    signal: opts.signal,
+    trace: opts.trace,
+  }).catch(() => null);
+  if (api) {
+    try {
+      const parsed = JSON.parse(api.text || '{}');
+      const media = cleanMediaUrl(parsed?.result?.file || parsed?.file || parsed?.result?.url || '');
+      if (media && MEDIA_RE.test(media)) return finalizeMedia({ url: media }, 'StreamLare', ref, opts);
+    } catch { /* la API no devolvió JSON: se prueba la página */ }
+  }
+  return extractEmbedPlayer(url, referer, opts, 'StreamLare', ['/e/{id}', '/v/{id}']);
+}
+
 /* ------------------------------ Dispatcher ------------------------------- */
 
 const HOST_EXTRACTORS = [
@@ -753,6 +1061,19 @@ const HOST_EXTRACTORS = [
   { label: 'Uqload', test: isUqloadHost, fn: extractUqload },
   { label: 'Fastream', test: isFastreamHost, fn: extractFastream },
   { label: 'VOE', test: isVoeHost, fn: extractVoe },
+  // Los dedicados van antes de StreamWish: comparten el esqueleto JWPlayer,
+  // pero cada host merece su etiqueta y sus rutas propias.
+  { label: 'MixDrop', test: isMixdropHost, fn: extractMixdrop },
+  { label: 'VidHide', test: isVidHideHost, fn: extractVidHide },
+  { label: 'FileLions', test: isFileLionsHost, fn: extractFileLions },
+  { label: 'LuluStream', test: isLuluStreamHost, fn: extractLuluStream },
+  { label: 'Vidmoly', test: isVidmolyHost, fn: extractVidmoly },
+  { label: 'Vidoza', test: isVidozaHost, fn: extractVidoza },
+  { label: 'StreamHub', test: isStreamHubHost, fn: extractStreamHub },
+  { label: 'Wolfstream', test: isWolfStreamHost, fn: extractWolfStream },
+  { label: 'GoodStream', test: isGoodStreamHost, fn: extractGoodStream },
+  { label: 'OkRu', test: isOkRuHost, fn: extractOkRu },
+  { label: 'StreamLare', test: isStreamLareHost, fn: extractStreamLare },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
   { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
 ];
@@ -770,6 +1091,15 @@ const HOST_LABELS = [
   [/vidhide|minochinos|dintezuvio|dramiyos/i, 'VidHide'],
   [/lacloud/i, 'Lacloud'],
   [/earnvids/i, 'EarnVids'],
+  [/mixdrop|m1xdrop/i, 'MixDrop'],
+  [/filelions|filelion/i, 'FileLions'],
+  [/lulustream|luluvid/i, 'LuluStream'],
+  [/vidmoly|vmoly/i, 'Vidmoly'],
+  [/vidoza/i, 'Vidoza'],
+  [/streamhub|streamhls/i, 'StreamHub'],
+  [/wolfstream/i, 'Wolfstream'],
+  [/ok\.ru|okru|odnoklassniki/i, 'OkRu'],
+  [/streamlare|slmaxed/i, 'StreamLare'],
   [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
   [/nupload/i, 'Nupload'],
 ];
@@ -802,11 +1132,15 @@ export async function extractHostStream(rawUrl, referer, opts = {}) {
   }
   if (!/^https?:$/.test(url.protocol)) return null;
   const host = url.hostname.toLowerCase();
-  const entry = HOST_EXTRACTORS.find((candidate) => candidate.test(host));
-  if (!entry) return null;
-  try {
-    return await entry.fn(url, referer, opts);
-  } catch {
-    return null;
+  const entries = HOST_EXTRACTORS.filter((candidate) => candidate.test(host));
+  if (!entries.length) return null;
+  // Un host puede encajar en dos familias (VidHide y StreamWish comparten
+  // motor): si el dedicado no saca medio, el siguiente todavía puede.
+  for (const entry of entries) {
+    try {
+      const result = await entry.fn(url, referer, opts);
+      if (result?.url) return result;
+    } catch { /* siguiente extractor */ }
   }
+  return null;
 }

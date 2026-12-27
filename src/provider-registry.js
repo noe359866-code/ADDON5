@@ -99,8 +99,7 @@ export const PROVIDER_REGISTRY = {
   vestroiakr: resolveVestroiakr,
   bajeczki24: resolveBajeczki24,
   archiveorg: resolveArchiveOrg,
-  // Opt-in: no están en DEFAULT_PROVIDERS. Se activan con
-  // providers/STREAM_PROVIDERS explícitos o desde la selección condicional.
+  // FanPelis sigue opt-in (su API de fichas no está verificada en vivo).
   fanpelis: resolveFanPelis,
   flixlatam: resolveFlixLatam,
   // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
@@ -137,6 +136,10 @@ export const DEFAULT_PROVIDER_IDS = [
   'vidprime', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
   'cinecalidad', 'pelis182', 'hackstore', 'vimeus', 'pelispanda', 'hdplay4u',
   'moviemaster', 'pelisplushd', 'repelis24',
+  // FlixLatam y PelisPedia se activaron por defecto a petición del usuario:
+  // comparten la familia Embed69 y sus reproductores ya tienen extractor
+  // propio (Ver docs/auditoria-embed69.md).
+  'flixlatam', 'pelispedia',
 ];
 
 // Proveedores implementados pero apagados por defecto. El selector de la web
@@ -145,7 +148,7 @@ export const DEFAULT_PROVIDER_IDS = [
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
   'vestroiakr', 'bajeczki24', 'archiveorg', 'seriesmetro', 'fanpelis',
-  'flixlatam', 'primesrc', 'cuevanas3', 'pelisjuanita', 'pelispedia',
+  'primesrc', 'cuevanas3', 'pelisjuanita',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
