@@ -1,52 +1,30 @@
-// Normalización de IDs de Stremio y despacho únicamente a las fuentes activas.
+// Normalización de IDs de Stremio y orquestación de las fuentes activas.
+// El registro y la política de salida viven en módulos aparte para que los
+// adaptadores no tengan que conocer los detalles del fan-out o del manifiesto.
 import { resolveGnulahd } from './gnulahd.js';
 import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmovie.js';
-import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs, resolveCinemaOsExtra } from './cinemaos.js';
+import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
 import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
-import { resolveSvStream, resolveSvStreamExtra } from './svstream.js';
-import { resolveCyneva, resolveCynevaExtra } from './cyneva.js';
-import { resolveCinejoy } from './cinejoy.js';
-import { resolveKaizoku } from './kaizoku.js';
-import { resolveFrameXTV } from './framextv.js';
-import { resolveMapple } from './mapple.js';
-import { resolveCineSrc } from './cinesrc.js';
-import { resolveUnlimplay } from './unlimplay.js';
-import { resolveMoanaTV } from './moanatv.js';
-import { resolveBikiniflix } from './bikiniflix.js';
-import { resolveMovieNerds } from './movienerds.js';
-import { resolveVixsrc } from './vixsrc.js';
-import { resolveVidprime } from './vidprime.js';
-import { resolvePoseidonHD } from './poseidonhd.js';
-import { resolveLaMovie } from './lamovie.js';
-import { resolvePelispanda } from './pelispanda.js';
-import { resolveHdplay4u } from './hdplay4u.js';
-import { resolveMoviemaster } from './moviemaster.js';
-import { resolvePelisplushd } from './pelisplushd.js';
-import { resolveRepelis24 } from './repelis24.js';
+import { resolveSvStream } from './svstream.js';
+import { resolveCyneva } from './cyneva.js';
 import { isHardStatus } from './sitehealth.js';
-import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
-import { resolveCineCalidad } from './cinecalidad.js';
-import { resolveHackstore } from './hackstore.js';
-import { resolveVimeus } from './vimeus.js';
-import { resolveSeriesMetro } from './seriesmetro.js';
-import { resolveVestroiakr } from './vestroiakr.js';
-import { resolveBajeczki24 } from './bajeczki24.js';
-import { resolveFanPelis, parseFanPelisTarget } from './fanpelis.js';
-import { resolveFlixLatam, parseFlixLatamTarget } from './flixlatam.js';
-import { resolvePrimeSrc, parsePrimeSrcTarget } from './primesrc.js';
-import { resolvePelis182 } from './pelis182.js';
+import { parseArchiveItemId } from './archiveorg.js';
+import { parseFanPelisTarget } from './fanpelis.js';
+import { parseFlixLatamTarget } from './flixlatam.js';
+import { parsePrimeSrcTarget } from './primesrc.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
-import { resolveSevenMovies } from './sevenmovies.js';
-import { resolveMovy } from './movy.js';
-import { resolveOneFlow } from './oneflow.js';
-import { resolveMovieBox } from './moviebox.js';
-import { resolveCuevana3K } from './cuevana3k.js';
-import { resolveHomeCine } from './homecine.js';
-import { resolveVidSrc } from './vidsrc.js';
-import { validateStreams } from './validate.js';
-import { enforceDeliveryPolicy } from './delivery.js';
+import { parseNetnaijaTarget } from './netnaija.js';
+import { parseM2BoxTarget } from './m2box.js';
+import { parseOfficialMovieBoxTarget } from './officialmoviebox.js';
+import { parseCuevanaS3Target } from './cuevanas3.js';
+import { parsePelisJuanitaTarget } from './pelisjuanita.js';
+import { parsePelisPediaTarget } from './pelispedia.js';
 import { providerRequestContext } from './http.js';
-import { applyLanguageConfig } from './languages.js';
+import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './provider-registry.js';
+import { finalizeStreamPipeline } from './stream-pipeline.js';
+
+// Alias públicos históricamente consumidos por index.js, el doctor y las pruebas.
+export { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS };
 
 // Estos hosts son infraestructura de metadatos, no el sitio del proveedor.
 // Un 403 aquí no debe retirar a LaMovie/Pelispanda ni a otro extractor que
@@ -133,6 +111,10 @@ export function providerIdHints() {
       note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
     },
     {
+      provider: 'archiveorg',
+      note: 'catálogo polaco con licencia: `archiveorg:<identifier>` o URL /details; con IMDb/TMDb busca por título y exige título y año exactos, solo películas',
+    },
+    {
       provider: 'fanpelis',
       note: 'acepta `fanpelis:<imdb|tmdb|slug>` y URLs de fanpelis.to; para series incluye `:temporada:episodio`',
     },
@@ -143,67 +125,8 @@ export function providerIdHints() {
   ];
 }
 
-export const EXTRA_PROVIDERS = {
-  sevenmovies: resolveSevenMovies,
-  movy: resolveMovy,
-  oneflow: resolveOneFlow,
-  moviebox: resolveMovieBox,
-  cuevana3k: resolveCuevana3K,
-  homecine: resolveHomeCine,
-  vidsrc: resolveVidSrc,
-  cinejoy: resolveCinejoy,
-  cinemaos: resolveCinemaOsExtra,
-  svstream: resolveSvStreamExtra,
-  cyneva: resolveCynevaExtra,
-  kaizoku: resolveKaizoku,
-  framextv: resolveFrameXTV,
-  mapple: resolveMapple,
-  cinesrc: resolveCineSrc,
-  unlimplay: resolveUnlimplay,
-  moanatv: resolveMoanaTV,
-  bikiniflix: resolveBikiniflix,
-  movienerds: resolveMovieNerds,
-  vixsrc: resolveVixsrc,
-  vidprime: resolveVidprime,
-  poseidonhd: resolvePoseidonHD,
-  lamovie: resolveLaMovie,
-  pelispanda: resolvePelispanda,
-  hdplay4u: resolveHdplay4u,
-  moviemaster: resolveMoviemaster,
-  pelisplushd: resolvePelisplushd,
-  repelis24: resolveRepelis24,
-  entrepeliculas: resolveEntrePeliculas,
-  megadede: resolveMegaDede,
-  cinecalidad: resolveCineCalidad,
-  pelis182: resolvePelis182,
-  hackstore: resolveHackstore,
-  vimeus: resolveVimeus,
-  seriesmetro: resolveSeriesMetro,
-  vestroiakr: resolveVestroiakr,
-  bajeczki24: resolveBajeczki24,
-  // Opt-in: no están en DEFAULT_PROVIDERS. Se activan con
-  // providers/STREAM_PROVIDERS explícitos o desde la selección condicional.
-  fanpelis: resolveFanPelis,
-  flixlatam: resolveFlixLatam,
-  // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
-  // reproducción directa todavía depende de los hosts y de su validación.
-  primesrc: resolvePrimeSrc,
-};
-
-/**
- * Proveedores cuyo stream sale como primario según el ID pedido (no están
- * en EXTRA_PROVIDERS): el selector de proveedores del usuario puede
- * incluirlos y, en modo estricto (opts.strictProviders), el primario solo
- * corre si su sitio está en la selección.
- */
-export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
-
-// Proveedores implementados pero apagados por defecto. El selector de la web
-// puede activarlos explícitamente en una URL personalizada; no se incluyen en
-// DEFAULT_PROVIDERS ni se habilitan automáticamente para otras configuraciones.
-// SeriesMetro queda aquí porque la evidencia en vivo cubrió la cadena Latino,
-// pero no una verificación independiente del audio ni de Castellano/VOSE.
-export const CONDITIONAL_PROVIDERS = ['vestroiakr', 'bajeczki24', 'seriesmetro', 'fanpelis', 'flixlatam', 'primesrc'];
+// El registro extra, los primarios y los condicionales se reexportan desde
+// provider-registry.js; aquí solo se consumen para orquestar la resolución.
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
 const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
@@ -231,9 +154,47 @@ function parseGnulahdPath(url) {
 
 export function parseTarget(type, rawId) {
   let id = decodeId(rawId);
+  const archiveOrgOwn = /^archiveorg:/i.test(id) || parseArchiveItemId(id);
+  if (archiveOrgOwn) return { site: 'archiveorg', kind: type };
   // Estos proveedores son extras opt-in, pero sus propios IDs y URLs sí
   // se reconocen para no caer accidentalmente en una búsqueda de GnulaHD.
   // resolvePrimary no los ejecuta: sólo el fan-out seleccionado los llama.
+  const netnaijaOwn = /^netnaija:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?netnaija\.film\//i.test(id);
+  if (netnaijaOwn) {
+    const parsed = parseNetnaijaTarget(id, type);
+    return parsed ? { site: 'netnaija', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const m2BoxOwn = /^m2box:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?m2box\.org\//i.test(id);
+  if (m2BoxOwn) {
+    const parsed = parseM2BoxTarget(id, type);
+    return parsed ? { site: 'm2box', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const officialMovieBoxOwn = /^officialmoviebox:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?officialmoviebox\.com\//i.test(id);
+  if (officialMovieBoxOwn) {
+    const parsed = parseOfficialMovieBoxTarget(id, type);
+    return parsed ? { site: 'officialmoviebox', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const cuevanaS3Own = /^cuevanas3:/i.test(id)
+    || /^(?:https?:\/\/|(?:www\.)?cuevanas3\.pro\/)/i.test(id);
+  if (cuevanaS3Own) {
+    const parsed = parseCuevanaS3Target(id, type);
+    if (parsed) return { site: 'cuevanas3', ...parsed };
+  }
+  const pelisJuanitaOwn = /^pelisjuanita:/i.test(id)
+    || /^(?:https?:\/\/|(?:www\.)?pelisjuanita\.org\/)/i.test(id);
+  if (pelisJuanitaOwn) {
+    const parsed = parsePelisJuanitaTarget(id, type);
+    if (parsed) return { site: 'pelisjuanita', ...parsed };
+  }
+  const pelisPediaOwn = /^pelispedia:/i.test(id)
+    || /^(?:https?:\/\/|(?:www\.)?pelispedia\.(?:is|mov)\/)/i.test(id);
+  if (pelisPediaOwn) {
+    const parsed = parsePelisPediaTarget(id, type);
+    if (parsed) return { site: 'pelispedia', ...parsed };
+  }
   const fanPelisOwn = /^fanpelis:/i.test(id)
     || /^(?:https?:\/\/|(?:www\.)?fanpelis\.to\/)/i.test(id);
   if (fanPelisOwn) {
@@ -309,16 +270,6 @@ export function parseTarget(type, rawId) {
     : { site: 'gnulahd', kind: type, slug: id };
 }
 
-function dedupe(streams) {
-  const seen = new Set();
-  return (streams || []).filter((stream) => {
-    const key = stream?.url || stream?.externalUrl;
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 // Proveedor primario (slugs/aliases/URLs): mutuamente excluyente, sin extras.
 async function resolvePrimary(type, rawId, opts) {
   const target = parseTarget(type, rawId);
@@ -368,37 +319,6 @@ const DEFAULT_PROVIDER_MAX_MS = 8500;
 function providerMaxMsOf(opts) {
   const n = Number(opts.providerMaxMs ?? opts.streamProviderMaxMs ?? process.env.STREAM_PROVIDER_MAX_MS);
   return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 60000) : DEFAULT_PROVIDER_MAX_MS;
-}
-
-// Entrega estricta de directos: solo verificados (contenedor confirmado)
-// y sin redirecciones. STREAM_KEEP_UNVERIFIED=1 conserva los dudosos
-// detrás de los verificados (comportamiento anterior) y
-// STREAM_ALLOW_REDIRECTS=1 deja que la sonda siga 3xx en vez de
-// descartarlos. Las opciones opts.keepUnverified / opts.allowRedirects
-// mandan sobre las variables.
-function keepUnverifiedOf(opts) {
-  const v = opts.keepUnverified ?? opts.streamKeepUnverified;
-  if (v !== undefined) return !!v;
-  const env = process.env.STREAM_KEEP_UNVERIFIED;
-  return env === '1' || env === 'true';
-}
-
-function allowRedirectsOf(opts) {
-  const v = opts.allowRedirects ?? opts.streamAllowRedirects;
-  if (v !== undefined) return !!v;
-  const env = process.env.STREAM_ALLOW_REDIRECTS;
-  return env === '1' || env === 'true';
-}
-
-// Presupuesto de la validación de streams (src/validate.js): 3000 ms por
-// defecto, 0 desactiva. STREAM_VALIDATE_MS lo ajusta sin tocar código. 2000
-// ms con 6 sondas dejaba candidatos sin sondear en listas largas (dudosos
-// descartados → «no me da streams»): ahora van 12 sondas y algo más de
-// margen, con el último recurso de validate.js como red de seguridad.
-function validateBudgetOf(opts) {
-  if (opts.validate === false || opts.streamValidate === false) return 0;
-  const n = Number(opts.validateMs ?? opts.streamValidateMs ?? process.env.STREAM_VALIDATE_MS);
-  return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 10000) : 3000;
 }
 
 // Tope para esperar SOLO al primario cuando al vencer el deadline aún no hay
@@ -731,60 +651,9 @@ export async function resolveStreams(type, rawId, opts = {}) {
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  let out = dedupe(slots.flatMap((slot) => slot || []));
-  // Aduana única de entrega (src/delivery.js), la misma para el primario y
-  // para todos los extras: fuera los embeds (externalUrl), los anuncios, las
-  // páginas y los enlaces no públicos; `notWebReady` se recalcula para todos
-  // y DASH queda al final de la lista. Antes solo se filtraba el externalUrl
-  // y cada proveedor decidía a mano el resto, y de ahí salían anuncios y
-  // streams que el reproductor no podía abrir.
-  out = enforceDeliveryPolicy(out, opts, opts.trace);
-  // Idiomas de audio (src/languages.js): se etiqueta cada stream con su
-  // idioma («· Latino», «· Hindi»…) y, si STREAM_LANGUAGES lo pide, se
-  // ordenan primero los preferidos; STREAM_ONLY_LANGUAGES descarta los de
-  // idioma conocido ajeno. Sin configurar, solo se etiquetan.
-  out = applyLanguageConfig(out, opts, opts.trace);
-  // Validación previa a la entrega (src/validate.js): sondeo de cada stream
-  // directo con sus propias cabeceras, sin seguir redirecciones; se
-  // descartan los muertos objetivos (404/410, errores disfrazados,
-  // playlists sin segmentos), los que redirigen y —en modo estricto por
-  // defecto— los no verificados: solo salen compatibles confirmados
-  // (HLS/MKV/MP4/…) servidos directamente. Presupuesto
-  // propio acotado; si el
-  // fan-out ya consumió el deadline esperando al primario (cap), se omite
-  // para no sumar latencia a una respuesta ya lenta.
-  const validateMs = validateBudgetOf(opts);
-  if (validateMs > 0 && out.length) {
-    const elapsedMs = Date.now() - startedAt;
-    if (elapsedMs <= deadlineMs + 4000) {
-      const keepUnverified = keepUnverifiedOf(opts);
-      const { streams: validated, stats } = await validateStreams(out, {
-        fetchImpl: opts.fetchImpl,
-        trace: opts.trace,
-        budgetMs: validateMs,
-        timeoutMs: opts.probeTimeoutMs,
-        concurrency: opts.validateConcurrency,
-        strict: !keepUnverified,
-        allowRedirects: allowRedirectsOf(opts),
-      });
-      if (Array.isArray(opts.trace)) {
-        const parts = [`${stats.ok} verificados`, `${stats.external} externos`, `${stats.discarded} descartados`];
-        if (stats.inconclusive) parts.push(keepUnverified ? `${stats.inconclusive} dudosos detrás` : `${stats.inconclusive} no verificados descartados`);
-        if (stats.fallback) parts.push(`${stats.fallback} dudosos entregados por último recurso`);
-        if (stats.redirects) parts.push(`${stats.redirects} por redirección`);
-        opts.trace.push(`validación: ${parts.join(', ')}`);
-      }
-      if (typeof opts.metrics?.countValidated === 'function') opts.metrics.countValidated(stats);
-      out = validated;
-    } else if (Array.isArray(opts.trace)) {
-      opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
-    }
-  }
-  if (timedOut || cutBySlow) {
-    // Marca no enumerable: la caché de /stream acorta el TTL de los
-    // parciales (no son el resultado completo) y JSON.stringify no la ve,
-    // así que nunca llega al cliente.
-    Object.defineProperty(out, 'truncated', { value: true, enumerable: false });
-  }
-  return out;
+  return finalizeStreamPipeline(slots.flatMap((slot) => slot || []), opts, {
+    startedAt,
+    deadlineMs,
+    truncated: timedOut || cutBySlow,
+  });
 }
