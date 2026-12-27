@@ -162,10 +162,10 @@ test('un proveedor lento se corta en su presupuesto sin bloquear la respuesta', 
   assert.ok(!streams.some((s) => s.url === 'https://slow.example/late.mp4'));
 });
 
-test('el manifiesto es Raptor v1.1.0 y anuncia los dominios nuevos', async () => {
+test('el manifiesto es Raptor v1.2.0 y anuncia los dominios nuevos', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.name, 'Raptor');
-  assert.equal(manifest.version, '1.1.0');
+  assert.equal(manifest.version, '1.2.0');
   for (const prefix of [
     'https://7movies.mn/',
     'https://www.7movies.mn/',

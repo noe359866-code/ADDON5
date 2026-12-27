@@ -4,16 +4,18 @@
 import { resolveGnulahd } from './gnulahd.js';
 import { parseFourMovieId, parseFourMovieUrl, resolveFourMovie } from './fourmovie.js';
 import { isCinemaOsHost, parseCinemaOsId, parseCinemaOsUrl, resolveCinemaOs } from './cinemaos.js';
-import { parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
+import { annotateSource, parseProviderId, parseProviderUrl, providerByUrl } from './provider-common.js';
 import { resolveSvStream } from './svstream.js';
 import { resolveCyneva } from './cyneva.js';
-import { isHardStatus } from './sitehealth.js';
+import { isHardStatus, isRefusalStatus, retireStrikesFor } from './sitehealth.js';
 import { parseArchiveItemId } from './archiveorg.js';
+import { parseCdaplTarget } from './cdapl.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
+import { parseNetmirrorTarget } from './netmirror.js';
 import { parseM2BoxTarget } from './m2box.js';
 import { parseOfficialMovieBoxTarget } from './officialmoviebox.js';
 import { parseCuevanaS3Target } from './cuevanas3.js';
@@ -103,12 +105,36 @@ export function providerIdHints() {
       note: 'solo con slug o enlace de ficha (`gnulahd:<slug>`, `https://ww3.gnulahd.nu/ver/<slug>/`); no se busca por IMDb',
     },
     {
+      provider: 'cine24h',
+      note: 'familia WordPress latina: con IMDb/TMDb busca por título y casa portada + ficha (pestañas LAT/ESP); con `cine24h:<slug>` o la URL de la ficha va directo',
+    },
+    {
+      provider: 'seriesflix',
+      note: 'series: IMDb/TMDb con temporada y episodio obligatorios (`seriesflix:tt0944947:1:2`); su buscador es WordPress y la ficha agrupa temporadas',
+    },
+    {
+      provider: 'pelisflix',
+      note: 'mismo tema que SeriesFlix; con IMDb/TMDb busca por título, con `pelisflix:<slug>` o URL de ficha va directo',
+    },
+    {
+      provider: 'cuevana2',
+      note: 'Next.js: los servidores y su audio están en el JSON de la ficha; acepta IMDb/TMDb, `cuevana2:<slug>` y la URL de su ficha',
+    },
+    {
+      provider: 'pelisforte',
+      note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
+    },
+    {
       provider: 'vestroiakr',
       note: 'blog polaco: con IMDb/TMDb casa por el feed de Blogger y exige que el post nombre el título pedido; con `vestroiakr:<slug>` o la URL del post va directo',
     },
     {
       provider: 'bajeczki24',
       note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
+    },
+    {
+      provider: 'cdapl',
+      note: 'catálogo polaco: `cdapl:<id>` o URL de cda.pl resuelve el vídeo; con IMDb/TMDb de película busca por título; las series necesitan el id del episodio',
     },
     {
       provider: 'archiveorg',
@@ -121,6 +147,10 @@ export function providerIdHints() {
     {
       provider: 'flixlatam',
       note: 'acepta `flixlatam:<imdb|tmdb|slug>` y URLs de flixlatam.com; para series incluye `:temporada:episodio`',
+    },
+    {
+      provider: 'netmirror',
+      note: 'puente TMDb: acepta `netmirror:<tmdb>` (o `tt…`, `tmdb:…`), `netmirror:tv:<tmdb>:<S>:<E>` y URLs `/watch-tmdb/<tmdb>`; sin equivalencia TMDb de un IMDb no hay puente',
     },
   ];
 }
@@ -156,6 +186,17 @@ export function parseTarget(type, rawId) {
   let id = decodeId(rawId);
   const archiveOrgOwn = /^archiveorg:/i.test(id) || parseArchiveItemId(id);
   if (archiveOrgOwn) return { site: 'archiveorg', kind: type };
+  // CDA.pl: prefijo propio y URLs del sitio (incluido el embed ebd.cda.pl).
+  const cdaplOwn = /^cdapl:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.|ebd\.)?cda\.pl\//i.test(id);
+  if (cdaplOwn) {
+    const parsed = parseCdaplTarget(id, type);
+    if (parsed) return { site: 'cdapl', ...parsed };
+    // `cdapl:tt…` / `cdapl:550[:S:E]` es búsqueda por título: el adaptador
+    // vuelve a parsear el id con sus metadatos.
+    const titleId = /^cdapl:(?:tt\d{6,12}|\d{1,10})(?::\d{1,4}:\d{1,4})?$/i.test(id);
+    return titleId ? { site: 'cdapl', kind: type } : { site: 'unsupported', kind: type };
+  }
   // Estos proveedores son extras opt-in, pero sus propios IDs y URLs sí
   // se reconocen para no caer accidentalmente en una búsqueda de GnulaHD.
   // resolvePrimary no los ejecuta: sólo el fan-out seleccionado los llama.
@@ -176,6 +217,12 @@ export function parseTarget(type, rawId) {
   if (officialMovieBoxOwn) {
     const parsed = parseOfficialMovieBoxTarget(id, type);
     return parsed ? { site: 'officialmoviebox', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const netmirrorOwn = /^netmirror:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?netmirror\.(?:ltd|film)\//i.test(id);
+  if (netmirrorOwn) {
+    const parsed = parseNetmirrorTarget(id, type);
+    return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };
   }
   const cuevanaS3Own = /^cuevanas3:/i.test(id)
     || /^(?:https?:\/\/|(?:www\.)?cuevanas3\.pro\/)/i.test(id);
@@ -591,11 +638,22 @@ export async function resolveStreams(type, rawId, opts = {}) {
         if (entrego) {
           state.hardStrikes = 0;
         } else if (health.hard) {
-          state.hardStrikes = (state.hardStrikes || 0) + 1;
           const status = Number((health.hard.match(/\d+/) || [])[0]);
-          // 410/451 son definitivos; 403/429/52x se confirman al segundo toque
-          // para no retirar por un bloqueo puntual del CDN.
-          if (status === 410 || status === 451 || state.hardStrikes >= 2) markRetired(health.hard);
+          // Un rechazo por IP (403/407/429/1020) es el estado MÁS común entre
+          // los sitios latinos y polacos y el que menos dice del proveedor:
+          // pide 3 toques seguidos sin entregar (y STREAM_RETIRE_REFUSALS=0 lo
+          // saca de la ecuación). 410/451 retiran al primero; 52x al segundo.
+          const refusalsOff = /^(?:0|false|no)$/i.test(String(process.env.STREAM_RETIRE_REFUSALS ?? ''));
+          const strikesNeeded = refusalsOff && isRefusalStatus(status) ? 0 : retireStrikesFor(status);
+          if (strikesNeeded > 0) {
+            state.hardStrikes = (state.hardStrikes || 0) + 1;
+            if (state.hardStrikes >= strikesNeeded) markRetired(health.hard);
+            else if (Array.isArray(opts.trace)) {
+              opts.trace.push(`salud: ${name} ${health.hard} (${state.hardStrikes}/${strikesNeeded}) — no se retira todavía`);
+            }
+          } else if (Array.isArray(opts.trace)) {
+            opts.trace.push(`salud: ${name} ${health.hard} — rechazo por IP, no se retira`);
+          }
         }
         return result;
       } finally {
@@ -651,7 +709,15 @@ export async function resolveStreams(type, rawId, opts = {}) {
   if (timedOut && Array.isArray(opts.trace)) {
     opts.trace.push(`deadline: respuesta parcial a los ${deadlineMs} ms (proveedores lentos cortados)`);
   }
-  return finalizeStreamPipeline(slots.flatMap((slot) => slot || []), opts, {
+  // Cada slot sabe de qué proveedor viene: se anota (símbolo no enumerable)
+  // antes de aplanar para que la validación pueda agrupar por proveedor y
+  // rescatar los que solo fallan desde la IP del servidor.
+  const delivered = [];
+  slots.forEach((slot, index) => {
+    const source = index === 0 ? primaryLabel : names[index - 1];
+    for (const stream of slot || []) delivered.push(annotateSource(stream, source));
+  });
+  return finalizeStreamPipeline(delivered, opts, {
     startedAt,
     deadlineMs,
     truncated: timedOut || cutBySlow,

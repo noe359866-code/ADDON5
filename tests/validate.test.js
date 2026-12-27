@@ -6,6 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { probeStream, validateStreams, containerOf } from '../src/validate.js';
 import { resolveStreams } from '../src/resolve.js';
+import { annotateSource, isUnverifiedStream, streamSourceOf } from '../src/provider-common.js';
+import { haloLabels } from '../src/presentation.js';
+import { createMetrics } from '../src/metrics.js';
 
 function bytesResponse(body, { status = 200, contentType = 'video/mp4' } = {}) {
   return new Response(body, { status, headers: { 'content-type': contentType } });
@@ -147,7 +150,7 @@ test('la sonda envía Accept-Language a CDNs que lo requieren', async () => {
   assert.ok(calls.every((call) => call.init?.headers?.['Accept-Language']));
 });
 
-test('validateStreams descarta muertos y ordena verificados → dudosos → externos', async () => {
+test('validateStreams descarta muertos y ordena verificados → bloqueados → externos', async () => {
   const { calls, fetchImpl } = router({
     'cdn.example/good.mp4': () => bytesResponse(mp4Bytes(), { status: 206 }),
     'cdn.example/dead.mp4': () => bytesResponse('gone', { status: 410 }),
@@ -161,7 +164,9 @@ test('validateStreams descarta muertos y ordena verificados → dudosos → exte
   ];
   const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000, strict: false });
   assert.deepEqual(streams.map((s) => s.name), ['good', 'maybe', 'embed']);
-  assert.deepEqual(stats, { ok: 1, inconclusive: 1, external: 1, discarded: 1, redirects: 0 });
+  // El 403 es «nos bloquea a nosotros» (blocked), no «dudoso»: se entrega con
+  // aviso incluso en modo estricto, y cuenta aparte en las estadísticas.
+  assert.deepEqual(stats, { ok: 1, blocked: 1, rescued: 1, inconclusive: 0, external: 1, discarded: 1, redirects: 0 });
   // El embed externo jamás se sondea.
   assert.ok(!calls.some((c) => c.url.host === 'player.example'));
 });
@@ -257,7 +262,7 @@ test('un segmento HLS que redirige también descarta el stream', async () => {
   assert.equal(await probeStream({ url: 'https://cdn.example/list.m3u8' }, { fetchImpl }), 'dead');
 });
 
-test('validateStreams estricto (defecto): fuera dudosos y redirigidos; dentro verificados y externos', async () => {
+test('validateStreams estricto (defecto): fuera dudosos reales y redirigidos; dentro verificados, externos y bloqueados', async () => {
   const { fetchImpl } = router({
     'cdn.example/good.mp4': () => bytesResponse(mp4Bytes(), { status: 206 }),
     'cdn.example/maybe.mp4': () => bytesResponse('denied', { status: 403 }),
@@ -270,13 +275,19 @@ test('validateStreams estricto (defecto): fuera dudosos y redirigidos; dentro ve
     { name: 'good', url: 'https://cdn.example/good.mp4' },
   ];
   const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000 });
-  assert.deepEqual(streams.map((s) => s.name), ['good', 'embed']);
-  assert.deepEqual(stats, { ok: 1, inconclusive: 1, external: 1, discarded: 2, redirects: 1 });
+  assert.deepEqual(streams.map((s) => s.name), ['good', 'maybe', 'embed']);
+  assert.deepEqual(stats, { ok: 1, blocked: 1, rescued: 1, inconclusive: 0, external: 1, discarded: 1, redirects: 1 });
+  // El rescatado lleva su marca (el halo la pinta como «⚠️ sin verificar») y
+  // sobrevive al JSON de la caché para que el aviso no se pierda al servirla.
+  assert.equal(isUnverifiedStream(streams[1]), true);
+  assert.equal(isUnverifiedStream(streams[0]), false);
+  assert.equal(isUnverifiedStream(JSON.parse(JSON.stringify(streams[1]))), true);
 
-  // Sin modo estricto el dudoso vuelve detrás; el que redirige sigue fuera.
+  // Sin modo estricto el resultado es el mismo: un 403 no se «arregla» por
+  // aflojar el filtro, se entrega en ambos modos con el cupo de rescate.
   const lax = await validateStreams(input, { fetchImpl, budgetMs: 5000, strict: false });
   assert.deepEqual(lax.streams.map((s) => s.name), ['good', 'maybe', 'embed']);
-  assert.deepEqual(lax.stats, { ok: 1, inconclusive: 1, external: 1, discarded: 1, redirects: 1 });
+  assert.deepEqual(lax.stats, stats);
 });
 
 test('integración: un directo que redirige se descarta aunque el destino responda', async () => {
@@ -291,4 +302,88 @@ test('integración: un directo que redirige se descarta aunque el destino respon
     deadlineMs: 4000,
   });
   assert.equal(out.filter((s) => s.name.startsWith('2Embed')).length, 0, JSON.stringify(out));
+});
+
+test('un 403 ya no borra al proveedor: se entrega lo bloqueado, con cupo por proveedor', async () => {
+  const { fetchImpl } = router({
+    'cdn.example/wall.mp4': () => bytesResponse('denied', { status: 403 }),
+    'cdn.example/good.mp4': () => bytesResponse(mp4Bytes(), { status: 206 }),
+  });
+  const input = [
+    { name: 'latino', url: 'https://cdn.example/wall.mp4', provider: 'fanpelis' },
+    { name: 'latino-2', url: 'https://cdn.example/wall.mp4', provider: 'fanpelis' },
+    { name: 'latino-3', url: 'https://cdn.example/wall.mp4', provider: 'fanpelis' },
+    { name: 'inglés', url: 'https://cdn.example/good.mp4', provider: 'netmirror' },
+  ];
+  const { streams, stats } = await validateStreams(input, { fetchImpl, budgetMs: 5000 });
+  // El verificado manda; del proveedor bloqueado entran dos (cupo por defecto),
+  // nunca tres: el rescate no inunda la lista.
+  assert.deepEqual(streams.map((s) => s.name), ['inglés', 'latino', 'latino-2']);
+  assert.equal(stats.rescued, 2);
+  assert.equal(stats.blocked, 3);
+  assert.equal(stats.discarded, 0);
+
+  // Cupo 0 = comportamiento antiguo (estricto descarta todo lo bloqueado).
+  const off = await validateStreams(input, { fetchImpl, budgetMs: 5000, blockedPerProvider: 0 });
+  assert.deepEqual(off.streams.map((s) => s.name), ['inglés']);
+  assert.equal(off.stats.rescued, undefined);
+
+  // Cupo 1 por proveedor.
+  const one = await validateStreams(input, { fetchImpl, budgetMs: 5000, blockedPerProvider: 1 });
+  assert.deepEqual(one.streams.map((s) => s.name), ['inglés', 'latino']);
+});
+
+test('un 5xx no se rescata: es fallo del sitio, no un muro contra nuestra IP', async () => {
+  const { fetchImpl } = router({ 'cdn.example/boom.mp4': () => bytesResponse('boom', { status: 503 }) });
+  const { streams, stats } = await validateStreams(
+    [{ name: 'boom', url: 'https://cdn.example/boom.mp4', provider: 'p' }],
+    { fetchImpl, budgetMs: 3000, fallback: false },
+  );
+  assert.deepEqual(streams, []);
+  assert.equal(stats.blocked, 0);
+  assert.equal(stats.inconclusive, 1);
+});
+
+test('un timeout de la sonda sí se rescata: puede ser la IP del servidor', async () => {
+  const { fetchImpl } = router({ 'cdn.example/slow.mp4': () => { throw new Error('ETIMEDOUT'); } });
+  const { streams, stats } = await validateStreams(
+    [{ name: 'slow', url: 'https://cdn.example/slow.mp4', provider: 'pelisjuanita' }],
+    { fetchImpl, budgetMs: 3000 },
+  );
+  assert.deepEqual(streams.map((s) => s.name), ['slow']);
+  assert.equal(stats.rescued, 1);
+});
+
+test('annotateSource no se serializa y agrupa el rescate por proveedor real', async () => {
+  const stream = annotateSource({ name: 'algo', url: 'https://cdn.example/x.mp4' }, 'cuevanas3');
+  assert.equal(streamSourceOf(stream), 'cuevanas3');
+  assert.ok(!Object.keys(stream).some((key) => key.includes('Source')), 'la marca es invisible para la API');
+  assert.equal(JSON.parse(JSON.stringify(stream)).name, 'algo');
+  // Sin marca se cae al `provider` del stream (compatibilidad).
+  assert.equal(streamSourceOf({ provider: 'flixlatam' }), 'flixlatam');
+});
+
+test('el halo pinta «sin verificar» en el rescatado, y con halo apagado va como nota', async () => {
+  const { fetchImpl } = router({ 'cdn.example/wall.mp4': () => bytesResponse('denied', { status: 403 }) });
+  const { streams } = await validateStreams(
+    [{ name: 'FanPelis · 1080p', url: 'https://cdn.example/wall.mp4', provider: 'fanpelis' }],
+    { fetchImpl, budgetMs: 3000 },
+  );
+  assert.equal(streams.length, 1);
+  const { name, title } = haloLabels(streams[0], 'full');
+  assert.match(title, /sin verificar/);
+  assert.match(name, /FanPelis/);
+  // El aviso va antes de calidad/peso para que el recorte no lo coma.
+  assert.ok(title.indexOf('sin verificar') < title.indexOf('1080p'), title);
+});
+
+test('las métricas cuentan los bloqueados y los rescatados', async () => {
+  const metrics = createMetrics();
+  const { fetchImpl } = router({ 'cdn.example/wall.mp4': () => bytesResponse('denied', { status: 403 }) });
+  const { streams } = await validateStreams([{ name: 'lat', url: 'https://cdn.example/wall.mp4', provider: 'fanpelis' }], { fetchImpl, budgetMs: 3000 });
+  metrics.countValidated({ ok: 0, blocked: 1, rescued: 1, discarded: 0, redirects: 0 });
+  const snapshot = metrics.snapshot();
+  assert.equal(streams.length, 1);
+  assert.equal(snapshot.counters.streamBlocked, 1);
+  assert.equal(snapshot.counters.streamRescued, 1);
 });

@@ -106,16 +106,17 @@ function vestroiaMock(pages = {}) {
   return { calls, fetchImpl };
 }
 
-test('parsea la tabla de episodios: SEZON/ODCINEK por cercanía, Veev fuera y /d/ → /e/', () => {
+test('parsea la tabla de episodios: SEZON/ODCINEK por cercanía, Veev como respaldo y /d/ → /e/', () => {
   const items = parseVestroiakrPost(HARRY_HTML);
   assert.equal(items.length, 4);
   assert.deepEqual(items.map((item) => [item.season, item.episode]), [[1, 1], [1, 2], [1, 3], [2, 1]]);
   assert.equal(items[0].url, 'https://bysewihe.com/e/aaaaaaaaaaaa');
   assert.equal(items[0].label, 'Byse');
   const kevin = parseVestroiakrPost(KEVIN_HTML);
-  assert.equal(kevin.length, 1, 'Veev no tiene extractor verificado y no se lista');
+  assert.equal(kevin.length, 2, 'Byse y Veev (ya tiene extractor en hostextract)');
+  assert.deepEqual(kevin.map((item) => item.label), ['Byse', 'Veev']);
   assert.equal(kevin[0].episode, null);
-  assert.equal(isVestroiakrEmbed('https://veev.to/e/abc'), false);
+  assert.equal(isVestroiakrEmbed('https://veev.to/e/abc'), true);
   assert.equal(isVestroiakrEmbed('https://filemoon.sx/d/ln4dyr687u98'), true);
 });
 
@@ -124,9 +125,9 @@ test('el casado por temporada/episodio no cruza episodios ni temporadas', () => 
   assert.deepEqual(pickVestroiakrEmbeds(items, 'series', 1, 2).map((item) => item.url), ['https://bysewihe.com/e/bbbbbbbbbbbb']);
   assert.deepEqual(pickVestroiakrEmbeds(items, 'series', 2, 1).map((item) => item.url), ['https://bysewihe.com/e/dddddddddddd']);
   assert.deepEqual(pickVestroiakrEmbeds(items, 'series', 3, 1), []);
-  // Película: los enlaces sin «ODCINEK» encima.
+  // Película: los enlaces sin «ODCINEK» encima (Byse y su respaldo Veev).
   const kevin = parseVestroiakrPost(KEVIN_HTML);
-  assert.equal(pickVestroiakrEmbeds(kevin, 'movie').length, 1);
+  assert.deepEqual(pickVestroiakrEmbeds(kevin, 'movie').map((item) => item.label), ['Byse', 'Veev']);
 });
 
 test('puntuación del post: año, cobertura y secuelas', () => {

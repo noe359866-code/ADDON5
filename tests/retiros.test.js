@@ -23,7 +23,7 @@ function providerThatFetchesHome(registro) {
   };
 }
 
-test('403 dos veces retira al proveedor y la tercera resolución ya no lo llama', async () => {
+test('un 403 del propio host pide tres toques sin entregar: es un muro contra nuestra IP, no un sitio muerto', async () => {
   resetProviderBreakers();
   const registro = [];
   providerThatFetchesHome(registro);
@@ -37,12 +37,16 @@ test('403 dos veces retira al proveedor y la tercera resolución ya no lo llama'
 
     await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: responder, metrics });
     assert.equal(registro.length, 2);
+    assert.equal(providerRetirements().length, 0, 'dos 403 tampoco: el CDN puede dejar de bloquear mañana');
+
+    await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: responder, metrics });
+    assert.equal(registro.length, 3);
     const retirados = providerRetirements();
     assert.equal(retirados.length, 1);
     assert.equal(retirados[0].proveedor, 'fakehealth');
     assert.match(retirados[0].motivo, /HTTP 403 en caido\.example/);
 
-    // Tercera: ni siquiera se llama al proveedor (y no habría red).
+    // Cuarta: ni siquiera se llama al proveedor (y no habría red).
     const trace3 = [];
     const streams = await resolveStreams('movie', 'tmdb:278', {
       ...opts(),
@@ -51,7 +55,7 @@ test('403 dos veces retira al proveedor y la tercera resolución ya no lo llama'
       metrics,
     });
     assert.deepEqual(streams, []);
-    assert.equal(registro.length, 2, 'el proveedor retirado no se vuelve a invocar');
+    assert.equal(registro.length, 3, 'el proveedor retirado no se vuelve a invocar');
     assert.equal(trace3.some((linea) => linea.startsWith('retirado: fakehealth en enfriamiento')), true);
   } finally {
     delete EXTRA_PROVIDERS.fakehealth;
@@ -167,6 +171,62 @@ test('el retiro caduca: al vencer el enfriamiento se vuelve a probar', async () 
     assert.equal(registro.length, 2, 'vuelve a sondearse tras el enfriamiento');
   } finally {
     delete EXTRA_PROVIDERS.fakehealth;
+    resetProviderBreakers();
+  }
+});
+
+test('STREAM_RETIRE_REFUSALS=0 saca el 403 de la ecuación de retiradas', async () => {
+  resetProviderBreakers();
+  const registro = [];
+  providerThatFetchesHome(registro);
+  const metrics = createMetrics();
+  const responder = () => new Response('', { status: 403 });
+  process.env.STREAM_RETIRE_REFUSALS = '0';
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      await resolveStreams('movie', 'tmdb:278', { ...opts(), fetchImpl: responder, metrics });
+    }
+    assert.equal(registro.length, 4, 'nunca se retira por un rechazo cuando el operador lo apaga');
+    assert.equal(providerRetirements().length, 0);
+  } finally {
+    delete process.env.STREAM_RETIRE_REFUSALS;
+    delete EXTRA_PROVIDERS.fakehealth;
+    resetProviderBreakers();
+  }
+});
+
+test('punta a punta: un proveedor cuyo CDN responde 403 entrega igualmente, avisado y detrás del verificado', async () => {
+  resetProviderBreakers();
+  const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)]);
+  // Un proveedor latino (CDN con muro) y uno inglés (CDN abierto).
+  EXTRA_PROVIDERS.latwall = async () => ([
+    { name: 'FanPelis · 1080p', title: 'FanPelis', url: 'https://lat.example/muro.mp4', provider: 'FanPelis' },
+  ]);
+  EXTRA_PROVIDERS.engopen = async () => ([
+    { name: 'NetMirror · 1080p', title: 'NetMirror', url: 'https://cdn.example/ok.mp4', provider: 'NetMirror' },
+  ]);
+  const fetchImpl = async (input) => (String(input).includes('lat.example')
+    ? new Response('denied', { status: 403 })
+    : new Response(MP4, { status: 206, headers: { 'content-type': 'video/mp4' } }));
+  try {
+    const streams = await resolveStreams('movie', 'tmdb:550', {
+      providers: ['latwall', 'engopen'],
+      strictProviders: ['latwall', 'engopen'],
+      providerMaxMs: 800,
+      deadlineMs: 2000,
+      validateMs: 2000,
+      timeoutMs: 1000,
+      halo: 'full',
+      fetchImpl,
+    });
+    assert.deepEqual(streams.map((stream) => stream.name.split(' · ')[0].replace(/^[^\w]+\s*/, '')), ['NetMirror', 'FanPelis']);
+    const latino = streams[1];
+    assert.equal(latino.unverified, true);
+    assert.match(latino.title, /sin verificar/);
+    assert.equal(streams[0].unverified, undefined);
+  } finally {
+    delete EXTRA_PROVIDERS.latwall;
+    delete EXTRA_PROVIDERS.engopen;
     resetProviderBreakers();
   }
 });

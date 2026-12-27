@@ -7,7 +7,25 @@ import { formatOf, pathFormat, publicUrl, streamDisplayName } from './provider-c
 import { normalizeName } from './titleinfo.js';
 
 const COMPATIBLE_FORMATS = new Set(['HLS', 'MP4', 'MKV', 'WEBM', 'M4V']);
-const DOWNLOAD_RE = /(?:mediafire\.com|mega\.nz|1fichier\.com|uptobox\.com|gofile\.io|pixeldrain\.com|\/(?:download|descarga|get|d)\/)/i;
+const STORAGE_RE = /(?:mediafire\.com|mega\.nz|1fichier\.com|uptobox\.com|gofile\.io|pixeldrain\.com|drive\.google\.com)/i;
+const DOWNLOAD_PATH_RE = /\/(?:download|descarga)\//i;
+/** Hosts de vídeo: su `/d/` y `/get/` son reproductor, no descarga. */
+const VIDEO_HOST_RE = /(?:filemoon|dood|ds2play|streamtape|streamwish|hlswish|voe|uqload|vidhide|filelions|mixdrop|nupload|waaw|netu|streamhub|lulustream|ok\.ru|streamlare|wolfstream|vimeos|fastream|vidmoly|embed69|xupalace)/i;
+
+/**
+ * ¿El enlace es una descarga/almacenamiento y no un reproductor? Antes se
+ * descartaba cualquier `/d/`, y con ello el reproductor de FileMoon
+ * (`filemoon.sx/d/<id>`): ahora la regla genérica solo aplica a hosts que no
+ * son de vídeo.
+ */
+export function isDownloadEmbed(server, href) {
+  const url = String(href || '');
+  if (/download|descarga/i.test(String(server || ''))) return true;
+  if (STORAGE_RE.test(url)) return true;
+  if (DOWNLOAD_PATH_RE.test(url)) return true;
+  if (VIDEO_HOST_RE.test(url)) return false;
+  return /\/(?:d|get)\/[^/]+$/i.test(url);
+}
 
 /** Hosts retirados por defecto. FanPelis/FlixLatam pueden habilitar Vimeos
  *  explícitamente; VideoApp permanece fuera hasta tener una resolución viva. */
@@ -23,11 +41,11 @@ export function isRetiredLatinHost(value, { allowVimeos = false } = {}) {
 export function latinoLanguage(raw) {
   const value = normalizeName(raw);
   if (!value) return null;
-  const dubbed = /dual|latino|castellano|espanol|spanish|\b(?:lat|latam|mex|esp|cast)\b/.test(value);
+  const dubbed = /dual|latino|castellano|espanol|spanish|\b(?:lat|latam|mex|esp|cast|spa)\b/.test(value);
   if (!dubbed) return null;
   if (/subtitulad|\bsub\b|vose|\bingles\b|\benglish\b/.test(value) && !/dual|latino|castellano|espanol|spanish/.test(value)) return null;
   if (/latino|\b(?:lat|latam|mex)\b|dual/.test(value)) return 'Latino';
-  if (/castellano|espanol|spanish|\b(?:esp|cast)\b/.test(value)) return 'Castellano';
+  if (/castellano|espanol|spanish|\b(?:esp|cast|spa)\b/.test(value)) return 'Castellano';
   return null;
 }
 
@@ -118,7 +136,7 @@ export async function extractLatinoEmbeds(embeds, { brand, kind, season, episode
     const rawUrl = String(embed?.url || embed?.link || '').trim();
     if (!rawUrl || seen.has(rawUrl)) continue;
     const url = publicUrl(rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl);
-    if (!url || isRetiredLatinHost(url.href, { allowVimeos }) || DOWNLOAD_RE.test(`${embed?.server || embed?.servername || ''} ${url.href}`)) continue;
+    if (!url || isRetiredLatinHost(url.href, { allowVimeos }) || isDownloadEmbed(embed?.server || embed?.servername, url.href)) continue;
     const lang = latinoLanguage(embed.lang || embed.language || embed.video_language);
     if (!lang) continue;
     seen.add(rawUrl);

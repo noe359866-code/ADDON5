@@ -262,6 +262,22 @@ export function userLanguageConfig(config) {
   if (Object.hasOwn(config, 'languages')) out.languages = parseLanguageConfig(config.languages);
   if (Object.hasOwn(config, 'onlyLanguages')) out.onlyLanguages = parseLanguageConfig(config.onlyLanguages);
   if (Object.hasOwn(config, 'providers')) out.providers = parseProvidersValue(config.providers);
+  // Presentación (nombre/calidad/peso con halo): solo modos conocidos. La
+  // normalización fina vive en presentation.js; aquí basta con no aceptar
+  // cualquier cadena que llegue por la URL del add-on.
+  if (Object.hasOwn(config, 'halo')) {
+    const value = String(config.halo || '').trim().toLowerCase().slice(0, 16);
+    const mode = { full: 'full', on: 'full', halo: 'full', bonito: 'full', full_name: 'full',
+      compact: 'compact', simple: 'compact', limpio: 'compact',
+      off: 'off', none: 'off', no: 'off', 0: 'off', false: 'off' }[value];
+    if (mode) out.halo = mode;
+  }
+  // Rescate de bloqueados por IP: cuántos streams probar por proveedor cuando
+  // la sonda del servidor recibe 403/timeout. 0 = no entregar ninguno.
+  if (Object.hasOwn(config, 'blocked')) {
+    const n = Number(String(config.blocked ?? '').trim());
+    if (Number.isFinite(n) && n >= 0) out.blocked = Math.min(Math.floor(n), 8);
+  }
   return out;
 }
 

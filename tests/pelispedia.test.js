@@ -4,7 +4,7 @@ import { createCipheriv, createHash } from 'node:crypto';
 import {
   parsePelisPediaTarget, parsePelisPediaEpisodes, pelispediaBases, resolvePelisPedia,
 } from '../src/pelispedia.js';
-import { CONDITIONAL_PROVIDERS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
+import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n';
 const HIGH = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
@@ -44,9 +44,10 @@ function embedPage(url, language = 'LAT') {
   return html(`<script>const LINK_CHALLENGE='${challenge}';const LINK_SALT='${salt}';let dataLink=${JSON.stringify([{ video_language: language, sortedEmbeds: [{ link: encrypted, servername: 'Morencius' }] }])};</script>`);
 }
 
-test('PelisPedia conserva .is, añade .mov/anime y enruta como condicional', () => {
+test('PelisPedia conserva .is, añade .mov/anime y enruta por defecto', () => {
   assert.equal(EXTRA_PROVIDERS.pelispedia, resolvePelisPedia);
-  assert.ok(CONDITIONAL_PROVIDERS.includes('pelispedia'));
+  assert.ok(DEFAULT_PROVIDER_IDS.includes('pelispedia'));
+  assert.ok(!CONDITIONAL_PROVIDERS.includes('pelispedia'));
   assert.deepEqual(pelispediaBases(), ['https://pelispedia.is', 'https://pelispedia.mov']);
   assert.deepEqual(pelispediaBases({ pelispediaBase: 'https://pelispedia.mov' }), ['https://pelispedia.mov']);
   assert.equal(parseTarget('movie', 'https://pelispedia.is/pelicula/matrix-1999/').site, 'pelispedia');

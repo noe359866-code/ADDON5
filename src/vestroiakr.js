@@ -33,8 +33,9 @@ const MAX_RESULTS = 15;
 // El feed trae el HTML del post; se acota para no arrastrar entradas gigantes.
 const MAX_CONTENT = 200000;
 const MIN_SCORE = 55;
-// Hosts con extractor verificado en hostextract (FileMoon y sus clones).
-const EXTRACTABLE = /(?:^|\.)(?:filemoon\.[a-z]{2,}|1azayf9w\.xyz|222i8x\.lol|bf0skv\.org|c1z39\.com|kerapoxy\.cc|smdfs40r\.skin)$/i;
+// Hosts con extractor en hostextract: FileMoon y clones, y Veev (los posts
+// antiguos lo publican como respaldo junto a Byse).
+const EXTRACTABLE = /(?:^|\.)(?:filemoon\.[a-z]{2,}|1azayf9w\.xyz|222i8x\.lol|bf0skv\.org|c1z39\.com|kerapoxy\.cc|smdfs40r\.skin|veev\.(?:to|pro|com)|poophq\.com|doods\.to)$/i;
 const POST_URL = /^https?:\/\/(?:www\.)?vestroiakr\.blogspot\.com\/.+/i;
 
 export function vestroiakrBase(opts = {}) {

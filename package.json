@@ -1,6 +1,6 @@
 {
   "name": "raptor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Add-on de Stremio que resuelve streams de 4movie.in, cinemaos.live, svstream.cc, cyneva.space y gnulahd.nu",

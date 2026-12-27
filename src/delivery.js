@@ -237,6 +237,10 @@ export function normalizeStream(stream, opts = {}) {
     url: url.href,
     behaviorHints,
   };
+  // La marca de «el servidor no pudo comprobarlo» nace después de esta aduana
+  // (en la validación), pero se conserva si ya venía: reescribir el objeto no
+  // debe borrar el aviso de un stream rescatado.
+  if (stream.unverified === true) out.unverified = true;
   if (Array.isArray(stream.subtitles)) {
     const subtitles = stream.subtitles
       .map((subtitle, index) => {

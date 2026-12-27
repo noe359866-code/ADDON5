@@ -1,4 +1,5 @@
-// Familia embed69 (EntrePeliculas, MegaDede) — portado de
+// Familia embed69 (EntrePeliculas, MegaDede; comparten helpers FlixLatam y
+// PelisPedia) — portado de
 // esencial-providers (flat/lib/flat-prelude.js: flatDeriveKey/flatDecryptLink/
 // flatCollectEmbeds/flatResolveEmbed69Page y los flat entre/megadede/sololatino)
 // y adaptado a las convenciones del repo (node:crypto, sin cheerio).
@@ -13,15 +14,21 @@
 // con {link} en el payload. Solo se resuelven Latino/Castellano y se descartan
 // los enlaces de descarga; el directo sale de hostextract, nunca el embed.
 import { createHash, createDecipheriv } from 'node:crypto';
-import { fetchText } from './http.js';
+import { fetchEmbed69Page } from './embed69-page.js';
 import { extractHostStream } from './hostextract.js';
+import { isDownloadEmbed } from './latino-common.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { cappedTimeoutMs, heightLabel, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, heightLabel, leftMs, pathFormat, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 
-const MAX_EXTRACTS = 6;
+const MAX_EXTRACTS = 8;
 const MAX_STREAMS = 12;
+const MAX_PER_LANGUAGE = 4;
+/** Formatos que Stremio abre sin ayuda (el resto se descarta aquí). */
+const PLAYABLE_FORMATS = new Set(['HLS', 'MP4', 'MKV', 'WEBM', 'M4V']);
+/** Hosts de vídeo: su `/d/` es el reproductor, no una descarga. */
+const VIDEO_HOST_RE = /(?:filemoon|dood|ds2play|streamtape|streamwish|hlswish|voe|uqload|vidhide|filelions|mixdrop|nupload|waaw|netu|streamhub|lulustream|ok\.ru|streamlare|wolfstream|vimeos|fastream|embed69|xupalace)/i;
 const LANG_PRIORITY = { Latino: 0, Castellano: 1 };
 const EMBED69_MAX_POW_DIFFICULTY = 4;
 const EMBED69_POW_BUDGET = 250000;
@@ -30,14 +37,52 @@ function sha256(input) {
   return createHash('sha256').update(String(input), 'utf8').digest();
 }
 
+/**
+ * Página de reproductor. Usa el transporte de `embed69-page.js` —cookies y
+ * reto Anubis resuelto sin navegador— porque el HTML del desafío no es un
+ * reproductor: con un fetch plano estos proveedores devolvían `[]` en cuanto el
+ * CDN activaba el muro.
+ */
 async function getPage(url, scoped, referer) {
   if (leftMs(providerDeadlineAt(scoped, 10000)) <= 0) return null;
-  return fetchText(url, {
+  const page = await fetchEmbed69Page(url, {
     referer,
     timeoutMs: cappedTimeoutMs(scoped.embed69TimeoutMs || 7000, providerDeadlineAt(scoped, 10000)),
     fetchImpl: scoped.fetchImpl,
+    signal: scoped.signal,
     trace: scoped.trace,
-  });
+  }).catch(() => null);
+  if (!page) {
+    if (Array.isArray(scoped.trace)) scoped.trace.push(`embed69: ${url} sin respuesta`);
+    return null;
+  }
+  return page;
+}
+
+/** Base de Embed69 (misma variable que usa FlixLatam). */
+export function embed69BaseOf(opts = {}) {
+  return String(opts.embed69Base || process.env.EMBED69_BASE || 'https://embed69.org').replace(/\/+$/, '');
+}
+
+/**
+ * Espejos del sitio: `opts.<optName>`, `<ENV>_HOSTS` (coma), `<ENV>_BASE` y el
+ * de fábrica. Los dominios de esta familia se caen/incautan a menudo, así que
+ * agotar la lista es más barato que quedarse sin proveedor.
+ */
+export function vidurlHosts(opts = {}, optName, envName, fallback) {
+  const fromList = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
+  const candidates = [
+    ...fromList(opts[`${optName}Hosts`] || process.env[`${envName.replace(/_BASE$/, '')}_HOSTS`]),
+    ...fromList(opts[optName] || process.env[envName]),
+    ...[fallback],
+  ];
+  const out = [];
+  for (const raw of candidates) {
+    const base = String(raw).replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(base) || out.includes(base)) continue;
+    out.push(base);
+  }
+  return out;
 }
 
 /**
@@ -141,24 +186,31 @@ export function extractEmbed69Payload(html) {
   return null;
 }
 
-/** `video_language` del payload → 'Latino'|'Castellano'|null (SUB fuera). */
+/**
+ * `video_language` del payload → 'Latino'|'Castellano'|null. Acepta las
+ * etiquetas que publican los sitios (`LAT`, `LATAM`, `CAST`, `ESP`, `SPA`,
+ * `Español`, `Spanish`, `Dual`…) y descarta subtitulado y otros idiomas: antes
+ * un `CAST` o un `Spanish` se perdían como si fueran desconocidos.
+ */
 export function embed69Language(raw) {
   const k = normalizeName(raw);
-  if (!k || k.includes('subtitulado') || k === 'sub') return null;
-  if (k.includes('latino') || k === 'lat' || k === 'latam') return 'Latino';
-  if (k.includes('castellano') || k === 'esp' || k.includes('espanol')) return 'Castellano';
+  if (!k) return null;
+  const dual = /\bdual\b/.test(k);
+  if (!dual && /\b(?:sub|subtitulad[oa]s?|vose|vosta)\b/.test(k)) return null;
+  if (/\b(?:ingles|english|japones|japanese|coreano|portugues|frances|aleman|italiano|ruso|hindi|tamil)\b/.test(k)) return null;
+  if (dual || /\b(?:latino|latam|lat|mex|mexicano)\b/.test(k) || k === 'es 419') return 'Latino';
+  if (/\b(?:castellano|cast|esp|spa|espanol|spanish|es)\b/.test(k)) return 'Castellano';
   return null;
 }
 
-/** Enlaces de descarga/almacenamiento que nunca son stream directo. */
+/**
+ * Enlaces de descarga/almacenamiento que nunca son stream directo. La regla
+ * mira el servidor y los hosts de almacenamiento, NO cualquier `/d/`: FileMoon
+ * y otros hosts de vídeo usan `/d/<id>` como reproductor, y descartarlos
+ * borraba servidores válidos.
+ */
 export function isEmbed69Download(url, servername) {
-  const lower = String(url || '').toLowerCase();
-  const server = String(servername || '').toLowerCase();
-  return (
-    server.includes('download') || server.includes('direct') || server.includes('descarga') ||
-    lower.includes('/d/') || lower.includes('/download/') || lower.includes('/get/') ||
-    lower.includes('mediafire.com') || lower.includes('mega.nz') || lower.includes('gdrive')
-  );
+  return isDownloadEmbed(servername, url);
 }
 
 /** Embeds utilizables del payload: [{url, lang, server}] sin repetir. */
@@ -181,9 +233,43 @@ export function collectEmbed69Embeds(items, key) {
   return tasks;
 }
 
-/** ¿El directo parece medio reproducible (m3u8/mp4/hls)? Mismo filtro del original. */
+/**
+ * ¿El directo es un medio que Stremio abre? Antes solo pasaban `.m3u8/.mp4`:
+ * un MKV o un HLS con token sin extensión se tiraban aunque la política de
+ * entrega del repo los acepte. El formato se deduce con la misma evidencia que
+ * usa el resto del pipeline (`formatOf`: extensión o query declarada).
+ */
 export function embed69LooksMedia(url) {
-  return /\.(?:m3u8|mp4)|\/hls/i.test(String(url || ''));
+  const text = String(url || '');
+  if (!text) return false;
+  const format = formatOf(text) || pathFormat(text);
+  if (PLAYABLE_FORMATS.has(format)) return true;
+  return /(?:^|[?&](?:format|type|ext)=)hls\b|\/hls\//i.test(text);
+}
+
+/**
+ * Reparte los extractos entre idiomas: primero uno de cada uno (Latino antes
+ * que Castellano) y después el resto hasta `perLanguage`. Con un corte plano de
+ * 6, una ficha con muchos servidores latinos dejaba el castellano sin probar.
+ */
+export function balanceEmbed69Tasks(tasks, { cap = MAX_EXTRACTS, perLanguage = MAX_PER_LANGUAGE } = {}) {
+  const buckets = new Map();
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    const list = buckets.get(task.lang) || [];
+    list.push(task);
+    buckets.set(task.lang, list);
+  }
+  const languages = [...buckets.keys()].sort((a, b) => (LANG_PRIORITY[a] ?? 3) - (LANG_PRIORITY[b] ?? 3));
+  const out = [];
+  for (let index = 0; index < perLanguage; index += 1) {
+    for (const lang of languages) {
+      const list = buckets.get(lang);
+      if (!list[index]) continue;
+      out.push(list[index]);
+      if (out.length >= cap) return out;
+    }
+  }
+  return out;
 }
 
 function directStream(brand, task, extracted, kind, season, episode) {
@@ -203,21 +289,47 @@ function directStream(brand, task, extracted, kind, season, episode) {
   return stream;
 }
 
+/** Referer del sitio dueño de la página (`/vidurl/` vive en el propio sitio). */
+export function embed69RefererOf(opts = {}, pageUrl = '') {
+  const explicit = String(opts.embed69Referer || process.env.EMBED69_REFERER || '').trim();
+  if (explicit) return explicit;
+  try {
+    // Sin Referer explícito se usa el origen de la propia página: el antiguo
+    // `sololatino.net` fijo venía del port y no pintaba nada en estos sitios.
+    return `${new URL(String(pageUrl)).origin}/`;
+  } catch {
+    return '';
+  }
+}
+
 /** Página embed69 → directos Latino/Castellano ya extraídos. */
 export async function resolveEmbed69Page(pageUrl, brand, kind, season, episode, opts = {}) {
   const deadlineAt = providerDeadlineAt(opts, 10000);
   const scoped = { ...opts, deadlineAt };
-  const page = await getPage(pageUrl, scoped, 'https://sololatino.net/');
+  const page = await getPage(pageUrl, scoped, embed69RefererOf(opts, pageUrl));
   if (!page) return [];
+  if (!page.ok) {
+    if (Array.isArray(scoped.trace)) scoped.trace.push(`embed69: ${pageUrl} respondió ${page.status}`);
+    return [];
+  }
   const difficulty = parseInt((page.text.match(/POW_DIFFICULTY\s*=\s*(\d+)/) || [])[1], 10);
   if (!Number.isNaN(difficulty) && difficulty > EMBED69_MAX_POW_DIFFICULTY) return [];
   const key = deriveEmbed69Key(page.text, deadlineAt);
   const raw = extractEmbed69Payload(page.text);
-  if (!raw) return [];
+  if (!raw) {
+    if (Array.isArray(scoped.trace)) {
+      scoped.trace.push(`embed69: ${brand} sin payload dataLink (Anubis o cambio de plantilla)`);
+    }
+    return [];
+  }
   const items = Array.isArray(raw) ? raw : Object.values(raw);
-  const tasks = collectEmbed69Embeds(items, key)
-    .sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3));
-  if (!tasks.length) return [];
+  const tasks = balanceEmbed69Tasks(
+    collectEmbed69Embeds(items, key).sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3)),
+  );
+  if (!tasks.length) {
+    if (Array.isArray(scoped.trace)) scoped.trace.push(`embed69: ${brand} payload sin enlaces Latino/Castellano`);
+    return [];
+  }
 
   const extracted = await Promise.all(
     tasks.slice(0, MAX_EXTRACTS).map(async (task) => ({
@@ -246,23 +358,72 @@ async function imdbIdFor(parsed, kind, scoped) {
   return '';
 }
 
-function vidurlBase(opts, optName, envName, fallback) {
-  return String(opts[optName] || process.env[envName] || fallback).replace(/\/+$/, '');
-}
-
 async function resolveVidurlSite(type, rawId, opts, cfg) {
   const deadlineAt = providerDeadlineAt(opts, 10000);
   const scoped = { ...opts, deadlineAt };
-  const parsed = parsePrefixedId(String(rawId ?? '').trim(), type, cfg.prefix);
+  const raw = String(rawId ?? '').trim();
+
+  // 1) URL de reproductor pegada tal cual (/vidurl/ o /f/): no se busca nada.
+  const direct = parseEmbed69PageUrl(raw);
+  if (direct) {
+    const kind = direct.season != null ? 'series' : (type === 'series' ? 'series' : 'movie');
+    if (kind === 'series' && (direct.season == null || direct.episode == null)) return [];
+    return resolveEmbed69Page(direct.url, cfg.brand, kind, direct.season, direct.episode, scoped);
+  }
+
+  const parsed = parsePrefixedId(raw, type, cfg.prefix);
   if (!parsed) return [];
   const { kind, season, episode } = parsed;
   if (kind === 'series' && (season == null || episode == null)) return [];
   const imdbId = await imdbIdFor(parsed, kind, scoped);
   if (!imdbId) return [];
-  const suffix = kind === 'series'
-    ? `${imdbId}-${season}x${String(episode).padStart(2, '0')}`
-    : imdbId;
-  return resolveEmbed69Page(`${vidurlBase(opts, cfg.optName, cfg.envName, cfg.fallback)}/vidurl/${suffix}/`, cfg.brand, kind, season, episode, scoped);
+
+  const candidates = embed69PageCandidates(imdbId, kind, season, episode, opts, cfg);
+  if (!candidates.length) return [];
+  for (const candidate of candidates) {
+    if (leftMs(deadlineAt) <= 0) break;
+    const streams = await resolveEmbed69Page(candidate, cfg.brand, kind, season, episode, scoped);
+    if (streams.length) return streams;
+  }
+  if (Array.isArray(scoped.trace)) {
+    scoped.trace.push(`embed69: ${cfg.brand} sin enlaces en ${candidates.length} página(s)`);
+  }
+  return [];
+}
+
+/** URL de reproductor pegada a mano: `/vidurl/<imdb>` o `embed69.org/f/<imdb>`. */
+export function parseEmbed69PageUrl(raw) {
+  const value = String(raw || '').trim();
+  const match = value.match(/^https?:\/\/[^/\s]+\/(?:vidurl|f)\/(tt\d{5,12})(?:-(\d+)x(\d+))?\/?/i);
+  if (!match) return null;
+  return {
+    url: value,
+    imdbId: match[1].toLowerCase(),
+    season: match[2] != null ? Number(match[2]) : undefined,
+    episode: match[3] != null ? Number(match[3]) : undefined,
+  };
+}
+
+/**
+ * Páginas candidatas para un IMDb: los espejos del sitio con `/vidurl/` y, al
+ * final, el propio Embed69 (`/f/<imdb>[-SxEE]/`), que sirve el mismo reproductor
+ * cuando el dominio del sitio está caído.
+ */
+export function embed69PageCandidates(imdbId, kind, season, episode, opts, cfg) {
+  const id = String(imdbId || '').toLowerCase();
+  if (!/^tt\d{5,12}$/.test(id)) return [];
+  const suffixes = [id];
+  if (kind === 'series' && season != null && episode != null) {
+    const padded = String(episode).padStart(2, '0');
+    suffixes.length = 0;
+    suffixes.push(`${id}-${season}x${padded}`, `${id}-${season}x${Number(episode)}`);
+  }
+  const out = [];
+  for (const host of vidurlHosts(opts, cfg.optName, cfg.envName, cfg.fallback)) {
+    for (const suffix of suffixes) out.push(`${host}/vidurl/${suffix}/`);
+  }
+  for (const suffix of suffixes) out.push(`${embed69BaseOf(opts)}/f/${suffix}/`);
+  return [...new Set(out)];
 }
 
 /** EntrePeliculas (entrepeliculasyseries.nz/vidurl/<imdb>). */

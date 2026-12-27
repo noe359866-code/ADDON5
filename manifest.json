@@ -1,8 +1,8 @@
 {
   "id": "com.noe359866.flixlatam.gnulahd",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Raptor",
-  "description": "Resuelve streams HLS y archivos de video compatibles con Stremio. Solo el recurso stream; no incluye catálogos.",
+  "description": "Resuelve streams HLS y archivos de video compatibles con Stremio, con nombre, calidad y peso en etiquetas bonitas. Solo el recurso stream; no incluye catálogos.",
   "resources": [
     "stream"
   ],
@@ -142,8 +142,22 @@
     "https://bajeczki24.pl/",
     "https://www.bajeczki24.pl/",
     "archiveorg:",
+    "cdapl:",
+    "https://www.cda.pl/",
+    "https://cda.pl/",
+    "https://ebd.cda.pl/",
     "https://archive.org/details/",
-    "https://www.archive.org/details/"
+    "https://www.archive.org/details/",
+    "netmirror:",
+    "cine24h:",
+    "pelisforte:",
+    "seriesflix:",
+    "pelisflix:",
+    "cuevana2:",
+    "https://netmirror.ltd/",
+    "https://www.netmirror.ltd/",
+    "https://netmirror.film/",
+    "https://www.netmirror.film/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",
@@ -184,6 +198,28 @@
       "type": "text",
       "title": "Proveedores a utilizar (IDs separados por coma; vacío = todos)",
       "default": ""
+    },
+    {
+      "key": "halo",
+      "type": "select",
+      "title": "Etiquetas bonitas: nombre, calidad y peso (halo)",
+      "default": "full",
+      "options": [
+        "full",
+        "compact",
+        "off"
+      ]
+    },
+    {
+      "key": "blocked",
+      "type": "select",
+      "title": "Si el servidor no puede comprobarlo (403/bloqueo por IP), probarlo igualmente: streams por proveedor",
+      "default": "2",
+      "options": [
+        "2",
+        "1",
+        "0"
+      ]
     }
   ],
   "behaviorHints": {

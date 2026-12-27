@@ -17,6 +17,32 @@
 /** Estados HTTP que significan «el sitio no nos deja entrar», no «no tiene el título». */
 export const HARD_BLOCK_STATUSES = new Set([403, 407, 429, 451, 1020, 520, 521, 522, 523, 524, 525, 526, 527]);
 
+/**
+ * Estados que significan «no me dejas entrar a TI» (IP de datacenter, límite
+ * por IP, reto anti-bot). Con el rescate de bloqueados del pipeline un 403 del
+ * propio host ya no condena al proveedor: solo cuenta si además no entrega.
+ */
+export const REFUSAL_STATUSES = new Set([403, 407, 429, 1020]);
+
+/** ¿El estado es un rechazo por quién somos (y no un recurso que ya no está)? */
+export function isRefusalStatus(status) {
+  return REFUSAL_STATUSES.has(Number(status));
+}
+
+/**
+ * Toques consecutivos sin entregar que hacen falta para retirar un proveedor
+ * según el estado de su propio host. Un rechazo por IP es lo más frágil de
+ * interpretar (mañana el CDN deja de bloquear), así que pide 3; un 52x de CDN
+ * caído, 2; un 410/451 no se discute, 1.
+ */
+export function retireStrikesFor(status) {
+  const code = Number(status);
+  if (code === 410 || code === 451) return 1;
+  if (isRefusalStatus(code)) return 3;
+  if (code >= 520 && code <= 527) return 2;
+  return 0;
+}
+
 /** Estados que dicen que el recurso ya no existe en ningún caso. */
 export const GONE_STATUSES = new Set([410, 451]);
 

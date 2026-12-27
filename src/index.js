@@ -17,6 +17,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { normalizeHaloMode } from './presentation.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
 import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './resolve.js';
@@ -117,6 +118,10 @@ const runtimeOpts = {
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
   publicBase: PUBLIC_BASE_URL,
+  // Etiquetas bonitas (nombre + calidad + peso con halo). El servidor las
+  // trae puestas: STREAM_HALO=compact|off las apaga o las deja sobrias, y la
+  // configuración de cada usuario (manifest `halo`) manda sobre esta base.
+  halo: normalizeHaloMode(process.env.STREAM_HALO) || 'full',
 };
 
 // Invitación a la comunidad como PRIMER resultado de /stream. Está APAGADA
@@ -508,6 +513,13 @@ export function createApp(options = {}) {
       };
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
+      // Presentación: la config del usuario (manifest) manda sobre el defecto
+      // del servidor y sobre ?halo= de la web.
+      const queryHalo = normalizeHaloMode(req.query?.halo || '');
+      if (userConfig && userConfig.halo) opts.halo = userConfig.halo;
+      // Cupo de rescate por proveedor bloqueado (manifest/`config` del usuario).
+      if (userConfig && Number.isFinite(userConfig.blocked)) opts.blockedPerProvider = userConfig.blocked;
+      if (queryHalo) opts.halo = queryHalo;
       // Selector de proveedores: la config del usuario manda sobre el
       // servidor; ?providers= de la web manda sobre ambas. La selección se
       // valida contra el universo (extras activos, condicionales opt-in y
@@ -539,7 +551,17 @@ export function createApp(options = {}) {
       }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
+      // Polaco a la carta: `?lang=pl` o la config del usuario con `pl` activa
+      // los catálogos polacos opt-in (si el usuario no eligió proveedores).
+      if (!(Array.isArray(opts.strictProviders) && opts.strictProviders.length)) {
+        const polish = polishCatalogsFor(opts.languages || []);
+        if (polish.length) {
+          const base = Array.isArray(opts.providers) ? opts.providers : providerList;
+          opts.providers = [...new Set([...base, ...polish])];
+          if (Array.isArray(opts.trace)) opts.trace.push(`idioma: polaco pedido, se activan ${polish.join(', ')}`);
+        }
+      }
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|h:${opts.halo || ''}|b:${opts.blockedPerProvider ?? ''}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
       const resolveStartedAt = Date.now();
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))
@@ -723,6 +745,20 @@ function ensureDebugToken() {
 // la variable se sirve con un solo proceso: en un contenedor pequeño el
 // nº de CPUs del host no dice nada del presupuesto real, y lanzar decenas
 // de workers contra 256 MB sería peor que no lanzar ninguno.
+// Catálogos que solo existen en polaco (Blogspot, bajeczki24, Archive.org de
+// dominio público). Están en CONDITIONAL_PROVIDERS (opt-in) porque su coste es
+// una petición por título y no aportan nada a quien no ve cine polaco. Pero un
+// usuario que pide POLACO no debería tener que adivinar que hay que marcarlos a
+// mano: si su configuración de idiomas pide `pl` y no eligió proveedores, se
+// suman solos. `STREAM_POLISH_ON_DEMAND=0` lo desactiva.
+export const POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl'];
+
+export function polishCatalogsFor(languages = [], env = process.env) {
+  const off = /^(?:0|false|no)$/i.test(String(env.STREAM_POLISH_ON_DEMAND ?? ''));
+  if (off) return [];
+  return parseLanguageConfig(languages).includes('pl') ? [...POLISH_CATALOGS] : [];
+}
+
 export function webConcurrency(env = process.env) {
   const n = Number(env.WEB_CONCURRENCY);
   return Number.isFinite(n) && n > 1 ? Math.min(Math.floor(n), 16) : 1;

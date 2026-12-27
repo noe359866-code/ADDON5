@@ -21,6 +21,11 @@ export function createMetrics() {
     streamValidated: 0,
     streamDiscarded: 0,
     streamRedirected: 0,
+    // Rescatados por bloqueo de IP del servidor (403/429/timeout al sondear):
+    // se entregan detrás de los verificados. Es el número que explica por qué
+    // un catálogo latino/polaco aparece ahora y antes no.
+    streamRescued: 0,
+    streamBlocked: 0,
     providerSlowDiscarded: 0,
     providerRetired: 0,
   };
@@ -128,6 +133,8 @@ export function createMetrics() {
       counters.streamValidated += Number(stats?.ok) || 0;
       counters.streamDiscarded += Number(stats?.discarded) || 0;
       counters.streamRedirected += Number(stats?.redirects) || 0;
+      counters.streamRescued += Number(stats?.rescued) || 0;
+      counters.streamBlocked += Number(stats?.blocked) || 0;
     },
     snapshot,
   };

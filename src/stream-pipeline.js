@@ -6,7 +6,9 @@
 // salirse de esos contratos por su cuenta.
 import { enforceDeliveryPolicy } from './delivery.js';
 import { applyLanguageConfig } from './languages.js';
+import { applyHalo } from './presentation.js';
 import { validateStreams } from './validate.js';
+import { UNVERIFIED_NOTE, isUnverifiedStream } from './provider-common.js';
 
 function dedupe(streams) {
   const seen = new Set();
@@ -70,9 +72,14 @@ export async function finalizeStreamPipeline(streams, opts = {}, context = {}) {
         concurrency: opts.validateConcurrency,
         strict: !keepUnverified,
         allowRedirects: allowRedirectsOf(opts),
+        // Rescate de los que solo fallan desde esta IP (403/timeout): cupo por
+        // proveedor configurable, activo también en modo estricto.
+        blockedPerProvider: opts.blockedPerProvider ?? opts.streamBlockedPerProvider,
       });
       if (Array.isArray(opts.trace)) {
         const parts = [`${stats.ok} verificados`, `${stats.external} externos`, `${stats.discarded} descartados`];
+        if (stats.blocked) parts.push(`${stats.blocked} bloqueados al servidor`);
+        if (stats.rescued) parts.push(`${stats.rescued} rescatados por bloqueo (se entregan detrás)`);
         if (stats.inconclusive) parts.push(keepUnverified ? `${stats.inconclusive} dudosos detrás` : `${stats.inconclusive} no verificados descartados`);
         if (stats.fallback) parts.push(`${stats.fallback} dudosos entregados por último recurso`);
         if (stats.redirects) parts.push(`${stats.redirects} por redirección`);
@@ -83,6 +90,19 @@ export async function finalizeStreamPipeline(streams, opts = {}, context = {}) {
     } else if (Array.isArray(opts.trace)) {
       opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
     }
+  }
+
+  // Presentación: nombre, calidad y peso con halo. Corre después de la
+  // validación porque es la sonda la que mide la altura real del HLS y el
+  // tamaño exacto del archivo, y antes de la caché para que el resultado
+  // guardado ya salga listo para el cliente.
+  out = applyHalo(out, opts, opts.trace);
+  // Con el halo apagado nadie pinta la advertencia: se añade como línea del
+  // título para que el rescatado nunca se confunda con un stream verificado.
+  for (const stream of out) {
+    if (!isUnverifiedStream(stream)) continue;
+    if (typeof stream.title === 'string' && stream.title.includes('⚠️')) continue;
+    stream.title = stream.title ? `${stream.title}\n${UNVERIFIED_NOTE}` : UNVERIFIED_NOTE;
   }
 
   if (context.truncated) {

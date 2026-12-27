@@ -50,6 +50,9 @@ import { resolvePelisJuanita } from './pelisjuanita.js';
 import { resolvePelisPedia } from './pelispedia.js';
 import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
+import { resolveNetmirror } from './netmirror.js';
+import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
+import { resolveCdapl } from './cdapl.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -97,13 +100,25 @@ export const PROVIDER_REGISTRY = {
   vestroiakr: resolveVestroiakr,
   bajeczki24: resolveBajeczki24,
   archiveorg: resolveArchiveOrg,
-  // Opt-in: no están en DEFAULT_PROVIDERS. Se activan con
-  // providers/STREAM_PROVIDERS explícitos o desde la selección condicional.
+  // FanPelis sigue opt-in (su API de fichas no está verificada en vivo).
   fanpelis: resolveFanPelis,
   flixlatam: resolveFlixLatam,
   // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
   // reproducción directa todavía depende de los hosts y de su validación.
   primesrc: resolvePrimeSrc,
+  // NetMirror espeja el reproductor de netmirror.ltd / netmirror.film por
+  // TMDb (MP4/HLS directos con Referer); opt-in como sus hermanos H5.
+  netmirror: resolveNetmirror,
+  // CDA.pl: catálogo polaco con reproductor propio (src/hostextract.js).
+  // Condicional y opt-in, pero se suma solo cuando se pide audio polaco.
+  cdapl: resolveCdapl,
+  // Familia «WordPress latino + servidores» (src/latinowp.js): un motor, un
+  // perfil por sitio. Opt-in hasta tener reproducción verificada en vivo.
+  cine24h: resolveCine24h,
+  pelisforte: resolvePelisForte,
+  seriesflix: resolveSeriesFlix,
+  pelisflix: resolvePelisFlix,
+  cuevana2: resolveCuevana2,
 };
 
 // Alias histórico: muchos adaptadores y scripts importan este nombre.
@@ -125,6 +140,10 @@ export const DEFAULT_PROVIDER_IDS = [
   'vidprime', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
   'cinecalidad', 'pelis182', 'hackstore', 'vimeus', 'pelispanda', 'hdplay4u',
   'moviemaster', 'pelisplushd', 'repelis24',
+  // FlixLatam y PelisPedia se activaron por defecto a petición del usuario:
+  // comparten la familia Embed69 y sus reproductores ya tienen extractor
+  // propio (Ver docs/auditoria-embed69.md).
+  'flixlatam', 'pelispedia',
 ];
 
 // Proveedores implementados pero apagados por defecto. El selector de la web
@@ -132,9 +151,13 @@ export const DEFAULT_PROVIDER_IDS = [
 // otras configuraciones. SeriesMetro queda aquí porque la evidencia en vivo
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
-  'vestroiakr', 'bajeczki24', 'archiveorg', 'seriesmetro', 'fanpelis',
-  'flixlatam', 'primesrc', 'cuevanas3', 'pelisjuanita', 'pelispedia',
-  'netnaija', 'm2box', 'officialmoviebox',
+  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro', 'fanpelis',
+  'primesrc', 'cuevanas3', 'pelisjuanita',
+  'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
+  // Latinos/castellanos de la familia WordPress (rutas portadas de los
+  // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
+  // en vivo desde este repositorio, así que se activan a propósito.
+  'cine24h', 'pelisforte', 'seriesflix', 'pelisflix', 'cuevana2',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */

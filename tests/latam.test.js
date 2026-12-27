@@ -596,7 +596,7 @@ test('Vimeus película: embed vimeos Latino a HLS directo; subtitulado no se pid
     'vimeus.net/e/movie': (url) => (url.searchParams.get('view_key') ? html(VIMEUS_PAGE([
       { url: 'https://vimeos.net/embed-vmlat.html', lang: 'Latino - Ingles', quality: 'Dual 1080p', server: 'vimeos' },
       { url: 'https://vimeos.net/embed-vmsub.html', lang: 'Subtitulado', quality: '720p', server: 'vimeos' },
-      { url: 'https://ok.ru/videoembed/1', lang: 'Latino', quality: '720p', server: 'okru' },
+      { url: 'https://host-desconocido.example/e/1', lang: 'Latino', quality: '720p', server: 'desconocido' },
     ])) : html('', 404)),
     'vimeos.net/embed-vmlat.html': packEval('var links={"hls4":"https://cdnvm.example/hls/master.m3u8"};', ['https://cdnvm.example/hls/master.m3u8', 'hls4']),
     'vimeos.net/embed-vmsub.html': packEval('file:"https://cdnvm.example/sub.m3u8";', ['https://cdnvm.example/sub.m3u8', 'file']),
@@ -610,7 +610,7 @@ test('Vimeus película: embed vimeos Latino a HLS directo; subtitulado no se pid
   const pageCall = calls.find((c) => c.url.pathname === '/e/movie');
   assert.equal(pageCall.url.searchParams.get('imdb'), 'tt0137523');
   assert.ok(!calls.some((c) => String(c.url).includes('vmsub')), 'el subtitulado ni se pide');
-  assert.ok(!calls.some((c) => String(c.url).includes('ok.ru')), 'host sin extractor no se consulta');
+  assert.ok(!calls.some((c) => String(c.url).includes('host-desconocido')), 'host sin extractor no se consulta');
 });
 
 test('Vimeus: un embed que entrega DASH (.mpd) no se entrega aunque el host resuelva', async () => {

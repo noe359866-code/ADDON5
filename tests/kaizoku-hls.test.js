@@ -354,7 +354,8 @@ test('la ruta HTTP del add-on sirve el master y el audio inglés proxificados', 
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const resolved = await (await fetch(`${base}/stream/movie/tmdb%3A550.json`)).json();
-    const stream = resolved.streams.find((entry) => entry.name.startsWith('Kaizoku'));
+    // Con el halo activo el nombre empieza por «✦ »: el proveedor va dentro.
+    const stream = resolved.streams.find((entry) => String(entry.name).includes('Kaizoku'));
     assert.ok(stream);
     const masterResponse = await fetch(stream.url);
     assert.equal(masterResponse.status, 200);

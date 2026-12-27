@@ -259,7 +259,7 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true);
-    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers']);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers', 'halo', 'blocked']);
 
     // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
     const personal = await fetch(`${base}/${segment}/manifest.json`);
@@ -275,6 +275,8 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     assert.match(pageText, /id="cfg-languages"/);
     assert.match(pageText, /id="cfg-only-languages"/);
     assert.match(pageText, /id="cfg-providers"/);
+    assert.match(pageText, /id="cfg-halo"/);
+    assert.match(pageText, /<option value="full" selected data-i18n="cfgHaloFull">/);
 
     // Segmento basura: se ignora y el manifiesto sale sin personalizar.
     const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();
@@ -435,10 +437,12 @@ test('una configuración antigua con proveedores retirados restaura el primario 
       ? [{ name: '4movie', url: 'https://cdn.example/movie.m3u8' }]
       : [];
   };
+  // `seriesflix` ya no está retirado (volvió como condicional en src/latinowp.js),
+  // así que los nombres muertos de esta configuración antigua son los otros.
   const config = {
     languages: 'es',
     onlyLanguages: 'es',
-    providers: 'gnulahd,cuevana3k,homecine,poseidonhd,pelisplus,lamovie,centrepeliculas,megadede,sololatino,cinecalidad,pelis182,seriesflix',
+    providers: 'gnulahd,cuevana3k,homecine,poseidonhd,pelisplus,lamovie,centrepeliculas,megadede,sololatino,cinecalidad,pelis182,cuevana3',
   };
   const segment = encodeURIComponent(JSON.stringify(config));
   await withServer(async (base) => {
@@ -450,7 +454,7 @@ test('una configuración antigua con proveedores retirados restaura el primario 
     assert.equal(body.streams[0].url, 'https://cdn.example/movie.m3u8');
     assert.deepEqual(seen[0].providers, ['cuevana3k', 'homecine', 'poseidonhd', 'lamovie', 'megadede', 'cinecalidad', 'pelis182']);
     assert.ok(seen[0].strict.includes('4movie'), 'el primario de IMDb no se pierde por nombres antiguos');
-    for (const retired of ['pelisplus', 'centrepeliculas', 'sololatino', 'seriesflix']) {
+    for (const retired of ['pelisplus', 'centrepeliculas', 'sololatino', 'cuevana3']) {
       assert.ok(!seen[0].strict.includes(retired), `no se reactiva ${retired}`);
     }
     assert.deepEqual(seen[0].languages, ['es']);
