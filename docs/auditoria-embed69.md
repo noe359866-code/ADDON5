@@ -1,0 +1,120 @@
+# Auditoría: proveedores que usan Embed69
+
+Revisión de los cuatro proveedores del addon que dependen de Embed69, con lo que
+estaba mal, lo que se corrigió y lo que queda pendiente. Todo verificado con
+fixtures locales (`npm run verify`); **la disponibilidad real de los sitios no se
+puede probar desde este entorno**.
+
+## Quiénes son
+
+| Proveedor | Estado | Cómo llega a Embed69 |
+| --- | --- | --- |
+| `entrepeliculas` | activo por defecto | `https://entrepeliculasyseries.nz/vidurl/<imdb>[-<S>x<EE>]/` |
+| `megadede` | activo por defecto | `https://megadede.mobi/vidurl/<imdb>…` |
+| `flixlatam` | opcional | `/vidurl/` del sitio y `embed69.org/f/<suffix>/`; `embed.php?customid=<id>` se reescribe a `/f/<id>/` |
+| `pelispedia` | opcional | contenedores `embed69.(org\|moe\|com\|net)` y `xupalace.(org\|com)`, `/vidurl/`, `embed.php` |
+
+Cadena común: HTML con `LINK_CHALLENGE`+`LINK_SALT` (o PoW acotado) → clave
+AES-256-CBC → `let dataLink = [{video_language, sortedEmbeds:[{link,servername}]}]`
+→ token base64 `iv16+ciphertext` (a veces JWT-like `{link}`) → extractor del host.
+
+## Hallazgos y correcciones
+
+### 1. EntrePeliculas y MegaDede no sobrevivían a Anubis (corregido)
+
+`src/embed69.js` bajaba la página con `fetchText`. Cuando el CDN activa el reto
+Anubis, ese HTML no es un reproductor y el proveedor devolvía `[]` sin traza,
+mientras FlixLatam y PelisPedia ya usaban `fetchEmbed69Page` (cookies + PoW). Ahora
+la familia entera usa el mismo transporte; con el reto resuelto, el flujo sigue
+hasta el directo. Test: *«EntrePeliculas: reto Anubis resuelto (cookie +
+pass-challenge) en vez de devolver []»*.
+
+### 2. Referer fijo a un proveedor retirado (corregido)
+
+`resolveEmbed69Page` mandaba `Referer: https://sololatino.net/` — un proveedor que
+este repo ya retiró. Ahora el referer es el **origen de la propia página**
+(`embed69RefererOf`), con `EMBED69_REFERER` como override.
+
+### 3. Filtro de formato demasiado estrecho (corregido)
+
+`embed69LooksMedia` solo aceptaba `.m3u8`, `.mp4` o `/hls`. Se perdían MKV/WebM y
+HLS con token sin extensión. Ahora usa `formatOf`/`pathFormat` (misma evidencia que
+la política de entrega) y acepta `?format=hls`, `/hls/`.
+En la misma línea, FlixLatam y PelisPedia forzaban `allowedFormats: ['HLS','MP4']`
+en `extractLatinoEmbeds`; pasan al conjunto compatible del repo
+(`HLS, MP4, MKV, WEBM, M4V`).
+
+### 4. `/d/` se tomaba como descarga (corregido, afecta a todos los latinos)
+
+La regla de descarte incluía cualquier `/(d|get)/`. El reproductor de FileMoon es
+`filemoon.sx/d/<id>`, así que **se descartaban servidores válidos** en toda la
+familia latina. Ahora `isDownloadEmbed` (en `src/latino-common.js`) solo aplica la
+regla genérica a hosts que no son de vídeo; sigue descartando MediaFire, Mega,
+1fichier, Uptobox, Gofile, Pixeldrain y rutas `/download/`, `/descarga/`.
+EntrePeliculas/MegaDede delegan en esa misma función.
+
+### 5. Idioma: se perdían `CAST`, `SPA` y `Spanish` (corregido)
+
+`embed69Language` solo conocía `LAT`/`ESP`/`latino`/`castellano`/`espanol`. Un
+payload con `CAST`, `SPA`, `Spanish` o `Dual` se trataba como desconocido y no se
+pedía. Ahora se normalizan esas etiquetas y se descartan explícitamente
+subtitulado (`SUB`, `VOSE`, `Subtitulado`) y otros idiomas. `latinoLanguage`
+(compartido por el resto de latinos) gana `spa`.
+
+### 6. El castellano se quedaba sin probar (corregido)
+
+Con `MAX_EXTRACTS = 6` y corte por orden, una ficha con muchos servidores latinos
+agotaba el presupuesto antes de llegar al castellano. `balanceEmbed69Tasks`
+reparte los extractos entre idiomas (Latino primero, máximo 4 por idioma, tope 8).
+
+### 7. Espejos y `/f/` de Embed69 (nuevo)
+
+Los dominios de la familia se caen/incautan a menudo. Ahora la resolución prueba,
+en orden:
+
+1. los espejos configurados (`<BASE>_HOSTS`, coma) y la base (`<BASE>_BASE`);
+2. `EMBED69_BASE/f/<imdb>[-<S>x<EE>]/` como último recurso;
+3. para series, `1x02` y `1x2` (los sitios no son consistentes con el padding).
+
+También se acepta una **URL de reproductor pegada a mano**
+(`megadede:https://megadede.mobi/vidurl/tt0137523/`), sin pasar por Cinemeta.
+
+### 8. Duplicados entre proveedores (intencional, documentado)
+
+`stream-pipeline.js` deduplica por URL: si EntrePeliculas, MegaDede y FlixLatam
+publican el mismo directo, se entrega uno solo. Es deliberado (el usuario ve una
+lista corta, sin repetir reproductor), pero implica trabajo duplicado. No hay
+prioridad por proveedor; si algún día se quiere «quién gana», debe hacerse en el
+pipeline y no en cada proveedor.
+
+## Límites que se mantienen a propósito
+
+- `MAX_EXTRACTS = 8`, `MAX_STREAMS = 12`, `EMBED69_MAX_POW_DIFFICULTY = 4`,
+  `EMBED69_POW_BUDGET = 250000`: subir el presupuesto de PoW se come el deadline
+  del proveedor y deja sin streams a los demás.
+- El legado `dataLink` con dificultad > 4 devuelve `null` a propósito.
+- Solo se entregan medios directos verificados: nunca iframes, embeds ni enlaces
+  de descarga.
+
+## Variables de entorno
+
+| Variable | Por defecto | Uso |
+| --- | --- | --- |
+| `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | primera base del proveedor |
+| `ENTREPELICULAS_HOSTS` | — | espejos separados por coma (se prueban en orden) |
+| `MEGADEDE_BASE` | `https://megadede.mobi` | primera base del proveedor |
+| `MEGADEDE_HOSTS` | — | espejos separados por coma |
+| `EMBED69_BASE` | `https://embed69.org` | rail `/f/<imdb>/` de último recurso |
+| `EMBED69_REFERER` | origen de la página | override del `Referer` |
+
+## Cómo verificarlo en vivo
+
+No hay egress a los sitios desde el entorno de desarrollo. Para confirmarlo hace
+falta, desde una red normal:
+
+```bash
+curl -s http://127.0.0.1:7002/stream/movie/tt0137523.json \
+  | jq '[.streams[] | select(.name | test("EntrePeliculas|MegaDede"))]'
+```
+
+y repetir con `?providers=flixlatam,pelispedia` en `/[config]/stream/…`.

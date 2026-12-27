@@ -663,12 +663,18 @@ embeds—. Solo se resuelven los embeds Latino/Castellano. Base con `LAMOVIE_BAS
 
 **EntrePeliculas y MegaDede** (familia embed69): port de esencial-providers.
 Ambos resuelven por IMDb en su `/vidurl/<imdb>[-<s>x<ee>]/`; el medio sale de
-`embed69.org`.
+`embed69.org`. La página se baja con el transporte de `embed69-page.js` (cookies y
+reto Anubis resuelto sin navegador), el mismo que usan FlixLatam y PelisPedia.
 El payload `dataLink` trae los enlaces cifrados con AES-256-CBC (clave derivada del
 HTML: `SHA-256(LINK_CHALLENGE+LINK_SALT)` en el layout actual o PoW SHA-256 acotado en
-el legado; algunos enlaces llegan como JWT-like con `{link}`). Solo se aceptan
-`LAT`/`ESP`, se descartan los enlaces de descarga y el directo sale de los extractores
-de hosts. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE` y `EMBED69_BASE`.
+el legado; algunos enlaces llegan como JWT-like con `{link}`). Se aceptan las
+etiquetas Latino/Castellano (`LAT`, `LATAM`, `CAST`, `ESP`, `SPA`, `Dual`), se
+descartan subtitulado y descargas, y el directo sale de los extractores de hosts con
+formato compatible (HLS, MP4, MKV, WEBM, M4V). Si los dominios fallan se prueban los
+espejos de `ENTREPELICULAS_HOSTS`/`MEGADEDE_HOSTS` y, al final,
+`EMBED69_BASE/f/<imdb>/`. Bases con `ENTREPELICULAS_BASE`, `MEGADEDE_BASE` y
+`EMBED69_BASE`; `EMBED69_REFERER` sobreescribe el Referer (por defecto, el origen de
+la propia página). Detalle de la revisión en `docs/auditoria-embed69.md`.
 
 **CineCalidad**: la misma API `/wp-api/v1` que LaMovie sobre `cinecalidad.org`
 (blueprint de Master-HLS), con el mismo motor (score con umbral, episodios por
@@ -747,7 +753,7 @@ cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 
 **SeriesMetro** (`www3.seriesmetro.net`): opcional y apagado por defecto. Acepta IMDb/TMDb y slugs propios (`seriesmetro:el-club-de-la-lucha`, `seriesmetro:breaking-bad:1:1`). Busca la ficha de película/serie, valida título y año, consulta `admin-ajax` para elegir temporada/episodio y reconstruye las opciones con los parámetros publicados `trembed`, `trid` y `trtype`. Los iframes pasan por `hostextract`; solo se entregan HLS/MP4/MKV/WEBM/M4V verificables por el pipeline. Se excluye VOSE y las etiquetas ambiguas como `Lat / Cast / Sub`: no se inventa audio. La sonda histórica confirmó la cadena Latino de una película y un episodio, pero no verificó independientemente el contenido del audio ni Castellano/VOSE; por eso requiere activación explícita (`STREAM_PROVIDERS=…,seriesmetro` o el selector web). Base configurable con `SERIESMETRO_BASE`.
 
-**FanPelis y FlixLatam** son proveedores condicionales, no parte de `DEFAULT_PROVIDERS`. Se activan con `STREAM_PROVIDERS=…,fanpelis,flixlatam`, `?providers=fanpelis,flixlatam` o el selector web. Aceptan IMDb/TMDb, slugs y URLs propias, incluidos episodios (`fanpelis:tt0903747:1:1` y `flixlatam:tt0903747:1:1`). FanPelis sigue su API de fichas/episodios; FlixLatam sigue sus fichas y Embed69. Solo se entrega HLS/MP4 después de extraer y verificar un medio directo: no se devuelven otros formatos, metadatos, iframes, embeds ni enlaces de descarga. En FanPelis se permite explícitamente el guard de Vimeos (`#playback` → credencial `X-XVS-Playback`, conservando el host del grant); VideoApp y las descargas permanecen fuera. Las bases son configurables con `FANPELIS_BASE`, `FLIXLATAM_BASE` y `EMBED69_BASE`. La resolución en vivo debe confirmarse con una película y un episodio antes de dar por completa la integración.
+**FanPelis y FlixLatam** son proveedores condicionales, no parte de `DEFAULT_PROVIDERS`. Se activan con `STREAM_PROVIDERS=…,fanpelis,flixlatam`, `?providers=fanpelis,flixlatam` o el selector web. Aceptan IMDb/TMDb, slugs y URLs propias, incluidos episodios (`fanpelis:tt0903747:1:1` y `flixlatam:tt0903747:1:1`). FanPelis sigue su API de fichas/episodios; FlixLatam sigue sus fichas y Embed69. Solo se entrega un medio directo verificado y de formato compatible (HLS, MP4, MKV, WEBM, M4V) tras extraerlo: no se devuelven otros formatos, metadatos, iframes, embeds ni enlaces de descarga. En FanPelis se permite explícitamente el guard de Vimeos (`#playback` → credencial `X-XVS-Playback`, conservando el host del grant); VideoApp y las descargas permanecen fuera. Las bases son configurables con `FANPELIS_BASE`, `FLIXLATAM_BASE` y `EMBED69_BASE`. La resolución en vivo debe confirmarse con una película y un episodio antes de dar por completa la integración.
 
 **CuevanaS3, PelisJuanita y PelisPedia** son proveedores condicionales y opt-in, no parte de `DEFAULT_PROVIDERS`. Se activan con `STREAM_PROVIDERS=…,cuevanas3,pelisjuanita,pelispedia`, `?providers=…` o el selector web. CuevanaS3 (`src/cuevanas3.js`) acepta IDs, slug y URLs de película/serie, y lee `wp-api/v1/single`, el listado de episodios y `player`; PelisJuanita (`src/pelisjuanita.js`) acepta IDs, slugs y URLs y lee la ficha/`episodes?item_id=…`, seleccionando exactamente temporada y episodio (el `episodes:[]` de la ficha no se interpreta como catálogo vacío). PelisPedia (`src/pelispedia.js`) se registra ahora como proveedor condicional y conserva los alias `pelispedia:` y los dominios `.is` y `.mov`, con fallback de slug y episodios `#s2-e9`.
 
@@ -1095,7 +1101,10 @@ proxy no conserva ningún host reconocible.
 | `LAMOVIE_BASE` | `https://lamovie.org/wp-api/v1` | Base de la API de LaMovie |
 | `ENTREPELICULAS_BASE` | `https://entrepeliculasyseries.nz` | Base de EntrePeliculas |
 | `MEGADEDE_BASE` | `https://megadede.mobi` | Base de MegaDede |
-| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de EntrePeliculas y MegaDede |
+| `EMBED69_BASE` | `https://embed69.org` | Resolutor embed69 de EntrePeliculas y MegaDede (rail `/f/<imdb>/`) |
+| `EMBED69_REFERER` | origen de la página | Referer de las páginas embed69 |
+| `ENTREPELICULAS_HOSTS` | — | Espejos de EntrePeliculas (coma), se prueban en orden |
+| `MEGADEDE_HOSTS` | — | Espejos de MegaDede (coma), se prueban en orden |
 | `CINECALIDAD_BASE` | `https://cinecalidad.org/wp-api/v1` | Base de la API de CineCalidad |
 | `PELIS182_BASE` | `https://pelis182.net` | Base de Pelis182 |
 | `HACKSTORE_BASE` | `https://hackstore.mx/wp-api/v1` | Base de la API de Hackstore |

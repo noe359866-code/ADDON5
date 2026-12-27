@@ -2,9 +2,7 @@
 // usa como proveedor. Se aceptan IMDb/TMDb, slugs y URLs de fichas; el audio
 // debe estar declarado como latino/castellano y los hosts retirados se omiten.
 import { parsePrefixedId } from './genericids.js';
-import {
-  collectEmbed69Embeds, deriveEmbed69Key, extractEmbed69Payload,
-} from './embed69.js';
+import { collectEmbed69Embeds, deriveEmbed69Key, extractEmbed69Payload, embed69BaseOf } from './embed69.js';
 import { fetchEmbed69Page } from './embed69-page.js';
 import {
   extractLatinoEmbeds, isRetiredLatinHost, latinoLanguage, mergeTitleNames,
@@ -28,8 +26,9 @@ export function flixlatamBase(opts = {}) {
   return String(opts.flixlatamBase || opts.flixlatamBaseUrl || process.env.FLIXLATAM_BASE || process.env.FLIXLATAM_BASE_URL || DEFAULT_BASE).replace(/\/+$/, '');
 }
 
+/** Base de Embed69; la implementación vive en `embed69.js` para no divergir. */
 export function embed69Base(opts = {}) {
-  return String(opts.embed69Base || process.env.EMBED69_BASE || 'https://embed69.org').replace(/\/+$/, '');
+  return embed69BaseOf(opts);
 }
 
 function kindFromPath(path) {
@@ -202,7 +201,7 @@ async function resolvePlayerHtml(html, pageUrl, parsed, opts) {
   if (!tasks.length) return [];
   return extractLatinoEmbeds(tasks, {
     brand: 'FlixLatam', kind: parsed.kind, season: parsed.season, episode: parsed.episode,
-    referer: pageUrl, opts, allowVimeos: true, allowedFormats: ['HLS', 'MP4'],
+    referer: pageUrl, opts, allowVimeos: true,
   });
 }
 
