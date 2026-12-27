@@ -50,6 +50,32 @@ export const LATINOWP_SITES = {
     extract: 'pelisforte',
     defaultLang: 'Latino',
   },
+  // Mismo tema (TPost/MovieList + div.optns-bx con data-url en base64).
+  seriesflix: {
+    label: 'SeriesFlix',
+    brand: 'SeriesFlix',
+    bases: ['https://seriesflix.buzz', 'https://seriesflix.lat', 'https://seriesflix.space'],
+    search: '/?s=',
+    extract: 'optns',
+    defaultLang: 'Latino',
+  },
+  pelisflix: {
+    label: 'PelisFlix',
+    brand: 'PelisFlix',
+    bases: ['https://pelisflix.biz', 'https://pelisflix.casa', 'https://pelisflix.codes'],
+    search: '/?s=',
+    extract: 'optns',
+    defaultLang: 'Latino',
+  },
+  // Next.js: los servidores viven en el JSON embebido, no en el HTML.
+  cuevana2: {
+    label: 'Cuevana2',
+    brand: 'Cuevana2',
+    bases: ['https://www.cuevana2.run', 'https://cuevana2.biz'],
+    search: '/search?q=',
+    extract: 'next',
+    defaultLang: 'Latino',
+  },
 };
 
 /** Dominios (o bases) de un sitio, con override por entorno `SITIO_BASE`. */
@@ -180,7 +206,85 @@ export function playerEmbeds(html) {
   return out;
 }
 
-const EXTRACTORS = { cine24h: cine24hEmbeds, pelisforte: pelisforteEmbeds };
+/**
+ * Tema «TPost/MovieList» (SeriesFlix, PelisFlix): cada servidor es un
+ * `<li>` con `<div data-url="base64">` y el audio en el texto del propio
+ * `<li>` (LATINO / CASTELLANO / SUBTITULADO).
+ */
+export function optnsBxEmbeds(html) {
+  const text = String(html || '');
+  const out = [];
+  for (const chunk of text.split(/<li\b/i).slice(1)) {
+    const match = chunk.match(/data-url\s*=\s*["']([^"']+)["']/i);
+    if (!match) continue;
+    const url = cleanUrl(decodeBase64(match[1])) || cleanUrl(match[1]);
+    if (!url) continue;
+    out.push({ url, lang: latinowpLanguage(chunk.slice(0, 300)) });
+  }
+  return out;
+}
+
+/** Bloques JSON embebidos (Next.js y compañía): [{ json }]. */
+export function embeddedJsonBlobs(html) {
+  const blobs = [];
+  const text = String(html || '');
+  const push = (raw) => {
+    const value = String(raw || '').trim();
+    if (!value || !/^[[{]/.test(value)) return;
+    try { blobs.push(JSON.parse(value)); } catch { /* no era JSON */ }
+  };
+  for (const match of text.matchAll(/<script[^>]*type\s*=\s*["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi)) push(match[1]);
+  for (const match of text.matchAll(/<script[^>]*>[\s\S]{0,80}?(?:window\.__[A-Za-z0-9_]+__|__NEXT_DATA__|const\s+\w+|var\s+\w+)\s*=\s*([\s\S]*?);?\s*<\/script>/gi)) push(match[1]);
+  return blobs;
+}
+
+const EMBED_URL_KEYS = ['result', 'link', 'url', 'embed', 'file', 'src'];
+const SERVER_KEYS = ['cyberlocker', 'server', 'servername', 'host', 'provider'];
+
+/**
+ * Recorre el JSON buscando servidores: objeto con URL de embed y nombre de
+ * servidor. El audio se hereda de la clave que lo envuelve (`Latino`,
+ * `Castellano`, `Subtitulado`), que es como lo publican los sitios Next.js.
+ */
+function collectNextEmbeds(node, hint, out, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 14 || out.length >= 40) return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectNextEmbeds(item, hint, out, depth + 1);
+    return;
+  }
+  const urlKey = EMBED_URL_KEYS.find((key) => typeof node[key] === 'string' && /^https?:\/\/|^\/\//.test(node[key]));
+  const hasServer = SERVER_KEYS.some((key) => typeof node[key] === 'string' && node[key].trim());
+  if (urlKey && hasServer) {
+    const url = cleanUrl(node[urlKey]);
+    if (url) out.push({ url, lang: hint });
+  }
+  // El audio se hereda de la CLAVE que envuelve el servidor (`Latino: [...]`),
+  // no del objeto entero: si no, una lista con Latino y Subtitulado a la vez
+  // marcaría todo como subtitulado.
+  for (const key of Object.keys(node)) {
+    const detected = latinowpLanguage(key);
+    collectNextEmbeds(node[key], detected !== '' ? detected : hint, out, depth + 1);
+  }
+}
+
+/** Servidores del JSON de una ficha Next.js (Cuevana2). */
+export function nextJsonEmbeds(html) {
+  const out = [];
+  const seen = new Set();
+  for (const blob of embeddedJsonBlobs(html)) collectNextEmbeds(blob, '', out);
+  return out.filter((embed) => {
+    if (!embed.url || seen.has(embed.url)) return false;
+    seen.add(embed.url);
+    return true;
+  });
+}
+
+const EXTRACTORS = {
+  cine24h: cine24hEmbeds,
+  pelisforte: pelisforteEmbeds,
+  optns: optnsBxEmbeds,
+  next: nextJsonEmbeds,
+};
 
 /** Embeds de una ficha según el perfil del sitio (con respaldo genérico). */
 export function latinowpEmbeds(siteId, html) {
@@ -190,6 +294,11 @@ export function latinowpEmbeds(siteId, html) {
   // DooPlay: la mayoría de los temas latinos publican así los servidores.
   const dooplay = playerEmbeds(html);
   if (dooplay.length) return dooplay;
+  // Tema TPost/optns-bx y, por último, servidores escondidos en JSON.
+  const optns = optnsBxEmbeds(html);
+  if (optns.length) return optns;
+  const next = nextJsonEmbeds(html);
+  if (next.length) return next;
   // Respaldo: cualquier iframe cuyo host sea un reproductor conocido. No se
   // etiqueta el audio (queda el del perfil) porque el sitió no lo dijo.
   const fallback = [];
@@ -387,3 +496,6 @@ export function latinowpProvider(siteId) {
 
 export const resolveCine24h = latinowpProvider('cine24h');
 export const resolvePelisForte = latinowpProvider('pelisforte');
+export const resolveSeriesFlix = latinowpProvider('seriesflix');
+export const resolvePelisFlix = latinowpProvider('pelisflix');
+export const resolveCuevana2 = latinowpProvider('cuevana2');

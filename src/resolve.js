@@ -108,6 +108,18 @@ export function providerIdHints() {
       note: 'familia WordPress latina: con IMDb/TMDb busca por título y casa portada + ficha (pestañas LAT/ESP); con `cine24h:<slug>` o la URL de la ficha va directo',
     },
     {
+      provider: 'seriesflix',
+      note: 'series: IMDb/TMDb con temporada y episodio obligatorios (`seriesflix:tt0944947:1:2`); su buscador es WordPress y la ficha agrupa temporadas',
+    },
+    {
+      provider: 'pelisflix',
+      note: 'mismo tema que SeriesFlix; con IMDb/TMDb busca por título, con `pelisflix:<slug>` o URL de ficha va directo',
+    },
+    {
+      provider: 'cuevana2',
+      note: 'Next.js: los servidores y su audio están en el JSON de la ficha; acepta IMDb/TMDb, `cuevana2:<slug>` y la URL de su ficha',
+    },
+    {
       provider: 'pelisforte',
       note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
     },

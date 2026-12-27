@@ -4,8 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LATINOWP_SITES, cine24hEmbeds, latinowpBases, latinowpEmbeds, latinowpEpisodeLinks,
-  latinowpLanguage, pelisforteEmbeds, playerEmbeds, resolveLatinoWp,
+  LATINOWP_SITES, cine24hEmbeds, embeddedJsonBlobs, latinowpBases, latinowpEmbeds,
+  latinowpEpisodeLinks, latinowpLanguage, nextJsonEmbeds, optnsBxEmbeds, pelisforteEmbeds,
+  playerEmbeds, resolveLatinoWp,
 } from '../src/latinowp.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
 import { CONDITIONAL_PROVIDERS, PROVIDER_REGISTRY } from '../src/provider-registry.js';
@@ -154,8 +155,8 @@ test('latinowpBases: espejos del perfil y override por opción/entorno', () => {
 
 /* ------------------------------- Cableado -------------------------------- */
 
-test('los dos sitios entran como condicionales y con adaptador', () => {
-  for (const name of ['cine24h', 'pelisforte']) {
+test('los cinco sitios entran como condicionales y con adaptador', () => {
+  for (const name of ['cine24h', 'pelisforte', 'seriesflix', 'pelisflix', 'cuevana2']) {
     assert.equal(typeof PROVIDER_REGISTRY[name], 'function', name);
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
     assert.ok(CONDITIONAL_PROVIDERS.includes(name), `${name} debe ser opt-in`);
@@ -267,4 +268,97 @@ test('integración: el pipeline resuelve «cine24h:tt…» por el registro', asy
   assert.equal(streams.length, 1, JSON.stringify(streams));
   assert.match(streams[0].name, /Cine24h/);
   assert.match(streams[0].url, /high\.m3u8$/);
+});
+
+/* ------------------- Tema TPost/optns y sitios Next.js ------------------- */
+
+test('optnsBxEmbeds (SeriesFlix/PelisFlix): data-url base64 con audio del <li>', () => {
+  const lat = b64('https://filemoon.sx/e/sfLat');
+  const sub = b64('https://dood.li/e/sfSub');
+  const page = `<ul class="ListOptions">
+    <li class="optn"><div class="btn" data-url="${lat}"></div> HD LATINO FileMoon</li>
+    <li class="optn"><div class="btn" data-url="${sub}"></div> HD SUBTITULADO Dood</li>
+  </ul>`;
+  assert.deepEqual(optnsBxEmbeds(page), [
+    { url: 'https://filemoon.sx/e/sfLat', lang: 'Latino' },
+    { url: 'https://dood.li/e/sfSub', lang: null },
+  ]);
+});
+
+test('embeddedJsonBlobs: __NEXT_DATA__ y window.__X__ = {…}', () => {
+  const next = `<script id="__NEXT_DATA__" type="application/json">{"a":1}</script>`;
+  const win = `<script>window.__PLAYER__ = {"b":2};</script>`;
+  const bad = `<script id="__NEXT_DATA__" type="application/json">no-json</script>`;
+  assert.deepEqual(embeddedJsonBlobs(next), [{ a: 1 }]);
+  assert.deepEqual(embeddedJsonBlobs(win), [{ b: 2 }]);
+  assert.deepEqual(embeddedJsonBlobs(bad), []);
+});
+
+test('nextJsonEmbeds (Cuevana2): audio heredado de la clave que envuelve cada servidor', () => {
+  const payload = {
+    props: {
+      pageProps: {
+        detail: {
+          servers: {
+            Latino: [{ cyberlocker: 'FileMoon', result: 'https://filemoon.sx/e/lat' }],
+            Castellano: [{ cyberlocker: 'Dood', result: 'https://dood.li/e/cast' }],
+            Subtitulado: [{ cyberlocker: 'Voe', result: 'https://voe.sx/e/sub' }],
+          },
+        },
+      },
+    },
+  };
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`;
+  assert.deepEqual(nextJsonEmbeds(html), [
+    { url: 'https://filemoon.sx/e/lat', lang: 'Latino' },
+    { url: 'https://dood.li/e/cast', lang: 'Castellano' },
+    { url: 'https://voe.sx/e/sub', lang: null },
+  ]);
+});
+
+test('latinowpEmbeds: optns y JSON entran como respaldo de cualquier perfil', () => {
+  const optns = `<ul><li><div data-url="${b64('https://filemoon.sx/e/res')}"></div> HD CASTELLANO</li></ul>`;
+  assert.deepEqual(latinowpEmbeds('cine24h', optns), [{ url: 'https://filemoon.sx/e/res', lang: 'Castellano' }]);
+  const next = '<script type="application/json">{"Latino":[{"server":"x","result":"https://filemoon.sx/e/n"}]}</script>';
+  assert.deepEqual(latinowpEmbeds('cine24h', next), [{ url: 'https://filemoon.sx/e/n', lang: 'Latino' }]);
+});
+
+test('SeriesFlix: episodio por IMDb → ficha de serie → enlace del episodio → HLS', async () => {
+  const master = 'https://cdnfm.example/hls/sf/master.m3u8';
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
+    'seriesflix.buzz/': '<a href="https://seriesflix.buzz/serie/game-of-thrones/">Game of Thrones</a>',
+    'seriesflix.buzz/serie/game-of-thrones/': `
+      <a href="https://seriesflix.buzz/episodio/game-of-thrones-1x01/">1x01</a>
+      <a href="https://seriesflix.buzz/episodio/game-of-thrones-1x02/">1x02</a>`,
+    'seriesflix.buzz/episodio/game-of-thrones-1x02/': `<ul class="ListOptions">
+        <li class="optn"><div data-url="${b64('https://filemoon.sx/e/sfEp2')}"></div> HD LATINO FileMoon</li>
+      </ul>`,
+    'filemoon.sx/d/sfEp2': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnfm.example/hls/sf/master.m3u8': MASTER,
+  });
+  const streams = await resolveLatinoWp('seriesflix', 'series', 'seriesflix:tt0944947:1:2', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.match(streams[0].name, /SeriesFlix/);
+  assert.match(streams[0].title, /S01E02/);
+});
+
+test('Cuevana2: buscador propio (/search?q=) y servidor del JSON de Next.js', async () => {
+  const master = 'https://cdnfm.example/hls/c2/master.m3u8';
+  const payload = { props: { pageProps: { movie: { servers: {
+    Latino: [{ cyberlocker: 'FileMoon', result: 'https://filemoon.sx/e/c2lat' }],
+    Subtitulado: [{ cyberlocker: 'Voe', result: 'https://voe.sx/e/c2sub' }],
+  } } } } };
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'www.cuevana2.run/search': '<a href="https://www.cuevana2.run/pelicula/fight-club-1999">Fight Club (1999)</a>',
+    'www.cuevana2.run/pelicula/fight-club-1999': `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`,
+    'filemoon.sx/d/c2lat': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnfm.example/hls/c2/master.m3u8': MASTER,
+  });
+  const streams = await resolveLatinoWp('cuevana2', 'movie', 'cuevana2:tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.match(streams[0].name, /Cuevana2/);
+  assert.equal(streams[0].audioLanguage, 'es');
+  assert.ok(calls.some((call) => call.url.pathname === '/search'), 'usó /search?q=');
 });

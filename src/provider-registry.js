@@ -51,7 +51,7 @@ import { resolvePelisPedia } from './pelispedia.js';
 import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveNetmirror } from './netmirror.js';
-import { resolveCine24h, resolvePelisForte } from './latinowp.js';
+import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -113,6 +113,9 @@ export const PROVIDER_REGISTRY = {
   // perfil por sitio. Opt-in hasta tener reproducción verificada en vivo.
   cine24h: resolveCine24h,
   pelisforte: resolvePelisForte,
+  seriesflix: resolveSeriesFlix,
+  pelisflix: resolvePelisFlix,
+  cuevana2: resolveCuevana2,
 };
 
 // Alias histórico: muchos adaptadores y scripts importan este nombre.
@@ -147,7 +150,7 @@ export const CONDITIONAL_PROVIDERS = [
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
   // en vivo desde este repositorio, así que se activan a propósito.
-  'cine24h', 'pelisforte',
+  'cine24h', 'pelisforte', 'seriesflix', 'pelisflix', 'cuevana2',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */
