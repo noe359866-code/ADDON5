@@ -18,7 +18,7 @@
   const normalize = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const read = (key, fallback) => { try { const value = JSON.parse(localStorage.getItem(`flixlatam:${key}`)); return value ?? fallback; } catch { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(`flixlatam:${key}`, JSON.stringify(value)); } catch { /* private mode */ } };
-  const defaults = { light: true, compact: false, motion: true, disabled: false };
+  const defaults = { light: false, compact: false, motion: true, disabled: false };
   const stored = read('settings', {});
   const settings = { ...defaults, ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}) };
   const storedFavorites = read('favorites', []);
@@ -65,6 +65,9 @@
     { id: 'cinesrc', name: 'CineSrc', initials: 'C', color: 'violet', status: 'active', label: 'Activo', description: 'Extractor directo: token de telemetría + server action de Next.js del reproductor.', formats: ['HLS', 'MP4', 'MKV'], example: 'cinesrc:278' },
     { id: 'oneflow', name: '1Flow', initials: '1', color: 'cyan', status: 'active', label: 'Activo', description: 'IDs TMDb; ciudades de wecollege y servidores peak/dcloud.', formats: ['HLS'], example: '1flow:278' },
     { id: 'moviebox', name: 'MovieBox', initials: 'M', color: 'cyan', status: 'active', label: 'Activo', description: 'movieboxonline.net: búsqueda por título y MP4360P–1080P con Referer.', formats: ['MP4'], example: 'tt0133093' },
+    { id: 'netnaija', name: 'Netnaija', initials: 'N', color: 'green', status: 'conditional', label: 'Condicional', description: 'netnaija.film: IMDb o ficha /movieDetail|/detail; activación opt-in y sólo HLS/MP4 reales.', formats: ['HLS', 'MP4'], example: 'netnaija:tt0133093' },
+    { id: 'm2box', name: 'M2Box', initials: 'M2', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'm2box.org: IMDb o ficha /detail|/movies; activación opt-in con Referer propio.', formats: ['HLS', 'MP4'], example: 'm2box:tt0133093' },
+    { id: 'officialmoviebox', name: 'OfficialMovieBox', initials: 'OMB', color: 'orange', status: 'conditional', label: 'Condicional', description: 'officialmoviebox.com: IMDb o ficha /moviesDetail|/movies; activación opt-in.', formats: ['HLS', 'MP4'], example: 'officialmoviebox:tt0133093' },
     { id: 'uniquestream', name: 'UniqueStream', initials: 'U', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Anime; requiere enlaces o IDs propios y puede necesitar relay.', formats: ['HLS'], example: 'uniquestream:series:C5goYEDN' },
     { id: 'cuevana3k', name: 'Cuevana3K', initials: 'C', color: 'violet', status: 'active', label: 'Activo', description: 'Latino/Castellano por título (IMDb); embeds FileMoon/Dood y reproductores externos.', formats: ['HLS', 'MP4', 'Embed'], example: 'tt0137523' },
     { id: 'homecine', name: 'HomeCine', initials: 'H', color: 'cyan', status: 'active', label: 'Activo', description: 'Latino/Castellano por título (IMDb); iframes Fastream/FileMoon de sus pestañas.', formats: ['HLS', 'MP4', 'Embed'], example: 'tt0137523' },
@@ -90,6 +93,9 @@
     { id: 'seriesmetro', name: 'SeriesMetro', initials: 'SM', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'Latino/Castellano por título o slug: ficha DooPlay → Fastream/HLS. Activación opt-in; el audio no está verificado de forma independiente.', formats: ['HLS', 'MP4'], example: 'seriesmetro:el-club-de-la-lucha' },
     { id: 'fanpelis', name: 'FanPelis', initials: 'FP', color: 'violet', status: 'conditional', label: 'Condicional', description: 'fanpelis.to: IMDb/TMDb, slug o URL de película y episodio. Se activa explícitamente; solo entrega HLS/MP4 extraíbles, nunca embeds ni descargas.', formats: ['HLS', 'MP4'], example: 'fanpelis:tt0133093' },
     { id: 'flixlatam', name: 'FlixLatam', initials: 'FL', color: 'orange', status: 'conditional', label: 'Condicional', description: 'flixlatam.com: IMDb/TMDb, slug o URL de película y episodio. Activación opt-in; Embed69/hosts se resuelven a HLS/MP4 directos, sin entregar embeds.', formats: ['HLS', 'MP4'], example: 'flixlatam:tt0137523' },
+    { id: 'cuevanas3', name: 'CuevanaS3', initials: 'C3', color: 'cyan', status: 'conditional', label: 'Condicional', description: 'cuevanas3.pro: IDs, slug o URL de película/serie. Activación opt-in; sólo HLS/MP4 extraídos, nunca player.php, descargas ni VideoApp.', formats: ['HLS', 'MP4'], example: 'cuevanas3:tt0137523' },
+    { id: 'pelisjuanita', name: 'PelisJuanita', initials: 'PJ', color: 'violet', status: 'conditional', label: 'Condicional', description: 'pelisjuanita.org: IDs, slug o URL y episodios exactos. Activación opt-in; sólo HLS/MP4 directos, sin VideoApp ni embeds.', formats: ['HLS', 'MP4'], example: 'pelisjuanita:tt0137523' },
+    { id: 'pelispedia', name: 'PelisPedia', initials: 'PP', color: 'orange', status: 'conditional', label: 'Condicional', description: 'pelispedia.is y .mov: IDs, slug, URL, episodios y hash. Activación opt-in; Trembed/Embed69 resueltos a HLS/MP4, sin wrappers.', formats: ['HLS', 'MP4'], example: 'pelispedia:tt0133093' },
     { id: 'bikiniflix', name: 'Bikiniflix', initials: 'BI', color: 'rose', status: 'active', label: 'Activo', description: 'HLS adaptativo por título, año e IMDb desde su API de media (media.bikiniflix.xyz), con subtítulos del sitio.', formats: ['HLS'], example: 'tt15239678' },
     { id: 'pelisplushd', name: 'PelisPlusHD', initials: 'PPH', color: 'sky', status: 'active', label: 'Activo', description: 'Clon de PelisPlus: buscador propio, ficha con reproductor en base64 y HLS del CDN de nupload con Referer.', formats: ['HLS'], example: 'tt0133093' },
     { id: 'repelis24', name: 'RePelis24', initials: 'RP24', color: 'indigo', status: 'active', label: 'Activo', description: 'WordPress DooPlay: búsqueda REST, reproductores por admin-ajax y HLS de nupload con Referer.', formats: ['HLS'], example: 'tt0133093' },
@@ -97,6 +103,7 @@
     { id: 'hdplay4u', name: 'HDPlay4u', initials: 'HP4', color: 'teal', status: 'active', label: 'Activo', description: 'Catálogo por IMDb con audio inglés, hindi, tamil, telugu y malayalam: HLS de su CDN con Referer del sitio.', formats: ['HLS'], example: 'tt38686316' },
     { id: 'vestroiakr', name: 'Vestroia', initials: 'VK', color: 'rose', status: 'conditional', label: 'Condicional', description: 'Blog polaco de Blogspot: feed con el HTML del post y reproductores Byse/FileMoon. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'vestroiakr:kevin-sam-w-domu-1990' },
     { id: 'bajeczki24', name: 'Bajeczki24', initials: 'B24', color: 'pink', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco por slug o URL de ficha; reproductor Byse. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'bajeczki24:kevin-sam-w-domu' },
+    { id: 'archiveorg', name: 'Archive.org', initials: 'IA', color: 'orange', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco de Archive.org con licencia declarada: IDs propios o título/año exacto. Opt-in; solo MP4/MKV directos.', formats: ['MP4', 'MKV'], example: 'archiveorg:polski-film-pan-tadeusz-1928' },
     { id: 'maxvod', name: 'MaxVOD', initials: 'MV', color: 'violet', status: 'disabled', label: 'No activo', description: 'Su reproducción exige cuenta («Dostęp tylko dla zalogowanych»): no se verificaron medios públicos.', formats: ['Sin medios'], example: '' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -151,7 +158,7 @@
     $('theme-toggle').replaceChildren(icon(settings.light ? 'moon' : 'sun'));
     $('theme-toggle').setAttribute('aria-label', settings.light ? t('themeDark') : t('themeLight'));
     $('theme-toggle').setAttribute('title', settings.light ? t('themeDark') : t('themeLight'));
-    document.querySelector('meta[name="theme-color"]').content = settings.light ? '#f8fafc' : '#0b1220';
+    document.querySelector('meta[name="theme-color"]').content = settings.light ? '#faf7f2' : '#0c0a09';
     save('settings', settings);
   }
 
@@ -249,7 +256,7 @@
     // URL primero: «https:» también casa el patrón de alias y antes cualquier
     // enlace se quedaba sin fuente detectada (un host nuevo no estaba en la lista,
     // así que su botón de prueba siempre fallaba con «fuente no coinciden»).
-    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|movieboxonline\.net|7movies\.(?:mn|la|fyi)|cuevana3k\.pro|homecine\.to|unlimplay\.com|cinejoy\.pk|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|lamovie\.org|pelispanda\.org|entrepeliculasyseries\.nz|megadede\.mobi|embed69\.org|cinecalidad\.(?:org|am)|pelis182\.net|hackstore\.mx|vimeus\.net|seriesmetro\.net|hdplay4u\.(?:tv|net)|(?:demo\.)?moviemaster\.lat|pelisplushd\d*\.(?:ws|bz|la)|repelis24\.(?:pm|tf|ing|li|de)|vestroiakr\.blogspot\.com|bajeczki24\.pl)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
+    if (/^https?:\/\//i.test(value) || /^(?:www3?\.)?(?:4movie\.in|cinemaos\.live|svstream\.cc|cyneva\.space|anime\.uniquestream\.net|movy\.(?:sc|sx)|cinesrc\.st|1flow\.st|movieboxonline\.net|netnaija\.film|m2box\.org|officialmoviebox\.com|7movies\.(?:mn|la|fyi)|cuevana3k\.pro|cuevanas3\.pro|pelisjuanita\.org|pelispedia\.(?:is|mov)|homecine\.to|unlimplay\.com|cinejoy\.pk|kaizoku\.site|framextv\.app|mapple\.fun|moanatv\.live|vidsrc(?:me)?\.(?:ru|to|pm|su|io|me)|vid-src\.top|poseidonhd2\.co|lamovie\.org|pelispanda\.org|entrepeliculasyseries\.nz|megadede\.mobi|embed69\.org|cinecalidad\.(?:org|am)|pelis182\.net|hackstore\.mx|vimeus\.net|seriesmetro\.net|hdplay4u\.(?:tv|net)|(?:demo\.)?moviemaster\.lat|pelisplushd\d*\.(?:ws|bz|la)|repelis24\.(?:pm|tf|ing|li|de)|vestroiakr\.blogspot\.com|bajeczki24\.pl)(?:[/?#]|$)/i.test(value) || /^(?:[a-z0-9-]+\.)?(?:gnulahd|gnula)\.nu(?:[/?#]|$)/i.test(value)) {
       try {
         const host = new URL(value.startsWith('http') ? value : `https://${value}`).hostname.replace(/^www\./, '');
         if (host === '4movie.in') return '4movie'; if (host === 'cinemaos.live') return 'cinemaos'; if (host === 'svstream.cc') return 'svstream'; if (host === 'cyneva.space') return 'cyneva';
@@ -257,8 +264,14 @@
         if (host === 'movy.sc' || host === 'movy.sx') return 'movy'; if (host === 'cinesrc.st') return 'cinesrc';
         if (host === '1flow.st') return 'oneflow';
         if (host === 'movieboxonline.net') return 'moviebox';
+        if (host === 'netnaija.film' || host.endsWith('.netnaija.film')) return 'netnaija';
+        if (host === 'm2box.org' || host.endsWith('.m2box.org')) return 'm2box';
+        if (host === 'officialmoviebox.com' || host.endsWith('.officialmoviebox.com')) return 'officialmoviebox';
         if (host === '7movies.mn' || host === '7movies.la' || host === '7movies.fyi') return 'sevenmovies';
         if (host === 'cuevana3k.pro' || host.endsWith('.cuevana3k.pro')) return 'cuevana3k';
+        if (host === 'cuevanas3.pro' || host.endsWith('.cuevanas3.pro')) return 'cuevanas3';
+        if (host === 'pelisjuanita.org' || host.endsWith('.pelisjuanita.org')) return 'pelisjuanita';
+        if (host === 'pelispedia.is' || host === 'pelispedia.mov' || host.endsWith('.pelispedia.is') || host.endsWith('.pelispedia.mov')) return 'pelispedia';
         if (host === 'homecine.to' || host.endsWith('.homecine.to')) return 'homecine';
         if (host === 'cuevana3.is' || host.endsWith('.cuevana3.is')) return 'cuevana';
         if (host === 'unlimplay.com' || host.endsWith('.unlimplay.com')) return 'unlimplay';
@@ -305,11 +318,14 @@
     // lo elegido al teclear: formatTarget avisa si la fuente elegida no
     // acepta IMDb, en vez de cambiarla en silencio a 4movie.
     if (provider) $('resolver-provider').value = ['ghostflix', 'youplex'].includes(provider) ? 'auto' : provider;
-    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|):(?:movie:|tv:|series:|show:|tmdb:)?\d+|(?:vestroiakr|bajeczki24|seriesmetro):[^:]+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)(?:\/)?$/i);
+    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|):(?:movie:|tv:|series:|show:|tmdb:)?\d+|(?:vestroiakr|bajeczki24|seriesmetro|cuevanas3|pelisjuanita|pelispedia|netnaija|m2box|officialmoviebox|fanpelis|flixlatam):[^:]+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)(?:\/)?$/i);
     if (!episode && /^https?:/i.test(raw)) {
       try {
         const url = new URL(raw);
-        episode = url.pathname.match(/\/(?:season-)?(\d+)\/(?:episode-)?(\d+)\/?$/i) || url.pathname.match(/season-(\d+).*?episode-(\d+)/i);
+        episode = url.pathname.match(/\/(?:season-)?(\d+)\/(?:episode-)?(\d+)\/?$/i)
+          || url.pathname.match(/season-(\d+).*?episode-(\d+)/i)
+          || url.pathname.match(/\/(\d+)x(\d+)\/?$/i)
+          || url.hash.match(/^#s(\d+)-e(\d+)$/i);
         if (!episode) { const season = url.searchParams.get('season') || url.searchParams.get('s'); const ep = url.searchParams.get('episode') || url.searchParams.get('e'); if (season !== null && ep !== null) episode = [null, season, ep]; }
       } catch { /* invalid URL */ }
     }
@@ -336,7 +352,7 @@
   // MovieBox y DramaHQ buscan por título y necesitan un tt… o slug/URL propios.
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
-    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', moviemaster: 'tmdb:', pelisplushd: 'tmdb:', repelis24: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', seriesmetro: 'seriesmetro:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:',
+    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', cuevanas3: 'cuevanas3:', pelisjuanita: 'pelisjuanita:', pelispedia: 'pelispedia:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', moviemaster: 'tmdb:', pelisplushd: 'tmdb:', repelis24: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', seriesmetro: 'seriesmetro:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 
@@ -344,6 +360,7 @@
     if (provider === 'uniquestream') throw new Error(t('errUniqTmdb'));
     if (provider === 'gnulahd') throw new Error(t('errGnuTmdb'));
     if (provider === 'moviebox') throw new Error(t('errMovieboxImdb'));
+    if (['netnaija', 'm2box', 'officialmoviebox'].includes(provider)) throw new Error(t('errH5Imdb'));
     return `${NUMERIC_PREFIX[provider] || '4movie:'}${digits}`;
   }
 
@@ -358,10 +375,13 @@
     if (/^https?:\/\//i.test(raw)) {
       let url;
       try { url = new URL(raw); } catch { throw new Error(t('errInvalidLink')); }
-      // Episodio por query solo donde el parser lo lee; GnulaHD, DramaHQ y
-      // UniqueStream ya llevan temporada/episodio en la ruta.
+      // Episodio por query sólo donde el parser lo lee. Los tres adaptadores
+      // nuevos también aceptan season/episode en la URL de una ficha.
       const queryEpisode = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'sevenmovies', 'movy', 'cinesrc', 'oneflow'].includes(known);
-      if (type === 'series' && queryEpisode && !/\/\d+\/\d+\/?$/.test(url.pathname) && !url.searchParams.has('season') && !url.searchParams.has('s')) {
+      const ownEpisode = ['cuevanas3', 'pelisjuanita', 'pelispedia', 'netnaija', 'm2box', 'officialmoviebox'].includes(known);
+      const pathEpisode = /\/\d+\/\d+\/?$|\/\d+x\d+\/?$|temporada[-_\/ ]+\d+/i.test(url.pathname);
+      const ownHashEpisode = ownEpisode && /^#s\d+-e\d+$/i.test(url.hash);
+      if (type === 'series' && (queryEpisode || ownEpisode) && !pathEpisode && !ownHashEpisode && !url.searchParams.has('season') && !url.searchParams.has('s')) {
         url.searchParams.set('season', $('resolver-season').value);
         url.searchParams.set('episode', $('resolver-episode').value);
       }
@@ -371,8 +391,8 @@
     // con la fuente elegida (el servidor también lo hace al resolver).
     const aliasParts = raw.match(/^([A-Za-z0-9][A-Za-z0-9-]*):([\s\S]*)$/);
     if (aliasParts) raw = `${aliasParts[1].toLowerCase()}:${aliasParts[2]}`;
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
-    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|netnaija|m2box|officialmoviebox|cuevana3k|cuevanas3|pelisjuanita|pelispedia|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):movie:/i.test(raw) && type === 'series') throw new Error(t('errIdIsMovie'));
+    if (/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|netnaija|m2box|officialmoviebox|cuevana3k|cuevanas3|pelisjuanita|pelispedia|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):(?:tv|series|show):/i.test(raw) && type === 'movie') throw new Error(t('errIdIsSeries'));
     // IMDb suelto (con o sin episodio): el servidor lo lleva a 4movie y al
     // fan-out (Cinemeta cubre TungTube, MovieBox, MP4Hydra, DramaHQ…).
     if (/^tt\d{6,12}(?::\d+:\d+)?$/i.test(raw)) {
@@ -384,7 +404,7 @@
     // Alias explícito de otra fuente numérica → se conserva el número TMDb
     // (y el episodio si venía) con el prefijo que acepta la fuente elegida.
     if (known && known !== provider && provider !== 'auto') {
-      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|cuevana3k|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
+      const numeric = raw.match(/^(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox|netnaija|m2box|officialmoviebox|cuevana3k|cuevanas3|pelisjuanita|pelispedia|homecine|vidsrc|unlimplay|cinejoy|kaizoku|framextv|mapple|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|seriesmetro|vestroiakr|bajeczki24):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,12})((?::\d+:\d+)?)$/i);
       if (numeric && TMDB_SOURCES.includes(provider)) raw = `${numericTarget(provider, numeric[1])}${numeric[2]}`;
       else if (numeric) raw = numericTarget(provider, numeric[1]); // lanza el aviso claro de esa fuente
       else throw new Error(t('errMismatch'));
@@ -404,6 +424,7 @@
       if (/^uniquestream:(?:watch|episode|movie):/i.test(raw)) throw new Error(t('errUniqEpisode'));
       if (/^uniquestream:series:[^:]+$/i.test(raw)) raw += `:${season}:${episode}`;
       else if (/^(?:tt\d{6,12}|[a-z0-9][a-z0-9-]*:(?:(?:movie|tv|series|show|tmdb):)?(?:\d{1,12}|tt\d{6,12}))$/i.test(raw) && !/:\d+:\d+$/.test(raw)) raw += `:${season}:${episode}`;
+      else if (/^(?:cuevanas3|pelisjuanita|pelispedia|netnaija|m2box|officialmoviebox|fanpelis|flixlatam):[^:]+$/i.test(raw) && !/:\d+:\d+$/.test(raw)) raw += `:${season}:${episode}`;
       else if (/^gnulahd:(.+)$/i.test(raw) && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
       else if (!raw.includes(':') && !/-\d+x\d+$/i.test(raw)) raw += `-${season}x${episode}`;
     }

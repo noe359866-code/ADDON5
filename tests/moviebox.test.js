@@ -253,7 +253,7 @@ test('el JWT se cachea entre resoluciones', async () => {
 
 test('IDs TMDb/ajenos y proveedor desactivado no tocan la red', async () => {
   resetMovieBoxAuth();
-  for (const id of ['tmdb:278', 'gnulahd:x', 'basura', 'https://mp4hydra.org/watch/y']) {
+  for (const id of ['tmdb:278', 'moviebox:278', 'gnulahd:x', 'basura', 'https://mp4hydra.org/watch/y']) {
     const { calls, fetchImpl } = router({});
     assert.deepEqual(await resolveMovieBox('movie', id, { fetchImpl }), [], id);
     assert.equal(calls.length, 0, `sin fetch para ${id}`);

@@ -9,7 +9,9 @@
 // El HTML se parsea sin ejecutar JavaScript. Las URLs se limitan al origen del
 // sitio para los wrappers y se pasan por la guarda SSRF del cliente HTTP.
 import { extractHostStream } from './hostextract.js';
-import { latinoDirectStream } from './latino-common.js';
+import { extractLatinoEmbeds, latinoDirectStream, latinoLanguage } from './latino-common.js';
+import { embed69TasksFromHtml } from './flixlatam.js';
+import { fetchEmbed69Page } from './embed69-page.js';
 import { parsePrefixedId } from './genericids.js';
 import { fetchText, postForm } from './http.js';
 import {
@@ -19,6 +21,9 @@ import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js'
 import { titleSearchVariants } from './latino-common.js';
 
 export const PELISPEDIA_DEFAULT_BASE = 'https://pelispedia.is';
+export const PELISPEDIA_MOV_DEFAULT_BASE = 'https://pelispedia.mov';
+const PELISPEDIA_HOSTS = new Set(['pelispedia.is', 'pelispedia.mov']);
+const EMBED69_HOST_RE = /^(?:www\.)?(?:embed69\.(?:org|moe|com|net)|xupalace\.(?:org|com))$/i;
 const MAX_OPTIONS = 6;
 const MAX_STREAMS = 6;
 const MAX_CANDIDATES = 4;
@@ -44,6 +49,25 @@ export function pelispediaBase(opts = {}) {
   } catch {
     return PELISPEDIA_DEFAULT_BASE;
   }
+}
+
+/**
+ * Bases que puede probar el proveedor. Sin configuración se conservan `.is`
+ * y se añade `.mov`; una base concreta (o PELISPEDIA_BASES) limita la resolución
+ * a las bases elegidas, útil para despliegues y para las pruebas aisladas.
+ */
+export function pelispediaBases(opts = {}) {
+  const configured = opts.pelispediaBases || process.env.PELISPEDIA_BASES;
+  if (configured) {
+    const values = Array.isArray(configured) ? configured : String(configured).split(',');
+    const bases = values.map((value) => String(value || '').trim()).filter(Boolean)
+      .map((value) => pelispediaBase({ ...opts, pelispediaBase: value }));
+    return [...new Set(bases)];
+  }
+  const explicit = opts.pelispediaBase || opts.pelispediaBaseUrl || process.env.PELISPEDIA_BASE;
+  if (explicit) return [pelispediaBase(opts)];
+  const mov = opts.pelispediaMovBase || process.env.PELISPEDIA_MOV_BASE || PELISPEDIA_MOV_DEFAULT_BASE;
+  return [PELISPEDIA_DEFAULT_BASE, pelispediaBase({ ...opts, pelispediaBase: mov })];
 }
 
 function decodeHtml(value) {
@@ -109,35 +133,40 @@ function positiveNumber(value, allowZero = false) {
 
 function pathKind(pathname) {
   const path = String(pathname || '').replace(/\/+$/, '') || '/';
-  let match = path.match(/^\/(?:pelicula|peliculas)\/([^/]+)\/?$/i);
-  if (match) return { kind: 'movie', slug: match[1], section: 'pelicula' };
+  let match = path.match(/^\/(pelicula|peliculas)\/([^/]+)\/?$/i);
+  if (match) return { kind: 'movie', slug: match[2], section: match[1].toLowerCase() };
   match = path.match(/^\/capitulo\/([^/]+)\/?$/i);
   if (match) return { kind: 'series', slug: match[1], section: 'capitulo' };
-  match = path.match(/^\/serie\/([^/]+)(?:\/temporada\/(\d+)\/capitulo\/(\d+))?\/?$/i);
+  match = path.match(/^\/(serie|series|anime|animes)\/([^/]+)(?:\/temporada\/(\d+)\/capitulo\/(\d+))?\/?$/i);
   if (match) return {
-    kind: 'series', slug: match[1], section: 'serie',
-    ...(match[2] ? { season: Number(match[2]), episode: Number(match[3]) } : {}),
+    kind: 'series', slug: match[2], section: match[1].toLowerCase(),
+    ...(match[3] ? { season: Number(match[3]), episode: Number(match[4]) } : {}),
   };
   return null;
 }
 
 function episodeNumbers(value) {
   const text = String(value || '');
-  let match = text.match(/temporada[-_\/ ]+(\d+)[-_\/ ]+capitulo[-_\/ ]+(\d+)/i);
+  let match = text.match(/^#?s(\d{1,4})-e(\d{1,4})$/i);
+  if (match) return { season: Number(match[1]), episode: Number(match[2]) };
+  match = text.match(/^#?(\d{1,4})x(\d{1,4})$/i);
+  if (match) return { season: Number(match[1]), episode: Number(match[2]) };
+  match = text.match(/temporada[-_\/ ]+(\d+)[-_\/ ]+capitulo[-_\/ ]+(\d+)/i);
   if (match) return { season: Number(match[1]), episode: Number(match[2]) };
   match = text.match(/(\d+)\s*x\s*(\d+)/i);
   if (match) return { season: Number(match[1]), episode: Number(match[2]) };
   return null;
 }
 
-/** URL propia → ficha o episodio exacto; otros dominios no se aceptan. */
+/** URL propia de `.is` o `.mov` → ficha o episodio exacto. */
 export function parsePelisPediaUrl(raw, type) {
   let value = String(raw || '').trim();
-  if (/^(?:www\.)?pelispedia\.is(?:[/?#]|$)/i.test(value)) value = `https://${value}`;
+  if (/^(?:www\.)?pelispedia\.(?:is|mov)(?:[/?#]|$)/i.test(value)) value = `https://${value}`;
   if (!/^https?:\/\//i.test(value)) return null;
   let url;
   try { url = new URL(value); } catch { return null; }
-  if (!['pelispedia.is', 'www.pelispedia.is'].includes(url.hostname.toLowerCase())) return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (!PELISPEDIA_HOSTS.has(host)) return null;
   if (isDownloadUrl(url.href)) return null;
   const path = pathKind(url.pathname);
   if (!path || (type === 'series' ? path.kind !== 'series' : path.kind !== 'movie')) return null;
@@ -148,12 +177,13 @@ export function parsePelisPediaUrl(raw, type) {
   if (path.section === 'capitulo') {
     const numbers = episodeNumbers(url.pathname);
     if (numbers) ({ season, episode } = numbers);
+  }
+  if (path.kind === 'series') {
+    const hashNumbers = episodeNumbers(url.hash);
+    if (hashNumbers) ({ season, episode } = hashNumbers);
     if (season == null) season = seasonQuery;
     if (episode == null) episode = episodeQuery;
-  } else if (path.kind === 'series') {
-    season = seasonQuery;
-    episode = episodeQuery;
-  }
+  } else if (episodeNumbers(url.hash)) return null;
   if (path.kind === 'series' && (season == null || episode == null)) return null;
   if (path.kind === 'movie' && (season != null || episode != null)) return null;
   return { slug: path.slug, kind: path.kind, season, episode, prefixed: false, url: url.href };
@@ -161,7 +191,7 @@ export function parsePelisPediaUrl(raw, type) {
 
 export function parsePelisPediaTarget(raw, type) {
   const value = String(raw || '').trim();
-  if (/^(?:https?:\/\/|(?:www\.)?pelispedia\.is(?:[/?#]|$))/i.test(value)) {
+  if (/^(?:https?:\/\/|(?:www\.)?pelispedia\.(?:is|mov)(?:[/?#]|$))/i.test(value)) {
     return parsePelisPediaUrl(value, type);
   }
   return parsePrefixedId(value, type, 'pelispedia');
@@ -344,6 +374,85 @@ export function parsePelisPediaOptions(html, base = PELISPEDIA_DEFAULT_BASE) {
   return options;
 }
 
+function languageMarkers(html) {
+  const source = String(html || '');
+  const markers = [];
+  for (const match of source.matchAll(/\bdata-(?:lang|language|idioma)\s*=\s*["']([^"']+)["']/gi)) {
+    markers.push({ index: match.index, value: match[1] });
+  }
+  for (const match of source.matchAll(/embed69\.(?:org|moe|com|net)\/static\/lang\/(LAT|ESP|SUB)(?:\.png)?/gi)) {
+    markers.push({ index: match.index, value: match[1] });
+  }
+  return markers.sort((a, b) => a.index - b.index);
+}
+
+function markerLanguage(value) {
+  const text = String(value || '');
+  if (/\b(?:sub|vose|subtitulado)\b/i.test(text) && !/dual|latino|castellano|espanol/i.test(text)) return null;
+  return pelispediaLanguage(text);
+}
+
+function pageLanguage(html) {
+  const markers = languageMarkers(html);
+  const languages = new Set(markers.map((marker) => markerLanguage(marker.value)).filter(Boolean));
+  if (languages.size === 1 && !markers.some((marker) => /\b(?:sub|vose)\b/i.test(marker.value))) return [...languages][0];
+  return null;
+}
+
+function languageNear(html, index) {
+  const source = String(html || '');
+  const start = Math.max(0, index - 2500);
+  const context = source.slice(start, index + 500);
+  const markers = languageMarkers(context);
+  if (markers.length) return markerLanguage(markers.at(-1).value);
+  return pageLanguage(source);
+}
+
+function isEmbed69Container(url) {
+  return EMBED69_HOST_RE.test(url.hostname) || /\/vidurl\//i.test(url.pathname) || /embed\.php/i.test(url.pathname);
+}
+
+/** iframes Embed69 de una ficha; el idioma debe estar declarado cerca o en la página. */
+function parsePelisPediaEmbedFrames(html, base) {
+  const source = String(html || '');
+  const out = [];
+  const seen = new Set();
+  for (const match of source.matchAll(/<iframe\b[^>]*>/gi)) {
+    const tag = match[0];
+    const url = absoluteUrl(attr(tag, 'data-src') || attr(tag, 'src'), base);
+    if (!url || !isEmbed69Container(url) || isDownloadUrl(url.href) || isAdUrl(url.href) || seen.has(url.href)) continue;
+    const lang = languageNear(source, match.index);
+    if (!lang) continue;
+    seen.add(url.href);
+    out.push({ id: 'embed69', option: 'embed69', url: url.href, label: 'Embed69', lang });
+  }
+  return out;
+}
+
+/** Payload dataLink/go_to_player ya soportado por el extractor Embed69. */
+function parsePelisPediaInlineEmbeds(html, base, deadlineAt) {
+  let tasks;
+  try { tasks = embed69TasksFromHtml(html, base, deadlineAt); } catch { return []; }
+  return (Array.isArray(tasks) ? tasks : []).map((task) => ({
+    id: 'embed69-inline', option: 'embed69', url: task.url, label: task.server || 'Embed69',
+    lang: latinoLanguage(task.lang),
+  })).filter((option) => option.url && option.lang);
+}
+
+function allPelisPediaOptions(html, base, deadlineAt) {
+  const options = [
+    ...parsePelisPediaOptions(html, base),
+    ...parsePelisPediaEmbedFrames(html, base),
+    ...parsePelisPediaInlineEmbeds(html, base, deadlineAt),
+  ];
+  const seen = new Set();
+  return options.filter((option) => {
+    if (!option?.url || !option.lang || seen.has(option.url)) return false;
+    seen.add(option.url);
+    return true;
+  });
+}
+
 function cardBlocks(source) {
   const blocks = [...String(source || '').matchAll(/<(article|li)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((match) => match[0]);
   return blocks.length ? blocks : [String(source || '')];
@@ -355,13 +464,13 @@ export function parsePelisPediaSearch(html, base = PELISPEDIA_DEFAULT_BASE, kind
   const blocks = cardBlocks(source);
   const out = [];
   const seen = new Set();
-  const section = kind === 'series' ? 'serie' : 'pelicula';
+  const sections = kind === 'series' ? ['serie', 'series', 'anime', 'animes'] : ['pelicula', 'peliculas'];
   for (const block of blocks) {
     for (const anchor of block.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
       const href = absoluteUrl(attr(anchor[0], 'href'), base);
       if (!href || !sameSite(href.href, base) || seen.has(href.href)) continue;
       const path = pathKind(href.pathname);
-      if (!path || path.kind !== kind || path.section !== section || path.section === 'capitulo') continue;
+      if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
       const titleHeading = block.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
         || block.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
       const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
@@ -402,7 +511,7 @@ export function parsePelisPediaSeasons(html) {
   return out;
 }
 
-/** Episodios de article.episodes o de los enlaces /capitulo/ estáticos. */
+/** Episodios estáticos (/capitulo/) y enlaces `.mov` `/serie|anime/#s1-e7`. */
 export function parsePelisPediaEpisodes(html, base = PELISPEDIA_DEFAULT_BASE) {
   const source = String(html || '');
   const articles = [...source.matchAll(/<article\b[^>]*class=["'][^"']*\bepisodes\b[^"']*["'][^>]*>[\s\S]*?<\/article>/gi)].map((match) => match[0]);
@@ -412,10 +521,14 @@ export function parsePelisPediaEpisodes(html, base = PELISPEDIA_DEFAULT_BASE) {
   for (const block of blocks) {
     for (const anchor of block.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
       const href = absoluteUrl(attr(anchor[0], 'href'), base);
-      if (!href || !sameSite(href.href, base) || !/\/capitulo\//i.test(href.pathname) || seen.has(href.href)) continue;
+      if (!href || !sameSite(href.href, base) || seen.has(href.href)) continue;
+      const path = pathKind(href.pathname);
+      const chapter = /\/capitulo\//i.test(href.pathname);
+      const fromHash = !chapter && path?.kind === 'series' ? episodeNumbers(href.hash) : null;
+      if (!chapter && !fromHash) continue;
       const label = plain(block.match(/<span\b[^>]*class=["'][^"']*num-epi[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1] || '');
       const fromLabel = episodeNumbers(label);
-      const fromUrl = episodeNumbers(href.pathname);
+      const fromUrl = chapter ? episodeNumbers(href.pathname) : fromHash;
       if (fromLabel && fromUrl && (fromLabel.season !== fromUrl.season || fromLabel.episode !== fromUrl.episode)) continue;
       const numbers = fromLabel || fromUrl;
       if (!numbers) continue;
@@ -477,15 +590,17 @@ async function loadDetail(candidate, info, kind, scoped) {
     title: identity.title,
     year: identity.year || candidate.year || '',
   };
-  if (!pelispediaIdentityOkay(checked, info, kind === 'series' ? 'series-page' : kind)) return null;
-  const options = parsePelisPediaOptions(page.text, base);
+  if (!candidate.explicit && !pelispediaIdentityOkay(checked, info, kind === 'series' ? 'series-page' : kind)) return null;
+  const options = allPelisPediaOptions(page.text, base, scoped.deadlineAt);
   if (kind === 'movie' && !options.length) return null;
   const seasons = parsePelisPediaSeasons(page.text);
   const episodes = parsePelisPediaEpisodes(page.text, base);
   const postId = page.text.match(/\bpostid-(\d+)\b/i)?.[1] || '';
-  if (kind === 'series' && !seasons.length && !episodes.length && !postId) return null;
+  const hasEpisodeHash = /#s\d+-e\d+/i.test(`${page.text} ${candidate.sourceUrl || ''}`);
+  if (kind === 'series' && !seasons.length && !episodes.length && !postId && !hasEpisodeHash) return null;
   return {
-    page, pageUrl: page.url, identity: { title: checked.title, year: checked.year },
+    page, pageUrl: page.url, sourceUrl: candidate.sourceUrl || page.url,
+    identity: { title: checked.title, year: checked.year },
     options, seasons, episodes, postId,
   };
 }
@@ -511,7 +626,10 @@ async function findDetail(info, kind, parsed, scoped, seen) {
       parsedUrl.hash = '';
       url = parsedUrl.href;
     } catch { /* loadDetail lo rechaza */ }
-    const direct = await tryCandidate({ url, title: info.names[0] || '', year: info.year || infoFromSlug(parsed.slug || '').year || '' });
+    const direct = await tryCandidate({
+      url, sourceUrl: parsed.url || url, explicit: Boolean(parsed.url),
+      title: info.names[0] || '', year: info.year || infoFromSlug(parsed.slug || '').year || '',
+    });
     if (direct) return direct;
   }
 
@@ -556,14 +674,20 @@ async function loadEpisodePage(url, series, info, parsed, scoped) {
   const identity = pageIdentity(page.text, 'series');
   const label = plain(page.text.match(/<span\b[^>]*class=["'][^"']*num-epi[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1] || '');
   const heading = page.text.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '';
-  const numbers = episodeNumbers(label) || episodeNumbers(heading) || episodeNumbers(page.url);
+  let pageNumbers = null;
+  try {
+    const pageUrl = new URL(page.url);
+    pageNumbers = episodeNumbers(pageUrl.hash) || episodeNumbers(pageUrl.pathname);
+  } catch { /* loadEpisodePage ya validó la URL */ }
+  const numbers = episodeNumbers(label) || episodeNumbers(heading) || pageNumbers;
   if (numbers && (numbers.season !== Number(parsed.season) || numbers.episode !== Number(parsed.episode))) return null;
   const checked = {
     title: identity.title,
     year: identity.year || series?.identity?.year || info.year || '',
   };
-  if (!pelispediaIdentityOkay(checked, info, 'series')) return null;
-  const options = parsePelisPediaOptions(page.text, base);
+  const explicit = Boolean(parsed.url && sameSite(parsed.url, base));
+  if (!explicit && !pelispediaIdentityOkay(checked, info, 'series')) return null;
+  const options = allPelisPediaOptions(page.text, base, scoped.deadlineAt);
   if (!options.length) return null;
   return { page, pageUrl: page.url, identity: checked, options };
 }
@@ -600,8 +724,20 @@ async function episodeDetail(series, info, parsed, scoped) {
   }
   const exact = [...ajaxEpisodes, ...series.episodes]
     .find((item) => item.season === season && item.episode === episode);
-  if (!exact) return null;
-  return loadEpisodePage(exact.url, series, info, parsed, scoped);
+  if (exact) return loadEpisodePage(exact.url, series, info, parsed, scoped);
+  // En `.mov`, la propia ficha puede llevar el episodio en el hash y no tener
+  // una lista de episodios separada. Se usa sólo si el hash coincide exacto.
+  const sourceUrl = series.sourceUrl || parsed.url;
+  if (sourceUrl && sameSite(sourceUrl, base)) {
+    try {
+      const source = new URL(sourceUrl);
+      const numbers = episodeNumbers(source.hash) || episodeNumbers(source.pathname);
+      if (numbers?.season === season && numbers?.episode === episode) {
+        return loadEpisodePage(sourceUrl, series, info, parsed, scoped);
+      }
+    } catch { /* URL inválida */ }
+  }
+  return null;
 }
 
 function playerFrames(html, base) {
@@ -674,20 +810,44 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
   };
 
   if (sameSite(url.href, base)) {
-    if (!validTrembedUrl(url.href, base)) return [];
-    const wrapper = await requestSitePage(url.href, scoped, referer || target.pageUrl);
-    if (!wrapper) return [];
-    const streams = [];
-    for (const frame of playerFrames(wrapper.text, wrapper.url)) {
-      streams.push(...await resolvePlayerUrl(frame, wrapper.url, option, target, parsed, scoped, depth + 1));
-    }
-    if (!streams.length) {
-      for (const media of directMediaFromHtml(wrapper.text, wrapper.url)) {
-        const stream = streamFor(option, media, target, parsed);
-        if (stream) streams.push(stream);
+    if (validTrembedUrl(url.href, base)) {
+      const wrapper = await requestSitePage(url.href, scoped, referer || target.pageUrl);
+      if (!wrapper) return [];
+      const streams = [];
+      for (const frame of playerFrames(wrapper.text, wrapper.url)) {
+        streams.push(...await resolvePlayerUrl(frame, wrapper.url, option, target, parsed, scoped, depth + 1));
       }
+      if (!streams.length) {
+        for (const media of directMediaFromHtml(wrapper.text, wrapper.url)) {
+          const stream = streamFor(option, media, target, parsed);
+          if (stream) streams.push(stream);
+        }
+      }
+      return streams;
     }
-    return streams;
+    // `/vidurl/` y embed.php son contenedores, no fichas arbitrarias del sitio.
+    if (!isEmbed69Container(url)) return [];
+  }
+
+  if (isEmbed69Container(url)) {
+    const player = await fetchEmbed69Page(url.href, {
+      referer: referer || target.pageUrl,
+      timeoutMs: cappedTimeoutMs(scoped.pelispediaTimeoutMs || 5000, scoped.deadlineAt),
+      fetchImpl: scoped.fetchImpl,
+      signal: scoped.signal,
+    }).catch(() => null);
+    if (player?.ok && player.text) {
+      const wanted = latinoLanguage(option.lang);
+      const tasks = embed69TasksFromHtml(player.text, player.url || url.href, scoped.deadlineAt)
+        .filter((task) => !wanted || latinoLanguage(task.lang) === wanted)
+        .map((task) => ({ url: task.url, lang: task.lang, server: task.server }));
+      const streams = await extractLatinoEmbeds(tasks, {
+        brand: 'PelisPedia', kind: parsed.kind, season: parsed.season, episode: parsed.episode,
+        referer: player.url || url.href, opts: extractionOpts, allowVimeos: true,
+        allowedFormats: ['HLS', 'MP4'],
+      });
+      if (streams.length) return streams;
+    }
   }
 
   // Los hosts conocidos se resuelven con sus extractores; si no hay medio,
@@ -714,7 +874,7 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
 }
 
 async function extractOptions(target, parsed, scoped) {
-  const options = (target.options || parsePelisPediaOptions(target.page.text, pelispediaBase(scoped)))
+  const options = (target.options || allPelisPediaOptions(target.page.text, pelispediaBase(scoped), scoped.deadlineAt))
     .filter((option) => option.lang)
     .sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3))
     .slice(0, MAX_OPTIONS);
@@ -737,8 +897,8 @@ async function extractOptions(target, parsed, scoped) {
   return streams;
 }
 
-/** Resuelve PelisPedia y entrega únicamente HLS/MP4 directos. */
-export async function resolvePelisPedia(type, rawId, opts = {}) {
+/** Resuelve una base concreta de PelisPedia y entrega sólo HLS/MP4 directos. */
+async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
   const scoped = { ...opts, deadlineAt: providerDeadlineAt(opts, 10000) };
   try {
     const parsed = parsePelisPediaTarget(String(rawId ?? '').trim(), type);
@@ -786,4 +946,32 @@ export async function resolvePelisPedia(type, rawId, opts = {}) {
   } catch {
     return [];
   }
+}
+
+/** Resuelve `.is` y `.mov` sin duplicar streams ni reiniciar el deadline. */
+export async function resolvePelisPedia(type, rawId, opts = {}) {
+  const parsed = parsePelisPediaTarget(String(rawId ?? '').trim(), type);
+  if (!parsed) return [];
+  const scoped = { ...opts, deadlineAt: providerDeadlineAt(opts, 10000) };
+  const bases = pelispediaBases(scoped);
+  if (parsed.url) {
+    let origin = '';
+    try { origin = new URL(parsed.url).origin; } catch { return []; }
+    if (!bases.some((base) => {
+      try { return new URL(base).origin === origin; } catch { return false; }
+    })) return [];
+    return resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: origin });
+  }
+  const streams = [];
+  const seen = new Set();
+  for (const base of bases) {
+    if (leftMs(scoped.deadlineAt) <= 0) break;
+    const found = await resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: base });
+    for (const stream of found) {
+      if (!stream?.url || seen.has(stream.url)) continue;
+      seen.add(stream.url);
+      streams.push(stream);
+    }
+  }
+  return streams;
 }

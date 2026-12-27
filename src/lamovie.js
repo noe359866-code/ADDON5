@@ -198,23 +198,24 @@ async function searchPosts(api, keyword, opts, timeoutOpt) {
   return Array.isArray(posts) ? posts : [];
 }
 
-async function findPostInResults(api, info, kind, keyword, referenceNames, opts, timeoutOpt) {
-  const wanted = kind === 'series' ? 'tvshows' : 'movies';
+async function findPostInResults(api, info, kind, keyword, referenceNames, opts, timeoutOpt, postTypes) {
+  const wanted = postTypes || (kind === 'series' ? ['tvshows'] : ['movies']);
+  const allowed = new Set((Array.isArray(wanted) ? wanted : [wanted]).map((value) => String(value).toLowerCase()));
   const posts = await searchPosts(api, keyword, opts, timeoutOpt);
   let best = null;
   for (const post of posts) {
-    if (!post || post.type !== wanted || post._id == null) continue;
+    if (!post || !allowed.has(String(post.type || '').toLowerCase()) || post._id == null) continue;
     const score = scoreLamoviePost(post, info, referenceNames);
     if (!best || score > best.score) best = { id: String(post._id), score };
   }
   return best && best.score >= LAMOVIE_MIN_SCORE ? best.id : null;
 }
 
-async function findPostId(api, info, kind, opts, timeoutOpt) {
+async function findPostId(api, info, kind, opts, timeoutOpt, postTypes) {
   const names = [...new Set((info.names || []).filter(Boolean))];
   for (const keyword of names) {
     if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
-    const id = await findPostInResults(api, info, kind, keyword, names, opts, timeoutOpt);
+    const id = await findPostInResults(api, info, kind, keyword, names, opts, timeoutOpt, postTypes);
     if (id) return id;
   }
 
@@ -226,8 +227,23 @@ async function findPostId(api, info, kind, opts, timeoutOpt) {
   const aliases = await localizedTitleAliases(info, kind, opts);
   for (const alias of aliases) {
     if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
-    const id = await findPostInResults(api, info, kind, alias, [alias, ...names], opts, timeoutOpt);
+    const id = await findPostInResults(api, info, kind, alias, [alias, ...names], opts, timeoutOpt, postTypes);
     if (id) return id;
+  }
+  return null;
+}
+
+async function findPostBySlug(api, slug, kind, opts, timeoutOpt, postTypes) {
+  const types = postTypes || (kind === 'series' ? ['tvshows'] : ['movies']);
+  for (const postType of Array.isArray(types) ? types : [types]) {
+    if (leftMs(providerDeadlineAt(opts, 10000)) <= 0) break;
+    const query = new URLSearchParams({ slug: String(slug), postType: String(postType) });
+    const resp = await apiJson(api, `/single/${encodeURIComponent(postType)}?${query}`, opts, timeoutOpt);
+    const post = resp?.data?.post || resp?.data || resp?.post;
+    if (!post || post._id == null) continue;
+    if (String(post.type || postType).toLowerCase() !== String(postType).toLowerCase()) continue;
+    if (String(post.slug || '').replace(/\/+$/, '') !== String(slug).replace(/\/+$/, '')) continue;
+    return String(post._id);
   }
   return null;
 }
@@ -295,7 +311,9 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
   let origin = api;
   try { origin = new URL(api).origin; } catch { origin = api; }
 
-  const showId = await findPostId(api, info, kind, scoped, timeoutOpt);
+  const showId = (parsed.slug && cfg.slugLookup
+    ? await findPostBySlug(api, parsed.slug, kind, scoped, timeoutOpt, cfg.postTypes?.[kind])
+    : null) || await findPostId(api, info, kind, scoped, timeoutOpt, cfg.postTypes?.[kind]);
   if (!showId || leftMs(deadlineAt) <= 0) return [];
 
   let postId = showId;
@@ -309,7 +327,8 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
   const usable = [];
   for (const embed of embeds) {
     if (!embed || typeof embed.url !== 'string' || !/^https?:\/\//i.test(embed.url)) continue;
-    const lang = lamovieLanguage(embed.lang);
+    if (cfg.embedFilter && !cfg.embedFilter(embed)) continue;
+    const lang = cfg.languageOf ? cfg.languageOf(embed) : lamovieLanguage(embed.lang);
     if (!lang) continue;
     usable.push({ url: embed.url, lang, quality: String(embed.quality || '') });
   }
@@ -317,10 +336,17 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
   usable.sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3));
 
   const extracted = await Promise.all(
-    usable.slice(0, MAX_EXTRACTS).map(async (embed) => ({
-      embed,
-      result: await extractHostStream(embed.url, `${origin}/`, scoped),
-    })),
+    usable.slice(0, MAX_EXTRACTS).map(async (embed) => {
+      let direct = null;
+      if (cfg.allowDirect) {
+        const format = formatOf(embed.url);
+        if (format) direct = { url: embed.url, format, label: 'Directo', referer: `${origin}/` };
+      }
+      return {
+        embed,
+        result: direct || await extractHostStream(embed.url, `${origin}/`, scoped),
+      };
+    }),
   );
 
   const streams = [];
@@ -328,6 +354,10 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
   for (const { embed, result } of extracted) {
     if (!result?.url || seen.has(result.url) || streams.length >= MAX_STREAMS) continue;
     if (!publicUrl(result.url)) continue;
+    if (cfg.allowedFormats) {
+      const format = formatOf(result.url, result.format);
+      if (!cfg.allowedFormats.includes(format)) continue;
+    }
     seen.add(result.url);
     streams.push(directStream(embed.lang, embed.quality, result, kind, season, episode, brand));
   }

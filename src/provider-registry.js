@@ -1,0 +1,159 @@
+// Registro central de proveedores extras.
+//
+// La interfaz, el doctor y el resolver comparten este módulo para que añadir un
+// adaptador no obligue a duplicar su registro en varias listas. El objeto es
+// mutable deliberadamente: las pruebas del pipeline usan proveedores stub y la
+// API histórica permite ampliar EXTRA_PROVIDERS en tiempo de ejecución.
+import { resolveCinemaOsExtra } from './cinemaos.js';
+import { resolveSvStreamExtra } from './svstream.js';
+import { resolveCynevaExtra } from './cyneva.js';
+import { resolveCinejoy } from './cinejoy.js';
+import { resolveKaizoku } from './kaizoku.js';
+import { resolveFrameXTV } from './framextv.js';
+import { resolveMapple } from './mapple.js';
+import { resolveCineSrc } from './cinesrc.js';
+import { resolveUnlimplay } from './unlimplay.js';
+import { resolveMoanaTV } from './moanatv.js';
+import { resolveBikiniflix } from './bikiniflix.js';
+import { resolveMovieNerds } from './movienerds.js';
+import { resolveVixsrc } from './vixsrc.js';
+import { resolveVidprime } from './vidprime.js';
+import { resolvePoseidonHD } from './poseidonhd.js';
+import { resolveLaMovie } from './lamovie.js';
+import { resolvePelispanda } from './pelispanda.js';
+import { resolveHdplay4u } from './hdplay4u.js';
+import { resolveMoviemaster } from './moviemaster.js';
+import { resolvePelisplushd } from './pelisplushd.js';
+import { resolveRepelis24 } from './repelis24.js';
+import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
+import { resolveCineCalidad } from './cinecalidad.js';
+import { resolveHackstore } from './hackstore.js';
+import { resolveVimeus } from './vimeus.js';
+import { resolveSeriesMetro } from './seriesmetro.js';
+import { resolveVestroiakr } from './vestroiakr.js';
+import { resolveBajeczki24 } from './bajeczki24.js';
+import { resolveArchiveOrg } from './archiveorg.js';
+import { resolveFanPelis } from './fanpelis.js';
+import { resolveFlixLatam } from './flixlatam.js';
+import { resolvePrimeSrc } from './primesrc.js';
+import { resolvePelis182 } from './pelis182.js';
+import { resolveSevenMovies } from './sevenmovies.js';
+import { resolveMovy } from './movy.js';
+import { resolveOneFlow } from './oneflow.js';
+import { resolveMovieBox } from './moviebox.js';
+import { resolveNetnaija } from './netnaija.js';
+import { resolveM2Box } from './m2box.js';
+import { resolveOfficialMovieBox } from './officialmoviebox.js';
+import { resolveCuevana3K } from './cuevana3k.js';
+import { resolveCuevanaS3 } from './cuevanas3.js';
+import { resolvePelisJuanita } from './pelisjuanita.js';
+import { resolvePelisPedia } from './pelispedia.js';
+import { resolveHomeCine } from './homecine.js';
+import { resolveVidSrc } from './vidsrc.js';
+
+/** Adaptadores que participan en el fan-out de una resolución. */
+export const PROVIDER_REGISTRY = {
+  sevenmovies: resolveSevenMovies,
+  movy: resolveMovy,
+  oneflow: resolveOneFlow,
+  moviebox: resolveMovieBox,
+  netnaija: resolveNetnaija,
+  m2box: resolveM2Box,
+  officialmoviebox: resolveOfficialMovieBox,
+  cuevana3k: resolveCuevana3K,
+  cuevanas3: resolveCuevanaS3,
+  pelisjuanita: resolvePelisJuanita,
+  pelispedia: resolvePelisPedia,
+  homecine: resolveHomeCine,
+  vidsrc: resolveVidSrc,
+  cinejoy: resolveCinejoy,
+  cinemaos: resolveCinemaOsExtra,
+  svstream: resolveSvStreamExtra,
+  cyneva: resolveCynevaExtra,
+  kaizoku: resolveKaizoku,
+  framextv: resolveFrameXTV,
+  mapple: resolveMapple,
+  cinesrc: resolveCineSrc,
+  unlimplay: resolveUnlimplay,
+  moanatv: resolveMoanaTV,
+  bikiniflix: resolveBikiniflix,
+  movienerds: resolveMovieNerds,
+  vixsrc: resolveVixsrc,
+  vidprime: resolveVidprime,
+  poseidonhd: resolvePoseidonHD,
+  lamovie: resolveLaMovie,
+  pelispanda: resolvePelispanda,
+  hdplay4u: resolveHdplay4u,
+  moviemaster: resolveMoviemaster,
+  pelisplushd: resolvePelisplushd,
+  repelis24: resolveRepelis24,
+  entrepeliculas: resolveEntrePeliculas,
+  megadede: resolveMegaDede,
+  cinecalidad: resolveCineCalidad,
+  pelis182: resolvePelis182,
+  hackstore: resolveHackstore,
+  vimeus: resolveVimeus,
+  seriesmetro: resolveSeriesMetro,
+  vestroiakr: resolveVestroiakr,
+  bajeczki24: resolveBajeczki24,
+  archiveorg: resolveArchiveOrg,
+  // Opt-in: no están en DEFAULT_PROVIDERS. Se activan con
+  // providers/STREAM_PROVIDERS explícitos o desde la selección condicional.
+  fanpelis: resolveFanPelis,
+  flixlatam: resolveFlixLatam,
+  // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
+  // reproducción directa todavía depende de los hosts y de su validación.
+  primesrc: resolvePrimeSrc,
+};
+
+// Alias histórico: muchos adaptadores y scripts importan este nombre.
+export const EXTRA_PROVIDERS = PROVIDER_REGISTRY;
+
+/**
+ * Proveedores cuyo stream sale como primario según el ID pedido. No están en
+ * el registro extra: el selector puede incluirlos y, en modo estricto, el
+ * primario solo corre si su sitio está entre los elegidos.
+ */
+export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
+
+// Lista base de activación automática. STREAM_PROVIDERS puede sustituirla;
+// los condicionales de abajo solo entran con activación explícita.
+export const DEFAULT_PROVIDER_IDS = [
+  'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana3k', 'homecine',
+  'vidsrc', 'cinejoy', 'svstream', 'cyneva', 'kaizoku', 'framextv', 'mapple',
+  'cinesrc', 'unlimplay', 'moanatv', 'bikiniflix', 'movienerds', 'vixsrc',
+  'vidprime', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
+  'cinecalidad', 'pelis182', 'hackstore', 'vimeus', 'pelispanda', 'hdplay4u',
+  'moviemaster', 'pelisplushd', 'repelis24',
+];
+
+// Proveedores implementados pero apagados por defecto. El selector de la web
+// puede activarlos explícitamente; nunca se habilitan automáticamente para
+// otras configuraciones. SeriesMetro queda aquí porque la evidencia en vivo
+// cubrió la cadena Latino, pero no una verificación independiente del audio.
+export const CONDITIONAL_PROVIDERS = [
+  'vestroiakr', 'bajeczki24', 'archiveorg', 'seriesmetro', 'fanpelis',
+  'flixlatam', 'primesrc', 'cuevanas3', 'pelisjuanita', 'pelispedia',
+  'netnaija', 'm2box', 'officialmoviebox',
+];
+
+/** Errores de registro detectables sin hacer red; útil para CI y doctor. */
+export function providerRegistryIssues() {
+  const issues = [];
+  const conditionalSeen = new Set();
+  for (const name of CONDITIONAL_PROVIDERS) {
+    if (conditionalSeen.has(name)) issues.push(`condicional duplicado: ${name}`);
+    conditionalSeen.add(name);
+    if (typeof PROVIDER_REGISTRY[name] !== 'function') issues.push(`condicional sin adaptador: ${name}`);
+    if (DEFAULT_PROVIDER_IDS.includes(name)) issues.push(`condicional activado por defecto: ${name}`);
+  }
+  // CinemaOS, SvStream y Cyneva participan deliberadamente como primario y
+  // como extra con IDs genéricos; los demás primarios no deben duplicarse.
+  const sharedPrimaryAndExtra = new Set(['cinemaos', 'svstream', 'cyneva']);
+  for (const name of PRIMARY_PROVIDER_IDS) {
+    if (Object.hasOwn(PROVIDER_REGISTRY, name) && !sharedPrimaryAndExtra.has(name)) {
+      issues.push(`primario duplicado como extra: ${name}`);
+    }
+  }
+  return issues;
+}

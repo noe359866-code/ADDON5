@@ -1,26 +1,11 @@
 import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
-// MovieBoxOnline (movieboxonline.net) — backend compartido h5-api.aoneroom.com
-// (mismo motor que netnaija.film y officialmoviebox.com). Flujo observado en
-// el frontend y en las implementaciones de referencia (Moviebox-API,
-// moviebox-stremio):
-// 1. IMDb → título + año vía Cinemeta.
-// 2. JWT anónimo: POST {api}/wefeed-h5api-bff/subject/search-suggest con
-//    X-Client-Token: <unix>,<md5(reverse(unix))> → header x-user → { token }
-//    (caduca a90 días; se cachea en el módulo y se renueva cerca del venc.
-//    o ante401/403).
-// 3. POST {api}/wefeed-h5api-bff/subject/search { keyword, page:1,
-//    perPage:0, subjectType:0 } con Authorization: Bearer <jwt> → items con
-//    { subjectId, detailPath, subjectType (1=película,2=serie), title,
-//    releaseDate }. Se elige el ítem de tipo correcto con año±1 y título
-//    parecido.
-// 4. GET {api}/wefeed-h5api-bff/subject/play?subjectId&se&ep&detailPath con
-//    Referer {site}/play/{detailPath} → data.streams[] (MP4360P..1080P
-//    gratis). Limitado a ~1 llamada exitosa cada2-3 min por IP.
-// 5. Si play queda vacío (cuota), GET {site}/wefeed-h5api-bff/subject/download
-//    (proxy del sitio) → data.downloads[] (1080P marcado vipLocked).
-// El CDN (hakunaymatata) exige Referer {site}/ en cada archivo: va en
-// behaviorHints.proxyHeaders. IDs: solo IMDb (vía Cinemeta) o la URL propia
-// /movies/{slug-id} (detailPath directo); los IDs TMDb no llevan título.
+// Motor H5/BFF compartido por MovieBox y sus adaptadores de sitio. Cada sitio
+// tiene su propio parser, origen, rutas de reproducción, estado JWT y etiqueta;
+// el backend y el filtro de medios son los mismos.
+//
+// Flujo: IMDb → título y año (metadatos) → JWT anónimo → búsqueda H5 →
+// detail si hace falta → subject/play → subject/download por el proxy del sitio.
+// El CDN recibe el Referer del sitio correspondiente en behaviorHints.
 import { createHash } from 'node:crypto';
 import { fetchGuarded, fetchText, postJson } from './http.js';
 import { cinemetaMeta } from './tmdbmap.js';
@@ -31,13 +16,33 @@ const SITE_DEFAULT = 'https://movieboxonline.net';
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
 const MAX_STREAMS = 5;
 const DEFAULT_BUDGET_MS = 10000;
-const SITE_URL = /^https?:\/\/(?:www\.)?movieboxonline\.net\/movies\/([^/?#]+)/i;
 
-// Estado del JWT anónimo (compartido entre resoluciones del proceso).
-let auth = { token: '', expMs: 0 };
+// La configuración por defecto conserva el comportamiento histórico de
+// MovieBoxOnline. Los adaptadores pasan su propia configuración mediante
+// opts.movieBoxConfig; no son aliases del proveedor moviebox.
+const DEFAULT_SITE_CONFIG = {
+  id: 'moviebox',
+  label: 'MovieBox',
+  prefix: 'moviebox',
+  host: 'movieboxonline.net',
+  urlPath: /^\/movies\/([^/?#]+)\/?$/i,
+};
 
-export function resetMovieBoxAuth() {
-  auth = { token: '', expMs: 0 };
+// El JWT es anónimo, pero no debe compartirse entre identidades de sitio:
+// Origin/Referer y el bucket de búsqueda pueden diferir. Se guarda por id del
+// adaptador y se renueva cerca del vencimiento, igual que antes.
+const authStates = new Map();
+function stateKey(config) {
+  return typeof config === 'string' ? config : config?.id || 'moviebox';
+}
+function authState(config) {
+  const key = stateKey(config);
+  if (!authStates.has(key)) authStates.set(key, { token: '', expMs: 0 });
+  return authStates.get(key);
+}
+
+export function resetMovieBoxAuth(config) {
+  authStates.set(stateKey(config), { token: '', expMs: 0 });
 }
 
 export function movieBoxApi(opts = {}) {
@@ -50,7 +55,14 @@ export function movieBoxSite(opts = {}) {
 
 export function movieBoxEnabled(opts = {}) {
   if (opts.movieBoxEnabled === false) return false;
+  if (typeof opts.movieBoxConfig?.enabled === 'function') return !!opts.movieBoxConfig.enabled(opts);
   return process.env.MOVIEBOX_DISABLED !== '1';
+}
+
+function configBase(config, key, opts) {
+  const configured = typeof config?.[key] === 'function' ? config[key](opts) : config?.[key];
+  if (configured) return String(configured).replace(/\/+$/, '');
+  return key === 'api' ? movieBoxApi(opts) : movieBoxSite(opts);
 }
 
 function cleanText(value, max) {
@@ -77,7 +89,6 @@ function yearOf(value) {
 
 function clientToken() {
   const seconds = Math.floor(Date.now() / 1000);
-  // md5 de la cadena de segundos invertida, como el frontend del sitio.
   const reversed = String(seconds).split('').reverse().join('');
   const digest = createHash('md5').update(reversed).digest('hex');
   return `${seconds},${digest}`;
@@ -131,10 +142,11 @@ async function postRaw(url, body, headers, timeoutMs, opts) {
   }
 }
 
-/** Asegura un JWT anónimo vigente (renueva cerca del vencimiento). */
-async function ensureToken(api, site, opts, timeoutMs) {
+/** Asegura un JWT anónimo vigente para este adaptador. */
+async function ensureToken(api, site, opts, timeoutMs, config) {
+  const state = authState(config);
   const now = Date.now();
-  if (auth.token && (!auth.expMs || now < auth.expMs - 7 * 24 * 3600 * 1000)) return auth.token;
+  if (state.token && (!state.expMs || now < state.expMs - 7 * 24 * 3600 * 1000)) return state.token;
   const res = await postRaw(
     `${api}/wefeed-h5api-bff/subject/search-suggest`,
     { keyword: 'movie', perPage: 10 },
@@ -149,7 +161,8 @@ async function ensureToken(api, site, opts, timeoutMs) {
     const parsed = JSON.parse(raw);
     const token = typeof parsed === 'string' ? parsed : parsed.token;
     if (typeof token === 'string' && token) {
-      auth = { token, expMs: tokenExpMs(token) };
+      state.token = token;
+      state.expMs = tokenExpMs(token);
       return token;
     }
   } catch { /* sin token */ }
@@ -157,8 +170,8 @@ async function ensureToken(api, site, opts, timeoutMs) {
 }
 
 /** POST JSON con Bearer; reintenta una vez mintiendo token nuevo en401/403. */
-async function postBff(url, payload, api, site, opts, timeoutMs) {
-  let token = await ensureToken(api, site, opts, Math.min(4000, timeoutMs));
+async function postBff(url, payload, api, site, opts, timeoutMs, config) {
+  let token = await ensureToken(api, site, opts, Math.min(4000, timeoutMs), config);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const response = await postJson(url, payload, {
       headers: bffHeaders(api, site, token ? { Authorization: `Bearer ${token}` } : {}),
@@ -166,9 +179,8 @@ async function postBff(url, payload, api, site, opts, timeoutMs) {
       fetchImpl: opts.fetchImpl,
     });
     if (response !== null) return response;
-    // O token ausente/caducado: se renueva y se reintenta una vez.
-    resetMovieBoxAuth();
-    token = await ensureToken(api, site, opts, Math.min(4000, timeoutMs));
+    resetMovieBoxAuth(config);
+    token = await ensureToken(api, site, opts, Math.min(4000, timeoutMs), config);
     if (!token) return null;
   }
   return null;
@@ -207,18 +219,12 @@ function pickItem(items, kind, year, title) {
       best = item;
     }
   }
-  // Sin año ni título creíble no se arriesga a servir otra obra.
-  if (!best) return null;
-  if (bestScore < 15) return null;
+  if (!best || bestScore < 15) return null;
   return best;
 }
 
-// El H5 actual puede responder con un clip de aviso en vez del medio. No es
-// un trailer cualquiera de la ficha: es el archivo `/other/` de macdn, con
-// una duración/tamaño de anuncio (en la respuesta en vivo, 23 s y 824720
-// bytes), y aparece igual en `subject/play` y `subject/download`. No se
-// filtra por duración o tamaño solos: un MP4 breve legítimo debe seguir
-// estando disponible.
+// El H5 puede responder con un clip de aviso en vez del medio. No se filtra
+// por duración o tamaño solos: un MP4 breve legítimo debe seguir disponible.
 const MOVIEBOX_NOTICE_HOST = 'macdn.aoneroom.com';
 const MOVIEBOX_NOTICE_PATH = '/other/';
 const MOVIEBOX_NOTICE_CLIP = '/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4';
@@ -231,9 +237,6 @@ export function isMovieBoxNotice(entry) {
   const host = url.hostname.toLowerCase();
   if (path === MOVIEBOX_NOTICE_CLIP) return true;
   if (host === MOVIEBOX_NOTICE_HOST && path.startsWith(MOVIEBOX_NOTICE_PATH)) return true;
-  // La huella exacta también identifica el clip si el CDN cambia el host o
-  // le pone un nombre neutro. No se rechaza por duración o tamaño por
-  // separado: hace falta la combinación observada en las respuestas reales.
   const duration = Number(entry.duration);
   const size = Number(entry.size);
   return duration === 23 && size === 824720;
@@ -252,51 +255,179 @@ function normalizeEntry(entry) {
   };
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
- * Resuelve streams de MovieBoxOnline. IDs admitidos: IMDb tt… (título vía
- * Cinemeta) y las URLs /movies/{slug-id} del sitio (detailPath directo).
- * Devuelve [] sin red para el resto o si está desactivado.
+ * Parser común para IDs propios y URLs de un adaptador H5. Devuelve
+ * { detailPath, parsed, kind, ... }; parsed conserva IMDb y se/ep para la
+ * búsqueda por título. Una URL de otro host nunca se interpreta como slug.
+ */
+export function parseMovieBoxSiteTarget(rawId, type, config = DEFAULT_SITE_CONFIG) {
+  const kind = type === 'series' ? 'series' : 'movie';
+  const original = String(rawId ?? '').trim();
+  if (!original || !config?.host) return null;
+  let value = original;
+  let season;
+  let episode;
+
+  // En aliases, tt…/tmdb…:S:E es la forma habitual de Stremio. En URLs se
+  // leen season/episode de la query (o s/e), sin confundir el slug.
+  if (!/^https?:\/\//i.test(value)) {
+    const ep = value.match(/^(.*):(\d{1,4}):(\d{1,4})$/);
+    if (ep) {
+      value = ep[1];
+      season = Number(ep[2]);
+      episode = Number(ep[3]);
+    }
+  }
+
+  let prefixed = false;
+  if (config.prefix) {
+    const own = new RegExp(`^${escapeRegExp(config.prefix)}:`, 'i');
+    if (own.test(value)) {
+      value = value.slice(value.match(own)[0].length);
+      prefixed = true;
+    }
+  }
+
+  const looksLikeUrl = /^(?:https?:\/\/|www\.)/i.test(value)
+    || (!prefixed && String(value).toLowerCase().includes(String(config.host).toLowerCase()));
+  if (looksLikeUrl) {
+    let url;
+    try { url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`); } catch { return null; }
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== String(config.host).toLowerCase().replace(/^www\./, '')) return null;
+    const match = (url.pathname || '').match(config.urlPath);
+    if (!match) return null;
+    let detailPath;
+    try { detailPath = decodeURIComponent(match[1]); } catch { return null; }
+    if (!detailPath) return null;
+    const querySeason = url.searchParams.get('season') ?? url.searchParams.get('s');
+    const queryEpisode = url.searchParams.get('episode') ?? url.searchParams.get('e');
+    if (querySeason !== null && queryEpisode !== null) {
+      season = Number(querySeason);
+      episode = Number(queryEpisode);
+    }
+    return {
+      kind,
+      detailPath,
+      parsed: { kind, season, episode },
+      season,
+      episode,
+      url: original,
+      prefixed: true,
+    };
+  }
+  if (/^https?:\/\//i.test(original)) return null;
+
+  // Alias opcionales movie:/tv:/series:/show: tras el prefijo propio.
+  const alias = value.match(/^(movie|tv|series|show):([\s\S]*)$/i);
+  if (alias) {
+    const aliasKind = /^(?:tv|series|show)$/i.test(alias[1]) ? 'series' : 'movie';
+    if (aliasKind !== kind) return null;
+    value = alias[2];
+  }
+
+  let parsed = parseGenericId(value, kind);
+  // MovieBox no convierte IDs TMDb sin título: el contrato histórico admite
+  // IMDb (Cinemeta) o una URL/slug propio con detailPath. No abrimos esa vía
+  // accidentalmente al refactorizar el parser.
+  if (parsed && !parsed.imdbId) return null;
+  if (parsed) {
+    return {
+      kind,
+      detailPath: '',
+      parsed: {
+        ...parsed,
+        kind,
+        season: season ?? parsed.season,
+        episode: episode ?? parsed.episode,
+      },
+      season: season ?? parsed.season,
+      episode: episode ?? parsed.episode,
+      prefixed,
+    };
+  }
+
+  // Un slug propio sólo se acepta con su prefijo; un slug suelto pertenece al
+  // primario GnulaHD y no debe capturar accidentalmente a otro proveedor.
+  if (prefixed && value && !/[\s:]/.test(value) && !/^\d+$/.test(value)) {
+    return { kind, detailPath: value, parsed: { kind, season, episode }, season, episode, prefixed: true };
+  }
+  return null;
+}
+
+/** Fábrica de adaptadores: comparte el motor, no el registro ni la identidad. */
+export function createMovieBoxSiteAdapter(config) {
+  return {
+    config,
+    parseTarget(rawId, type) { return parseMovieBoxSiteTarget(rawId, type, config); },
+    resolve(type, rawId, opts = {}) {
+      return resolveMovieBox(type, rawId, { ...opts, movieBoxConfig: config });
+    },
+    resetAuth() { resetMovieBoxAuth(config); },
+    enabled(opts = {}) { return movieBoxEnabled({ ...opts, movieBoxConfig: config }); },
+  };
+}
+
+async function metadataFor(parsed, kind, opts) {
+  try {
+    if (parsed?.imdbId) {
+      const meta = await cinemetaMeta(kind, parsed.imdbId, opts);
+      return meta?.name ? { title: meta.name, year: yearOf(meta.year) } : null;
+    }
+  } catch { /* metadatos no disponibles: no se adivina el título */ }
+  return null;
+}
+
+/**
+ * Resuelve streams del motor H5. MovieBox admite IMDb y URLs /movies/…;
+ * cada adaptador define sus propias URLs y prefijos mediante createMovieBoxSiteAdapter.
+ * Si la API sólo publica wrappers, descargas o el clip de aviso, devuelve [].
  */
 export async function resolveMovieBox(type, rawId, opts = {}) {
+  const config = opts.movieBoxConfig || DEFAULT_SITE_CONFIG;
   if (!movieBoxEnabled(opts)) return [];
-  const api = movieBoxApi(opts);
-  const site = movieBoxSite(opts);
+  const api = configBase(config, 'api', opts);
+  const site = configBase(config, 'site', opts);
 
   const budgetMs = Math.min(opts.providerBudgetMs || DEFAULT_BUDGET_MS, DEFAULT_BUDGET_MS);
   const startedAt = Date.now();
   const left = () => budgetMs - (Date.now() - startedAt);
   const slice = (cap) => Math.max(800, Math.min(cap, left()));
 
-  const parsed = parseGenericId(rawId, type);
-  const siteMatch = String(rawId || '').trim().match(SITE_URL);
+  const target = parseMovieBoxSiteTarget(rawId, type, config);
+  if (!target) return [];
+  const parsed = target.parsed || { kind: target.kind };
   const kind = type === 'series' ? 'series' : 'movie';
 
-  let detailPath = siteMatch ? siteMatch[1] : '';
+  let detailPath = target.detailPath || '';
   let subjectTitle = '';
   let subjectYear = 0;
   let subjectId = '';
 
   if (!detailPath) {
-    if (!parsed || !parsed.imdbId) return [];
-    const meta = await cinemetaMeta(kind, parsed.imdbId, opts);
-    if (!meta || !meta.name) return [];
-    subjectTitle = meta.name;
-    subjectYear = yearOf(meta.year);
+    if (!parsed?.imdbId) return [];
+    const meta = await metadataFor(parsed, kind, opts);
+    if (!meta?.title) return [];
+    subjectTitle = meta.title;
+    subjectYear = meta.year;
 
-    // Búsqueda en el índice del sitio (JWT + keyword).
     const search = await postBff(
       `${api}/wefeed-h5api-bff/subject/search`,
       { keyword: subjectTitle, page: 1, perPage: 0, subjectType: 0 },
-      api, site, opts, slice(5000)
+      api, site, opts, slice(5000), config
     );
     const items = search && Array.isArray(search.data?.items) ? search.data.items : null;
     if (!items || !items.length) {
-      if (opts.trace) opts.trace.push('moviebox:0 streams sin resultados de búsqueda');
+      if (opts.trace) opts.trace.push(`${config.id}:0 streams sin resultados de búsqueda`);
       return [];
     }
     const picked = pickItem(items, kind, subjectYear, subjectTitle);
     if (!picked) {
-      if (opts.trace) opts.trace.push('moviebox:0 streams sin ítem que coincida');
+      if (opts.trace) opts.trace.push(`${config.id}:0 streams sin ítem que coincida`);
       return [];
     }
     detailPath = String(picked.detailPath || '');
@@ -318,14 +449,14 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
       try { subject = JSON.parse(detail.text)?.data?.subject || null; } catch { subject = null; }
     }
     if (!subject || !subject.subjectId) {
-      if (opts.trace) opts.trace.push('moviebox:0 streams sin detalle del subject');
+      if (opts.trace) opts.trace.push(`${config.id}:0 streams sin detalle del subject`);
       return [];
     }
     subjectId = String(subject.subjectId);
     subjectTitle = subject.title || subjectTitle;
     const detailType = Number(subject.subjectType);
     if (detailType && ((kind === 'series' && detailType !== 2) || (kind === 'movie' && detailType !== 1))) {
-      if (opts.trace) opts.trace.push('moviebox:0 streams tipo de subject distinto');
+      if (opts.trace) opts.trace.push(`${config.id}:0 streams tipo de subject distinto`);
       return [];
     }
   }
@@ -333,10 +464,15 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
   const isTv = kind === 'series';
   const season = isTv ? Math.max(Number(parsed?.season) || 1, 1) : 0;
   const episode = isTv ? Math.max(Number(parsed?.episode) || 1, 1) : 0;
-  const playReferer = `${site}/play/${detailPath}`;
+  const playReferer = typeof config.playReferer === 'function'
+    ? config.playReferer({ site, api, detailPath, subjectId, kind, season, episode })
+    : `${site}/play/${detailPath}`;
+  const cdnReferer = typeof config.cdnReferer === 'function'
+    ? config.cdnReferer({ site, api, detailPath })
+    : `${site}/`;
   const query = `subjectId=${encodeURIComponent(subjectId)}&se=${season}&ep=${episode}&detailPath=${encodeURIComponent(detailPath)}`;
 
-  //1) /subject/play (1080P gratis; cuota ~1/2-3 min por IP).
+  // 1) /subject/play (puede estar limitado o devolver sólo el aviso).
   let entries = [];
   const play = await fetchText(`${api}/wefeed-h5api-bff/subject/play?${query}`, {
     headers: bffHeaders(api, site, { Referer: playReferer }),
@@ -351,9 +487,12 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     } catch { entries = []; }
   }
 
-  //2) Fallback: /subject/download por el proxy del sitio (sin cuota,1080P VIP).
+  // 2) Fallback: /subject/download por el proxy del sitio.
   if (!entries.length && left() > 1200) {
-    const download = await fetchText(`${site}/wefeed-h5api-bff/subject/download?${query}`, {
+    const downloadBase = typeof config.downloadBase === 'function'
+      ? config.downloadBase({ site, api, detailPath })
+      : config.downloadBase || site;
+    const download = await fetchText(`${String(downloadBase).replace(/\/+$/, '')}/wefeed-h5api-bff/subject/download?${query}`, {
       headers: bffHeaders(api, site, { Referer: playReferer }),
       timeoutMs: slice(6000),
       fetchImpl: opts.fetchImpl,
@@ -378,14 +517,14 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     seen.add(entry.url);
     const label = heightLabel(entry.resolution) || mediaFormat(entry.url)?.format || '';
     streams.push({
-      name: streamDisplayName(['MovieBox', label]),
+      name: streamDisplayName([config.label || 'MovieBox', label]),
       title: streamDisplayName([cleanText(subjectTitle, 80), label]),
       url: entry.url,
       behaviorHints: {
-        bingeGroup: 'moviebox',
+        bingeGroup: config.bingeGroup || config.id || 'moviebox',
         videoSize: entry.size || undefined,
         filename: `${cleanText(subjectTitle, 60)}${label ? ` ${label}` : ''}.mp4`,
-        proxyHeaders: { request: { Referer: `${site}/`, 'User-Agent': UA } },
+        proxyHeaders: { request: { Referer: cdnReferer, 'User-Agent': UA } },
       },
     });
     if (streams.length >= MAX_STREAMS) break;
@@ -393,8 +532,8 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
 
   if (opts.trace) {
     opts.trace.push(streams.length
-      ? `moviebox: ${streams.length} streams`
-      : 'moviebox:0 streams sin enlaces jugables');
+      ? `${config.id}: ${streams.length} streams`
+      : `${config.id}:0 streams sin enlaces jugables`);
   }
   return streams;
 }

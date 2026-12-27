@@ -11,6 +11,13 @@
 // las pruebas (`npm test`), que nunca tocan la red.
 import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, providerIdHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
 import { classifyProbe, summarizeProbes } from '../src/sitehealth.js';
+import { providerRegistryIssues } from '../src/provider-registry.js';
+
+const registryIssues = providerRegistryIssues();
+if (registryIssues.length) {
+  console.error(`Registro de proveedores incompleto: ${registryIssues.join('; ')}`);
+  process.exit(1);
+}
 
 const args = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const rawId = args[0] || 'tt0137523';

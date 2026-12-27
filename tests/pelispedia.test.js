@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCipheriv, createHash } from 'node:crypto';
+import {
+  parsePelisPediaTarget, parsePelisPediaEpisodes, pelispediaBases, resolvePelisPedia,
+} from '../src/pelispedia.js';
+import { CONDITIONAL_PROVIDERS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
+
+const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n';
+const HIGH = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+
+function html(body, status = 200, headers = {}) {
+  return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+}
+function media(pathname) {
+  if (pathname.endsWith('.m3u8')) return html(pathname.endsWith('master.m3u8') ? MASTER : HIGH, 200, { 'content-type': 'application/vnd.apple.mpegurl' });
+  return new Response(Buffer.from('ftypisom'), { status: 206, headers: { 'content-type': 'video/mp4' } });
+}
+function mock(routes) {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    const route = routes[`${url.host}${url.pathname}`];
+    if (route instanceof Error) throw route;
+    if (route instanceof Response) return route;
+    if (typeof route === 'function') return route(url, init);
+    if (route !== undefined) return html(String(route));
+    if (/\.(?:m3u8|mp4|ts)$/i.test(url.pathname)) return media(url.pathname);
+    return html('', 404);
+  };
+  return { calls, fetchImpl };
+}
+function player(url) {
+  return html(`<script>var links={"hls4":"${url}"}</script>`);
+}
+function embedPage(url, language = 'LAT') {
+  const challenge = 'challenge';
+  const salt = 'salt';
+  const key = createHash('sha256').update(challenge + salt).digest();
+  const iv = Buffer.alloc(16, 7);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  const encrypted = Buffer.concat([iv, cipher.update(url), cipher.final()]).toString('base64');
+  return html(`<script>const LINK_CHALLENGE='${challenge}';const LINK_SALT='${salt}';let dataLink=${JSON.stringify([{ video_language: language, sortedEmbeds: [{ link: encrypted, servername: 'Morencius' }] }])};</script>`);
+}
+
+test('PelisPedia conserva .is, añade .mov/anime y enruta como condicional', () => {
+  assert.equal(EXTRA_PROVIDERS.pelispedia, resolvePelisPedia);
+  assert.ok(CONDITIONAL_PROVIDERS.includes('pelispedia'));
+  assert.deepEqual(pelispediaBases(), ['https://pelispedia.is', 'https://pelispedia.mov']);
+  assert.deepEqual(pelispediaBases({ pelispediaBase: 'https://pelispedia.mov' }), ['https://pelispedia.mov']);
+  assert.equal(parseTarget('movie', 'https://pelispedia.is/pelicula/matrix-1999/').site, 'pelispedia');
+  assert.equal(parseTarget('series', 'https://pelispedia.mov/serie/dexter-resurreccion#s2-e9').episode, 9);
+  assert.equal(parsePelisPediaTarget('https://pelispedia.mov/anime/foo#s1-e7', 'series').season, 1);
+  assert.equal(parsePelisPediaTarget('https://pelispedia.tv/pelicula/matrix-1999/', 'movie'), null);
+  const episodes = parsePelisPediaEpisodes('<a href="/serie/foo#s1-e2">T1E2</a>', 'https://pelispedia.mov');
+  assert.equal(episodes[0].season, 1);
+  assert.equal(episodes[0].episode, 2);
+});
+
+test('PelisPedia .mov: ficha → iframe Embed69 → Morencius → HLS', async () => {
+  const detail = '<html><h1>Jumanji: En el mundo real</h1><span>Año: 2026</span>'
+    + '<img src="https://embed69.org/static/lang/LAT.png"><iframe data-src="https://embed69.org/f/tt1234567/"></iframe></html>';
+  const { calls, fetchImpl } = mock({
+    'pelispedia.mov/pelicula/jumanji-mundo-abierto-hTShve': () => html(detail),
+    'embed69.org/f/tt1234567/': () => embedPage('https://morencius.com/e/ppMovie'),
+    'morencius.com/e/ppMovie': () => player('https://cdnpp.example/hls/master.m3u8'),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'https://pelispedia.mov/pelicula/jumanji-mundo-abierto-hTShve', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.match(streams[0].name, /PelisPedia/);
+  assert.ok(calls.some(({ url }) => url.host === 'embed69.org'));
+  assert.ok(!streams.some((stream) => /embed69|morencius/.test(stream.url)));
+});
+
+test('PelisPedia .is: Trembed → wrapper → HLS sin devolver el wrapper', async () => {
+  const detail = '<h1>Matrix</h1><span class="year">1999</span>'
+    + '<a href="#options-1">Latino</a><div id="options-1"><span class="server">Latino</span>'
+    + '<iframe data-src="https://pelispedia.is/?trembed=123&trid=456&trtype=1"></iframe></div>';
+  const wrapper = '<iframe src="https://hlswish.com/e/ppLat"></iframe>';
+  const { calls, fetchImpl } = mock({
+    'pelispedia.is/pelicula/matrix-1999/': () => html(detail),
+    'pelispedia.is/': () => html(wrapper),
+    'hlswish.com/e/ppLat': () => player('https://cdnpp.example/hls/master.m3u8'),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'https://pelispedia.is/pelicula/matrix-1999/', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.ok(calls.some(({ url }) => url.searchParams.get('trembed') === '123'));
+  assert.ok(!streams.some((stream) => /trembed|hlswish|embed69/.test(stream.url)));
+});
+
+test('PelisPedia conserva el fallback de .is a .mov para un slug', async () => {
+  const detail = '<h1>Matrix</h1><span class="year">1999</span>'
+    + '<a href="#options-1">Latino</a><div id="options-1">'
+    + '<iframe data-src="https://pelispedia.mov/?trembed=123&trid=456&trtype=1"></iframe></div>';
+  const { calls, fetchImpl } = mock({
+    'pelispedia.is/': (url) => html('', url.searchParams.has('s') ? 404 : 200),
+    'pelispedia.mov/pelicula/matrix-1999/': () => html(detail),
+    'pelispedia.mov/': () => html('<iframe src="https://hlswish.com/e/ppMov"></iframe>'),
+    'hlswish.com/e/ppMov': () => player('https://cdnpp.example/hls/master.m3u8'),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'pelispedia:matrix-1999', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.ok(calls.some(({ url }) => url.host === 'pelispedia.mov' && url.pathname === '/pelicula/matrix-1999/'));
+});
+
+test('PelisPedia .mov: URL de serie con hash resuelve S02E09', async () => {
+  const detail = '<h1>Dexter: Resurrección</h1><span class="year">2021</span>'
+    + '<img src="https://embed69.org/static/lang/LAT.png"><iframe data-src="https://embed69.org/f/tt1234567/"></iframe>';
+  const { calls, fetchImpl } = mock({
+    'pelispedia.mov/serie/dexter-resurreccion/': () => html(detail),
+    'pelispedia.mov/serie/dexter-resurreccion': () => html(detail),
+    'embed69.org/f/tt1234567/': () => embedPage('https://morencius.com/e/ppMovie'),
+    'morencius.com/e/ppMovie': () => player('https://cdnpp.example/hls/master.m3u8'),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('series', 'https://pelispedia.mov/serie/dexter-resurreccion#s2-e9', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.match(streams[0].title, /S02E09/);
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+});
+
+test('PelisPedia no inventa idioma ni entrega un embed sin medio', async () => {
+  const detail = '<h1>Matrix</h1><span>Año: 1999</span><iframe src="https://embed69.org/f/tt0133093/"></iframe>';
+  const { calls, fetchImpl } = mock({
+    'pelispedia.mov/pelicula/matrix-1999': () => html(detail),
+    'embed69.org/f/tt0133093/': () => html('<html>sin payload</html>'),
+  });
+  const streams = await resolvePelisPedia('movie', 'https://pelispedia.mov/pelicula/matrix-1999', { fetchImpl });
+  assert.deepEqual(streams, []);
+  assert.ok(!calls.some(({ url }) => /morencius|hlswish/.test(url.href)));
+});
