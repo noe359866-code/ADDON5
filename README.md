@@ -19,6 +19,9 @@ Add-on de **Stremio** que resuelve streams desde:
   motor H5, con parser, JWT, etiquetas y Referer independientes; opt-in)
 - **NetMirror** (`netmirror.ltd` y su espejo `netmirror.film`; condicional:
   puente TMDb del reproductor, MP4/HLS directos con Referer del sitio)
+- **Cine24h y PelisForte** (condicionales: familia «WordPress latino +
+  servidores»; buscador `/?s=`, servidores etiquetados LAT/ESP y embeds
+  convertidos a HLS/MP4 directo. Ver `docs/proveedores-latinos.md`)
 - **Archive.org** (condicional: películas polacas con licencia declarada en los
   metadatos; IDs propios o título/año exacto, solo MP4/MKV directos)
 
@@ -767,6 +770,24 @@ casilla en el selector; `NETMIRROR_DISABLED=1` lo apaga. La familia rota de
 dominio (`net11.cc`, `net27.cc`…): `NETMIRROR_HOSTS` añade espejos sin tocar
 el código.
 
+**Cine24h y PelisForte** (`src/latinowp.js`) son la familia «WordPress latino +
+servidores», también condicionales y opt-in. Comparten cadena —buscador
+`/?s=`, ficha con los reproductores agrupados por audio— así que el módulo
+tiene un motor y un perfil por sitio; añadir un sitio nuevo es una entrada en
+`LATINOWP_SITES` (más su extractor si estrena tema). Rutas portadas de los
+canales homónimos del add-on Kodi Alfa: Cine24h publica los embeds en
+`<li data-src>` codificados en base64 dentro de bloques `div.drpdn` (uno por
+audio) y PelisForte en `<section class="player">` con `iframe[data-src]` y
+`span.server` («FileMoon - LAT») en el mismo orden. El respaldo común entiende
+además el reproductor **DooPlay** (`div.player` con `li[data-url]`) y, si no
+hay nada, cualquier iframe de un host conocido. Solo entran audio
+**Latino/Castellano**: la etiqueta `SUB`/`VOSE` descarta el embed, y cuando el
+sitio no declara audio manda el idioma del perfil. Aceptan `cine24h:tt…`,
+`cine24h:550`, `cine24h:<slug>`/URL de ficha y el sufijo `:temporada:episodio`
+(en series baja de la ficha de la serie al enlace del episodio). Los espejos se
+cambian sin tocar código con `CINE24H_BASE` y `PELISFORTE_BASE`. Se activan con
+`STREAM_PROVIDERS=…,cine24h,pelisforte` o `?providers=`.
+
 **PrimeSrc** (`primesrc.me`) queda como proveedor condicional y opt-in, no parte de `DEFAULT_PROVIDERS` ni de la tarjeta de la UI. Acepta IMDb/TMDb, `primesrc:tt…`, `primesrc:tmdb:…` y los embeds `/embed/movie?imdb=…` o `/embed/tv?imdb=…&season=S&episode=E`; se activa manualmente con `STREAM_PROVIDERS=…,primesrc` o `?providers=primesrc`. Solo se consideran servidores con `audio_language:"en"` y `audio_type:"orig"`, y se entregan únicamente HLS/MP4 extraídos y sometidos a la validación del pipeline. No se abren PrimeVid/Byse ciegamente, no se devuelven embeds ni se eluden `adUnlockRequired`/bloqueos. Las bases son configurables con `PRIMESRC_BASE` y `PRIMESRC_API_BASE`. La reproducción directa en vivo todavía no está verificada; por eso no se anuncia como fuente activa.
 
 > **Los dos proveedores Byse van apagados por defecto** (`STREAM_PROVIDERS` sin ellos): su
@@ -866,7 +887,7 @@ los títulos, así que se activa con `providers=cinemaos` y un
 `STREAM_PROVIDER_MAX_MS` holgado.
 Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
 proveedores condicionales `vestroiakr`, `bajeczki24`, `archiveorg`, `seriesmetro`, `fanpelis`,
-`flixlatam`, `cuevanas3`, `pelisjuanita`, `pelispedia`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
+`flixlatam`, `cuevanas3`, `pelisjuanita`, `pelispedia`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror`, `cine24h`, `pelisforte` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
 selección válida se usa la lista completa del servidor y todos quedan apagados. Si una URL antigua mezcla nombres válidos
 con proveedores retirados, se conservan los extras válidos y se restaura el
 primario compatible con el ID como recuperación; los nombres retirados no se
@@ -1012,6 +1033,8 @@ proxy no conserva ningún host reconocible.
 | `NETMIRROR_HOSTS` | *(vacío)* | Espejos de NetMirror para el puente TMDb, separados por coma (`net11.cc,netmirror.film`). Vacío usa `netmirror.ltd` y su espejo `netmirror.film` en ese orden |
 | `NETMIRROR_STREAM_REFERER` | `https://videodownloader.site/` | Referer que se manda a los enlaces firmados del CDN (su reproductor público); el proxy del propio sitio usa su origen |
 | `NETMIRROR_DISABLED` | *(vacío)* | Con `1`, NetMirror no se invoca aunque esté seleccionado |
+| `CINE24H_BASE` | `https://cine24h.online` | Base (dominio/espejo) de Cine24h sin barra final; el adaptador cae a `cine24h.net` si el primero no responde |
+| `PELISFORTE_BASE` | `https://www2.pelisforte.se` | Base de PelisForte; por defecto se prueban `www2.pelisforte.se` y `pelisforte.co` |
 | `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |

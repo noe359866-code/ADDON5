@@ -184,6 +184,8 @@ const LINKS = [
   ['pelis182', 'https://pelis182.net'],
   ['hackstore', 'https://hackstore.mx'],
   ['vimeus', 'https://vimeus.net'],
+  ['cine24h', 'https://cine24h.online'],
+  ['pelisforte', 'https://www2.pelisforte.se'],
   ['netmirror', 'https://netmirror.ltd'],
   ['netmirror-film', 'https://netmirror.film'],
   ['netmirror-api', 'https://netmirror.ltd/api/embed-tmdb/550', 'api'],

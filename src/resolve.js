@@ -104,6 +104,14 @@ export function providerIdHints() {
       note: 'solo con slug o enlace de ficha (`gnulahd:<slug>`, `https://ww3.gnulahd.nu/ver/<slug>/`); no se busca por IMDb',
     },
     {
+      provider: 'cine24h',
+      note: 'familia WordPress latina: con IMDb/TMDb busca por título y casa portada + ficha (pestañas LAT/ESP); con `cine24h:<slug>` o la URL de la ficha va directo',
+    },
+    {
+      provider: 'pelisforte',
+      note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
+    },
+    {
       provider: 'vestroiakr',
       note: 'blog polaco: con IMDb/TMDb casa por el feed de Blogger y exige que el post nombre el título pedido; con `vestroiakr:<slug>` o la URL del post va directo',
     },
