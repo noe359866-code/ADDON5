@@ -6,6 +6,7 @@
 // salirse de esos contratos por su cuenta.
 import { enforceDeliveryPolicy } from './delivery.js';
 import { applyLanguageConfig } from './languages.js';
+import { applyHalo } from './presentation.js';
 import { validateStreams } from './validate.js';
 
 function dedupe(streams) {
@@ -84,6 +85,12 @@ export async function finalizeStreamPipeline(streams, opts = {}, context = {}) {
       opts.trace.push('validación: omitida por presupuesto (respuesta ya lenta)');
     }
   }
+
+  // Presentación: nombre, calidad y peso con halo. Corre después de la
+  // validación porque es la sonda la que mide la altura real del HLS y el
+  // tamaño exacto del archivo, y antes de la caché para que el resultado
+  // guardado ya salga listo para el cliente.
+  out = applyHalo(out, opts, opts.trace);
 
   if (context.truncated) {
     Object.defineProperty(out, 'truncated', { value: true, enumerable: false });

@@ -259,7 +259,7 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true);
-    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers']);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers', 'halo']);
 
     // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
     const personal = await fetch(`${base}/${segment}/manifest.json`);
@@ -275,6 +275,8 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     assert.match(pageText, /id="cfg-languages"/);
     assert.match(pageText, /id="cfg-only-languages"/);
     assert.match(pageText, /id="cfg-providers"/);
+    assert.match(pageText, /id="cfg-halo"/);
+    assert.match(pageText, /<option value="full" selected data-i18n="cfgHaloFull">/);
 
     // Segmento basura: se ignora y el manifiesto sale sin personalizar.
     const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();

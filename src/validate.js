@@ -35,6 +35,7 @@
 // segmentos, redirección) nunca entra por esta vía: sigue descartado.
 // STREAM_STRICT_FALLBACK=0 desactiva el último recurso.
 import { defaultHeaders, isPublicFetchUrl } from './http.js';
+import { annotateHaloMeta, hlsInfo } from './presentation.js';
 
 const TIER = { ok: 0, inconclusive: 1, external: 2 };
 
@@ -163,9 +164,14 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
       },
     });
     if (!res || typeof res.status !== 'number') return null;
-    const contentType = typeof res.headers?.get === 'function'
-      ? (res.headers.get('content-type') || '')
-      : String(res.headers?.['content-type'] || '');
+    const header = (name) => (typeof res.headers?.get === 'function'
+      ? (res.headers.get(name) || '')
+      : String(res.headers?.[name] || ''));
+    const contentType = header('content-type');
+    // Tamaño real del archivo: un 206 trae el total en Content-Range y un 200
+    // en Content-Length. Es el dato que la presentación muestra como «peso».
+    const range = /bytes?\s+\d+-\d+\/(\d+)/i.exec(header('content-range') || '');
+    const totalBytes = range ? Number(range[1]) : (res.status === 200 ? Number(header('content-length')) || 0 : 0);
 
     let bytes = Buffer.alloc(0);
     if (res.body && typeof res.body.getReader === 'function') {
@@ -185,7 +191,7 @@ async function fetchHead(url, { headers = {}, fetchImpl, timeoutMs = 2000, capBy
     } else if (typeof res.text === 'function') {
       bytes = Buffer.from(await res.text()).subarray(0, capBytes);
     }
-    return { status: res.status, contentType, bytes, finalUrl: res.url || String(url), redirected: res.redirected === true };
+    return { status: res.status, contentType, bytes, totalBytes, finalUrl: res.url || String(url), redirected: res.redirected === true };
   } catch {
     return null;
   } finally {
@@ -338,6 +344,22 @@ async function probeStreamDetailed(stream, opts = {}) {
 
   const ext = extOf(stream.url);
   const looksHls = ext === 'm3u8' || contentType.includes('mpegurl') || trimmed.startsWith('#EXTM3U');
+
+  // Datos que la presentación usa como peso y calidad: el archivo da su
+  // tamaño exacto (Content-Range/Content-Length) y el master HLS su altura
+  // real (RESOLUTION) y su bitrate declarado, del que se deduce el peso
+  // aproximado por hora. Son metadatos no serializables (Symbol).
+  if (looksHls) {
+    const master = bytes.toString('utf8');
+    const info = hlsInfo(master);
+    const bandwidth = Math.max(
+      0,
+      ...[...master.matchAll(/#EXT-X-STREAM-INF:[^\r\n]*\bBANDWIDTH=(\d+)/gi)].map((match) => Number(match[1])),
+    );
+    annotateHaloMeta(stream, { height: info.height, bitrate: bandwidth });
+  } else if (first.totalBytes > 0) {
+    annotateHaloMeta(stream, { sizeBytes: first.totalBytes });
+  }
 
   // Página de error (HTML) o payload JSON servidos con 200 sobre la URL del
   // medio: el enlace no es un medio reproducible. Una playlist HLS legítima

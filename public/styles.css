@@ -819,13 +819,25 @@ body.compact .title-card-body { padding-bottom: 10px; }
 .result-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .result-tools { display: flex; gap: 5px; }
 .stream-list { display: flex; flex-direction: column; gap: 10px; }
+/* Tarjeta de stream con halo: dos resplandores muy suaves (ámbar arriba a
+   la izquierda, violeta abajo a la derecha) pintados en el propio fondo, y
+   un anillo cálido al pasar el ratón. El peso y la calidad viven en pastillas
+   legibles; nada de esto intercepta clics ni carga imágenes. */
 .stream-card {
-  background: var(--panel-2);
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 58%),
+    radial-gradient(90% 140% at 100% 100%, color-mix(in srgb, var(--violet) 12%, transparent), transparent 64%),
+    var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 13px 15px;
+  transition: border-color .18s, box-shadow .18s;
 }
-.stream-card-top { display: flex; align-items: center; gap: 10px; }
+.stream-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.stream-card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stream-card-top strong { font-size: 13px; }
 .stream-quality {
   font-size: 10px;
@@ -834,6 +846,17 @@ body.compact .title-card-body { padding-bottom: 10px; }
   background: var(--accent);
   border-radius: 6px;
   padding: 2px 7px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.stream-weight {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .2px;
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .stream-card p { margin: 5px 0 0; color: var(--muted); font-size: 12px; white-space: pre-line; }
 .stream-card-bottom { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
@@ -1327,8 +1350,7 @@ html { scrollbar-gutter: stable; }
 .title-card > img { background: var(--panel-2); transition: transform .35s ease; }
 .title-card:hover > img { transform: scale(1.045); }
 .title-card:hover, .provider-card:hover { box-shadow: 0 16px 38px rgba(2, 6, 17, .18); }
-.stream-card { transition: border-color .18s; }
-.stream-card:hover { border-color: var(--muted-2); }
+.stream-card:hover { border-color: color-mix(in srgb, var(--accent) 46%, var(--line)); }
 .button:active, .icon-button:active, .tab:active { transform: scale(.97); }
 
 .cfg-selected-count { margin-left: auto; font-size: 11.5px; font-weight: 600; white-space: nowrap; }

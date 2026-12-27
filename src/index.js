@@ -17,6 +17,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { normalizeHaloMode } from './presentation.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
 import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './resolve.js';
@@ -117,6 +118,10 @@ const runtimeOpts = {
   breakerThreshold: PROVIDER_BREAKER_THRESHOLD,
   breakerCooldownMs: PROVIDER_BREAKER_COOLDOWN_MS,
   publicBase: PUBLIC_BASE_URL,
+  // Etiquetas bonitas (nombre + calidad + peso con halo). El servidor las
+  // trae puestas: STREAM_HALO=compact|off las apaga o las deja sobrias, y la
+  // configuración de cada usuario (manifest `halo`) manda sobre esta base.
+  halo: normalizeHaloMode(process.env.STREAM_HALO) || 'full',
 };
 
 // Invitación a la comunidad como PRIMER resultado de /stream. Está APAGADA
@@ -508,6 +513,11 @@ export function createApp(options = {}) {
       };
       if (userConfig && Object.hasOwn(userConfig, 'languages')) opts.languages = userConfig.languages;
       if (userConfig && Object.hasOwn(userConfig, 'onlyLanguages')) opts.onlyLanguages = userConfig.onlyLanguages;
+      // Presentación: la config del usuario (manifest) manda sobre el defecto
+      // del servidor y sobre ?halo= de la web.
+      const queryHalo = normalizeHaloMode(req.query?.halo || '');
+      if (userConfig && userConfig.halo) opts.halo = userConfig.halo;
+      if (queryHalo) opts.halo = queryHalo;
       // Selector de proveedores: la config del usuario manda sobre el
       // servidor; ?providers= de la web manda sobre ambas. La selección se
       // valida contra el universo (extras activos, condicionales opt-in y
@@ -539,7 +549,7 @@ export function createApp(options = {}) {
       }
       if (queryLanguages.length) opts.languages = queryLanguages;
       if (queryOnlyLanguages.length) opts.onlyLanguages = queryOnlyLanguages;
-      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
+      const key = `${type}|${id}|${publicBase}|${String(req.params.config || '')}|${queryLanguages.join(',')}|${queryOnlyLanguages.join(',')}|h:${opts.halo || ''}|p:${(opts.providers || []).join(',')}|strict:${(opts.strictProviders || []).join(',')}`;
       const resolveStartedAt = Date.now();
       const resolved = streamCache
         ? await streamCache.wrap(key, () => resolve(type, id, opts))

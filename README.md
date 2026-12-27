@@ -517,6 +517,47 @@ da 403 pero cuya API sí entrega no se toca (entregar borra los toques). Los
 vivos se publican en `/api/metrics` (`retiredProviders` y `providersOut`)
 con su motivo, y el contador `providerRetired` los suma.
 
+### Presentación: nombre, calidad y peso (halo)
+
+La última etapa del pipeline (`src/presentation.js`) recompone cada stream
+con los tres datos que hacen falta para elegir de un vistazo, y los adorna
+con un halo ligero:
+
+```text
+name   ✦ 4movie · 1080p · 1.4 GB
+title  🎬 Interstellar · 📺 S01E02 · 🎞️ 1080p · 💾 1.4 GB · 🌐 Latino · 📼 HLS
+```
+
+- **Calidad**: la altura real del vídeo. Manda la que mide la sonda en el
+  master HLS (`RESOLUTION`), después la que declara el proveedor y, si no
+  hay evidencia, no se imprime nada: un año o un número suelto nunca se
+  convierten en «2024p».
+- **Peso**: el tamaño exacto del archivo cuando se conoce —la sonda lee
+  `Content-Range`/`Content-Length` al validar y lo publica en
+  `behaviorHints.videoSize`, la clave oficial de Stremio— o, en HLS, el
+  peso aproximado por hora deducido del `BANDWIDTH` del master
+  (`≈2.4 GB/h`). Si el proveedor ya lo etiqueta en el nombre, se reutiliza.
+- **Nombre**: el título del contenido y el episodio (`S01E02`) en la
+  primera línea; proveedor, calidad, peso, idioma y formato en la segunda.
+- **Halo**: `✦` delante del nombre y un emoji por dato en la descripción.
+  La web aplica además un resplandor cálido a las tarjetas de stream y una
+  pastilla con el peso.
+
+Tres modos, por usuario (`halo` del manifiesto, visible en el diálogo de
+instalación), por servidor (`STREAM_HALO`) o por consulta (`?halo=`):
+
+| Modo | Nombre | Descripción |
+|---|---|---|
+| `full` (defecto del servidor) | `✦ 4movie · 1080p · 1.4 GB` | con `✦` y emojis por dato |
+| `compact` | `4movie · 1080p · 1.4 GB` | misma información, sin adornos |
+| `off` | el del proveedor | no se toca nada |
+
+Ejemplo de enlace personal: `{"halo":"compact"}` →
+`https://<tu-host>/%7B%22halo%22%3A%22compact%22%7D/manifest.json`. La
+presentación es idempotente y se aplica antes de la caché, así que el
+resultado guardado ya sale listo para Stremio. Los metadatos de la sonda
+viajan en una propiedad `Symbol`, nunca en el JSON del add-on.
+
 **Unlimplay**: extractor directo latino. Descarga el embed
 (`/f/embed/movie|tv/{imdb}`), lee el token de sesión que publica
 (`ULP_SESSION_TOKEN`, HMAC de unos 5 minutos) y el mapa de proveedores
@@ -813,10 +854,11 @@ resolver pide lo mismo una sola vez vía `?lang=es` en la ruta `/stream`
 (acepta también `?only_lang=es`); en Stremio manda la configuración del
 servidor. #### Configuración por usuario (enlace personal)
 
-Cada usuario puede fijar **sus** idiomas en su propia instalación, sin
-tocar el servidor: el manifiesto declara los campos `languages` e
-`onlyLanguages` con `behaviorHints.configurable`, así que Stremio muestra
-el botón **Configurar**. Al guardar, la URL de instalación lleva la
+Cada usuario puede fijar **sus** idiomas (y el modo del halo, campo
+`halo`) en su propia instalación, sin tocar el servidor: el manifiesto
+declara los campos `languages`, `onlyLanguages`, `providers` y `halo` con
+`behaviorHints.configurable`, así que Stremio muestra el botón
+**Configurar**. Al guardar, la URL de instalación lleva la
 elección del usuario en un segmento —convención oficial de Stremio—:
 
 ```
@@ -919,6 +961,7 @@ proxy no conserva ningún host reconocible.
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
+| `STREAM_HALO` | `full` | Etiquetas bonitas: `full` (nombre con `✦`, calidad, peso y emojis), `compact` (mismos datos sin adornos) u `off` (nombre original del proveedor). La configuración del usuario (`halo` en su enlace) manda sobre esta base |
 | `STREAM_PROVIDER_MAX_MS` | `8500` | Corte por proveedor: ningún proveedor (primario o extra) puede tardar más de 8,5 s en responder; el que se pasa se descarta aunque llegue después (contador `providerSlowDiscarded` y desglose `slowProviders` en `/api/metrics`). `0` lo desactiva y manda el deadline global |
 | `STREAM_RETIRED_COOLDOWN_MS` | `21600000` | Enfriamiento del retiro por salud del sitio (6 h): cuando el host del proveedor responde 403/410/451/52x o no resuelve, se aparta ese tiempo y la resolución ni lo llama. `0` lo desactiva. Retiros vivos en `/api/metrics` (`providersOut`) |
 | `STREAM_PRIMARY_CAP_MS` | `25000` | Si al vencer el deadline aún no hay ningún stream, se espera solo al primario hasta este tope (p. ej. CinemaOS, con presupuesto propio de 15 s); con el corte por proveedor activo no supera `STREAM_PROVIDER_MAX_MS` |

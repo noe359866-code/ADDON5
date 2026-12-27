@@ -469,6 +469,30 @@
     return ({ '4k': '4K', uhd: '4K', fhd: '1080p', hd: '720p', sd: '480p' })[match[2].toLowerCase()] || '';
   }
 
+  // Peso del stream en la web: el tamaño exacto que publica el add-on
+  // (behaviorHints.videoSize) o el que ya viene etiquetado en el nombre
+  // («1.4 GB», «≈2.5 GB/h»). Sin dato no se inventa nada.
+  function formatSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let size = value; let index = 0;
+    while (size >= 1024 && index < units.length - 1) { size /= 1024; index += 1; }
+    const decimals = size >= 100 ? 0 : 1;
+    return `${size.toFixed(decimals).replace(/\.0+$/, '')} ${units[index]}`;
+  }
+
+  function weightLabel(stream) {
+    const hints = stream?.behaviorHints || {};
+    const bytes = Number(hints.videoSize) || Number(stream?.videoSize) || 0;
+    if (bytes > 0) return formatSize(bytes);
+    const text = `${stream?.name || ''} · ${stream?.title || ''}`;
+    const match = text.match(/(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|KB)(?:\s*\/\s*h)?/i);
+    if (!match) return '';
+    const amount = match[1].replace(',', '.');
+    return `${amount} ${match[2].toUpperCase()}${/\/\s*h/i.test(match[0]) ? '/h' : ''}`;
+  }
+
   function streamHref(stream) {
     const href = stream && (stream.url || stream.externalUrl);
     return typeof href === 'string' && /^https?:\/\//i.test(href) ? href : '';
@@ -481,7 +505,9 @@
       const formats = { m3u8: 'HLS', m3u: 'HLS', mpd: 'DASH', mp4: 'MP4', m4v: 'MP4', mkv: 'MKV', webm: 'WebM', mov: 'MOV', avi: 'AVI' };
       if (formats[ext[1].toLowerCase()]) return formats[ext[1].toLowerCase()];
     }
-    const match = String((stream && stream.name) || '').match(/\b(HLS|DASH|MP4|MKV|WebM)\b/i);
+    // El formato puede venir en el nombre o en la descripción (con el halo,
+    // el nombre prioriza calidad y peso).
+    const match = `${stream?.name || ''} ${stream?.title || ''}`.match(/\b(HLS|DASH|MP4|MKV|WebM)\b/i);
     return match ? match[1].replace(/webm/i, 'WebM').toUpperCase().replace('WEBM', 'WebM') : '';
   }
 
@@ -632,6 +658,7 @@
         const card = el('article', 'stream-card'); const top = el('div', 'stream-card-top'); top.append(el('strong', '', stream.name || 'Stream'));
         const format = streamFormat(stream); if (format) top.append(el('span', 'stream-format', format));
         const q = quality(stream); if (q) top.append(el('span', 'stream-quality', q));
+        const weight = weightLabel(stream); if (weight) top.append(el('span', 'stream-weight', weight));
         if (external) top.append(el('span', 'stream-external', t('externalLink')));
         if (!external && Array.isArray(stream.subtitles) && stream.subtitles.length) top.append(el('span', 'stream-external', `CC · ${stream.subtitles.length}`));
         card.append(top);
@@ -725,6 +752,12 @@
   // diálogo, el enlace de instalación lleva la configuración del usuario
   // en el segmento {config} de la URL (convención oficial de Stremio).
   let installCustom = false;
+  // Etiquetas del add-on (halo): 'full' es el defecto del servidor, así que
+  // solo viaja en el enlace cuando el usuario elige otra cosa.
+  function haloChoice() {
+    const value = $('cfg-halo')?.value || 'full';
+    return ['full', 'compact', 'off'].includes(value) ? value : 'full';
+  }
   function configFromPath() {
     const [first] = location.pathname.split('/').filter(Boolean);
     if (!first) return null;
@@ -736,6 +769,7 @@
   function manifestPath() {
     if (!installCustom) return '/manifest.json';
     const config = { languages: $('cfg-languages').value, onlyLanguages: $('cfg-only-languages').value };
+    if (haloChoice() !== 'full') config.halo = haloChoice();
     const pickedProviders = activeProviderSelection();
     if (pickedProviders.length) config.providers = pickedProviders.join(',');
     return `/${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
@@ -760,10 +794,11 @@
       installCustom = true;
       if (existing.languages) $('cfg-languages').value = String(existing.languages);
       if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
+      if (existing.halo && $('cfg-halo')) $('cfg-halo').value = String(existing.halo).toLowerCase();
       if (existing.providers) providerSelection = String(existing.providers).split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
     }
     if (!installCustom && activeProviderSelection().length) installCustom = true;
-    for (const id of ['cfg-languages', 'cfg-only-languages']) {
+    for (const id of ['cfg-languages', 'cfg-only-languages', 'cfg-halo']) {
       $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
     }
     $('cfg-providers')?.addEventListener('change', () => {
@@ -773,7 +808,7 @@
     });
     $('cfg-providers-all')?.addEventListener('click', () => { providerSelection = selectableProviders(); save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
     $('cfg-providers-clear')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
-    $('cfg-reset')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); $('cfg-languages').value = 'es,en'; $('cfg-only-languages').value = 'none'; installCustom = false; renderProviderChips(); refreshInstallFields(); });
+    $('cfg-reset')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); $('cfg-languages').value = 'es,en'; $('cfg-only-languages').value = 'none'; if ($('cfg-halo')) $('cfg-halo').value = 'full'; installCustom = false; renderProviderChips(); refreshInstallFields(); });
     renderProviderChips();
     if (location.pathname.endsWith('/configure')) install();
   })();

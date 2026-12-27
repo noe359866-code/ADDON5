@@ -1,8 +1,8 @@
 {
   "id": "com.noe359866.flixlatam.gnulahd",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Raptor",
-  "description": "Resuelve streams HLS y archivos de video compatibles con Stremio. Solo el recurso stream; no incluye catálogos.",
+  "description": "Resuelve streams HLS y archivos de video compatibles con Stremio, con nombre, calidad y peso en etiquetas bonitas. Solo el recurso stream; no incluye catálogos.",
   "resources": [
     "stream"
   ],
@@ -184,6 +184,17 @@
       "type": "text",
       "title": "Proveedores a utilizar (IDs separados por coma; vacío = todos)",
       "default": ""
+    },
+    {
+      "key": "halo",
+      "type": "select",
+      "title": "Etiquetas bonitas: nombre, calidad y peso (halo)",
+      "default": "full",
+      "options": [
+        "full",
+        "compact",
+        "off"
+      ]
     }
   ],
   "behaviorHints": {
