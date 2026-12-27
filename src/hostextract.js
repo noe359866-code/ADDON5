@@ -90,9 +90,10 @@ function pageTimeout(opts) {
   return Math.max(1, Math.min(timeout, opts.deadlineAt - Date.now()));
 }
 
-async function getText(url, referer, opts) {
+async function getText(url, referer, opts, headers = {}) {
   return fetchText(url, {
     referer,
+    headers,
     timeoutMs: pageTimeout(opts),
     fetchImpl: opts.fetchImpl,
     signal: opts.signal,
@@ -982,6 +983,261 @@ async function extractGoodStream(url, referer, opts) {
   return extractEmbedPlayer(url, referer, opts, 'GoodStream', ['/e/{id}', '/v/{id}', '/d/{id}']);
 }
 
+/* ----------------------------------- CDA --------------------------------- */
+// cda.pl es el reproductor de facto del cine polaco y lo que embeben casi todos
+// los agregadores (ekino-tv, fanfilmy…). El flujo es el de yt-dlp (CDAIE):
+// la página `/video/<id>/vfilm` trae `player_data={...}` con el fichero ofuscado,
+// y las demás calidades se piden por JSON-RPC (`videoGetLink`).
+
+export const CDA_HOST_RE = /(^|\.)cda\.pl$/i;
+
+export function isCdaHost(host) {
+  return CDA_HOST_RE.test(String(host || ''));
+}
+
+/** Id del vídeo: `/video/<id>/…` o el embed `/<ancho>x<alto>/<id>`. */
+export function cdaVideoId(url) {
+  const path = String(url?.pathname || '');
+  const direct = path.match(/\/video\/([0-9a-z]+)/i);
+  if (direct) return direct[1];
+  const embed = path.match(/\/\d+x\d+\/([0-9a-z]+)/i);
+  return embed ? embed[1] : '';
+}
+
+function rot13(value) {
+  return String(value || '').replace(/[a-z]/gi, (char) => {
+    const code = char.charCodeAt(0);
+    const base = code >= 97 ? 97 : 65;
+    return String.fromCharCode(base + ((code - base + 13) % 26));
+  });
+}
+
+/**
+ * `decrypt_file` del player: quita marcadores, desescapa la URL y desplaza cada
+ * carácter imprimible 14 posiciones dentro del rango ASCII 33..126.
+ */
+export function decryptCdaFile(value) {
+  let text = String(value || '');
+  for (const marker of ['_XDDD', '_CDA', '_ADC', '_CXD', '_QWE', '_Q5', '_IKSDE']) {
+    text = text.split(marker).join('');
+  }
+  try { text = decodeURIComponent(text); } catch { /* se queda tal cual */ }
+  let out = '';
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    out += code >= 33 && code <= 126 ? String.fromCharCode(33 + ((code + 14) % 94)) : char;
+  }
+  out = out.replace('.cda.mp4', '').replace('.2cda.pl', '.cda.pl').replace('.3cda.pl', '.cda.pl');
+  if (out.includes('/upstream')) return `https://${out.replace('/upstream', '.mp4/upstream')}`;
+  return `https://${out}.mp4`;
+}
+
+/** Subcadena JSON equilibrada desde el primer `{` (respeta cadenas y escapes). */
+function balancedJson(text) {
+  let depth = 0;
+  let inString = false;
+  let quote = '';
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === quote) inString = false;
+      continue;
+    }
+    if (char === '"' || char === "'") { inString = true; quote = char; continue; }
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(0, index + 1);
+    }
+  }
+  return '';
+}
+
+/** `player_data={...}` del HTML (objeto JSON, con o sin comillas alrededor). */
+export function cdaPlayerData(html) {
+  const text = String(html || '');
+  const index = text.indexOf('player_data');
+  if (index < 0) return null;
+  const brace = text.indexOf('{', index);
+  if (brace < 0 || brace - index > 200) return null;
+  const escaped = text.slice(brace).replace(/\\"/g, '"').replace(/\\'/g, "'");
+  const raw = balancedJson(escaped);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** URL utilizable a partir de `video.file` (rot13, ofuscado o plano). */
+export function cdaMediaUrl(file) {
+  const value = String(file || '').trim();
+  if (!value) return '';
+  if (/^uggc/i.test(value)) {
+    const decoded = rot13(value);
+    return decoded.endsWith('adc.mp4') ? decoded.replace('adc.mp4', '.mp4') : decoded;
+  }
+  if (!/^https?:\/\//i.test(value)) return decryptCdaFile(value);
+  return value;
+}
+
+async function extractCda(url, referer, opts) {
+  const id = cdaVideoId(url);
+  if (!id) return null;
+  const ref = 'https://www.cda.pl/';
+  const page = await getText(`https://www.cda.pl/video/${id}/vfilm`, ref, opts, { Cookie: 'cda.player=html5' });
+  if (!page) return null;
+  if (/dostępny dla użytkowników premium/i.test(page.text)) return null;
+  if (/niedostępn[ey] w(?:&nbsp;|\s+)Twoim kraju/i.test(page.text)) return null;
+
+  const data = cdaPlayerData(page.text);
+  const video = data?.video || data?.video_data;
+  if (!video || typeof video !== 'object') return null;
+
+  const qualities = video.qualities && typeof video.qualities === 'object' ? video.qualities : {};
+  const currentQuality = String(video.quality || '');
+  const currentKey = Object.keys(qualities).find((key) => qualities[key] === currentQuality) || currentQuality;
+
+  const candidates = [];
+  const primary = cdaMediaUrl(video.file);
+  if (primary) candidates.push({ url: primary, quality: currentKey });
+
+  for (const [quality, token] of Object.entries(qualities)) {
+    if (quality === currentKey || !token) continue;
+    if (candidates.length >= 4) break;
+    const body = JSON.stringify({
+      jsonrpc: '2.0', method: 'videoGetLink', id: 2,
+      params: [id, token, video.ts, video.hash2, {}],
+    });
+    const response = await postForm(`https://www.cda.pl/video/${id}`, body, {
+      referer: `https://www.cda.pl/video/${id}`,
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+      timeoutMs: pageTimeout(opts),
+      fetchImpl: opts.fetchImpl,
+      signal: opts.signal,
+    }).catch(() => null);
+    if (!response) continue;
+    let parsed;
+    try { parsed = JSON.parse(response.text || '{}'); } catch { continue; }
+    const media = String(parsed?.result?.resp || '');
+    if (parsed?.result?.status !== 'ok' || !/^https?:/i.test(media)) continue;
+    candidates.push({ url: media, quality });
+  }
+
+  const usable = candidates
+    .filter((item) => !/\.mpd(?:$|[?#])/i.test(item.url))
+    .map((item) => ({ ...item, height: parseInt(String(item.quality).replace(/[^\d]/g, ''), 10) || 0 }))
+    .sort((a, b) => b.height - a.height);
+  if (!usable.length) return null;
+
+  const best = usable[0];
+  let mediaUrl = best.url;
+  let height = best.height || undefined;
+  if (/\.m3u8(?:$|[?#])/i.test(mediaUrl)) {
+    const resolved = await resolveHlsMaster(mediaUrl, ref, opts);
+    mediaUrl = resolved.url;
+    height = resolved.height || height;
+  }
+  return { url: mediaUrl, label: 'CDA', height, referer: ref };
+}
+
+/* ----------------------------------- Veev -------------------------------- */
+// Veev (veev.to, poophq.com, doods.to) ofusca el nombre del fichero en la página
+// y lo entrega cifrado por `/dl?op=player_api&cmd=gi`. Los tres pasos están
+// portados de ResolveURL (`plugins/veev.py`).
+
+export const VEEV_HOST_RE = /(^|\.)(veev\.(?:to|pro|com)|poophq\.com|doods\.to)$/i;
+
+export function isVeevHost(host) {
+  return VEEV_HOST_RE.test(String(host || ''));
+}
+
+/** Diccionario de sufijos: cada carácter > 255 se sustituye por su entrada. */
+export function veevDecode(encoded) {
+  const text = String(encoded || '');
+  if (!text) return '';
+  const out = [text[0]];
+  const lut = new Map();
+  let slot = 256;
+  let current = text[0];
+  for (const char of text.slice(1)) {
+    const code = char.codePointAt(0);
+    const decoded = code < 256 ? char : (lut.get(code) ?? current + current[0]);
+    out.push(decoded);
+    lut.set(slot, current + decoded[0]);
+    slot += 1;
+    current = decoded;
+  }
+  return out.join('');
+}
+
+function jsDigit(char) {
+  return char && /[0-9]/.test(char) ? Number(char) : 0;
+}
+
+/** Cortes de la URL cifrada: `3abc2def1…` → [[…], […]] (los dígitos son longitudes). */
+export function veevBuildArray(encoded) {
+  const chars = String(encoded || '').split('');
+  const groups = [];
+  let count = jsDigit(chars.shift());
+  while (count && chars.length) {
+    const group = [];
+    for (let index = 0; index < count; index += 1) group.unshift(jsDigit(chars.shift()));
+    groups.push(group);
+    count = jsDigit(chars.shift());
+  }
+  return groups;
+}
+
+export function veevDecodeUrl(encoded, groups) {
+  let text = String(encoded || '');
+  for (const group of Array.isArray(groups) ? groups : []) {
+    if (Number(group) === 1) text = text.split('').reverse().join('');
+    try {
+      text = Buffer.from(text, 'hex').toString('utf8');
+    } catch {
+      return '';
+    }
+    text = text.split('dXRmOA==').join('');
+  }
+  return text;
+}
+
+async function extractVeev(url, referer, opts) {
+  const page = await getText(url.href, referer || 'https://veev.to/', opts);
+  if (!page) return null;
+  const id = String(page.url || url.href).split('?')[0].split('/').filter(Boolean).pop() || '';
+  if (!id) return null;
+
+  const items = [...page.text.matchAll(/[.\s'](?:fc|_vvto\[[^\]]*)(?:['\]]*)?\s*[:=]\s*['"]([^'"]+)/g)]
+    .map((match) => match[1])
+    .reverse();
+  for (const raw of items) {
+    const ch = veevDecode(raw);
+    if (!ch || ch === raw) continue;
+    const query = new URLSearchParams({ op: 'player_api', cmd: 'gi', file_code: id, ch, ie: '1' });
+    const api = await getText(`https://veev.to/dl?${query.toString()}`, page.url || url.href, opts);
+    if (!api) continue;
+    let parsed;
+    try { parsed = JSON.parse(api.text || '{}'); } catch { continue; }
+    const file = parsed?.file;
+    if (!file || file.file_status !== 'OK') continue;
+    const encodedSource = file.dv?.[0]?.s;
+    if (!encodedSource) continue;
+    const groups = veevBuildArray(ch);
+    if (!groups.length) continue;
+    const media = veevDecodeUrl(veevDecode(encodedSource), groups[0]);
+    if (!/^https?:/i.test(media)) continue;
+    return { url: media, label: 'Veev', referer: page.url || url.href };
+  }
+  return null;
+}
+
 /* ---------------------------------- OkRu --------------------------------- */
 
 export const OKRU_HOST_RE = /(^|\.)(ok\.ru|odnoklassniki\.ru|okru\.link)$/i;
@@ -1072,6 +1328,8 @@ const HOST_EXTRACTORS = [
   { label: 'StreamHub', test: isStreamHubHost, fn: extractStreamHub },
   { label: 'Wolfstream', test: isWolfStreamHost, fn: extractWolfStream },
   { label: 'GoodStream', test: isGoodStreamHost, fn: extractGoodStream },
+  { label: 'CDA', test: isCdaHost, fn: extractCda },
+  { label: 'Veev', test: isVeevHost, fn: extractVeev },
   { label: 'OkRu', test: isOkRuHost, fn: extractOkRu },
   { label: 'StreamLare', test: isStreamLareHost, fn: extractStreamLare },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
@@ -1099,6 +1357,8 @@ const HOST_LABELS = [
   [/streamhub|streamhls/i, 'StreamHub'],
   [/wolfstream/i, 'Wolfstream'],
   [/ok\.ru|okru|odnoklassniki/i, 'OkRu'],
+  [/(^|\.)cda\.pl$/i, 'CDA'],
+  [/veev\.|poophq|doods\.to/i, 'Veev'],
   [/streamlare|slmaxed/i, 'StreamLare'],
   [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
   [/nupload/i, 'Nupload'],

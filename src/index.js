@@ -751,7 +751,7 @@ function ensureDebugToken() {
 // usuario que pide POLACO no debería tener que adivinar que hay que marcarlos a
 // mano: si su configuración de idiomas pide `pl` y no eligió proveedores, se
 // suman solos. `STREAM_POLISH_ON_DEMAND=0` lo desactiva.
-export const POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg'];
+export const POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl'];
 
 export function polishCatalogsFor(languages = [], env = process.env) {
   const off = /^(?:0|false|no)$/i.test(String(env.STREAM_POLISH_ON_DEMAND ?? ''));

@@ -194,6 +194,7 @@ const LINKS = [
   ['netmirror-api', 'https://netmirror.ltd/api/embed-tmdb/550', 'api'],
   ['vestroiakr', 'https://vestroiakr.blogspot.com'],
   ['bajeczki24', 'https://bajeczki24.pl'],
+  ['cdapl', 'https://www.cda.pl'],
   ['maxvod', 'https://maxvod.tv'],
   ['ghostflix', 'https://ghostflix.st'],
   ['cinemeta', 'https://v3-cinemeta.strem.io/meta/movie/tt0137523.json', 'api'],

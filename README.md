@@ -284,6 +284,7 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película/serie FlixLatam | `flixlatam:tt0137523` / `flixlatam:tt0903747:1:1`; slug o URL de `flixlatam.com` |
 | Película/serie CuevanaS3 (opcional) | `cuevanas3:tt0137523` / `cuevanas3:tt0903747:1:1`; slug o URL de `cuevanas3.pro` |
 | Película/serie PelisJuanita (opcional) | `pelisjuanita:tt0137523` / `pelisjuanita:tt0903747:1:1`; slug o URL de `pelisjuanita.org` |
+| Película CDA.pl (polaco) | `cdapl:5749950c` o URL de `cda.pl/video/…`; con IMDb/TMDb de película busca por título |
 | Película/serie PelisPedia | `pelispedia:tt0133093` / `pelispedia:tt0903747:1:1`; slug o URL de `pelispedia.is` y `pelispedia.mov` |
 | Película/serie Vestroia | `vestroiakr:tt0099785` / `vestroiakr:harry-potter-2026:1:2`, slug o URL del post |
 | Película/serie Bajeczki24 | `bajeczki24:tt0099785` / `bajeczki24:peppa-pig:1:3`, slug o URL de la ficha |
@@ -842,7 +843,7 @@ página del post responde 429 desde IPs de centro de datos; el feed, no). Ese HT
 se parsea a enlaces
 de reproductor con su marca «ODCINEK n» / «SEZON k» más cercana por encima y cada
 embed se lleva a directo: Byse con `extractByse`, FileMoon y clones con
-`hostextract`. **Veev no tiene extractor público verificado y se ignora.**
+`hostextract`. **Veev ya se resuelve** (`extractVeev`, portado de ResolveURL: diccionario de sufijos + `/dl?op=player_api&cmd=gi`): en los posts antiguos es el respaldo de Byse.
 Los títulos del blog están en polaco, así que con un IMDb/TMDb el casado por
 título solo se acepta si el **texto del post** nombra el título pedido y el año
 no se contradice (el `q` del feed ya encontró ese post por su texto); si no hay
@@ -879,6 +880,18 @@ en vivo debe confirmarse con una sonda real antes de darla por disponible. Se
 activa con `STREAM_PROVIDERS=…,archiveorg`, `?providers=archiveorg` o el selector
 web. Base configurable con `ARCHIVE_ORG_BASE`.
 
+**CDA.pl** (`src/cdapl.js`, condicional): el catálogo polaco más grande y el
+reproductor que embeben casi todos los agregadores del país. Con un id propio
+(`cdapl:<id>`) o la URL del vídeo resuelve sin buscar; con IMDb/TMDb de película
+consulta `/?q=` y casa por cobertura de tokens + año (umbral 70: mejor `[]` que
+otra película); con IMDb/TMDb de serie devuelve `[]` con traza, porque cda.pl
+publica cada episodio como vídeo suelto. El directo lo saca `extractCda`
+(`hostextract.js`), la misma cadena de yt-dlp: `/video/<id>/vfilm` →
+`player_data` → ofuscación/rot13 → calidades alternativas por JSON-RPC
+(`videoGetLink`). Se descarta lo premium, lo geobloqueado y el DASH. Se suma sola
+cuando se pide polaco (`STREAM_POLISH_ON_DEMAND`) y se apaga con
+`STREAM_PROVIDERS` o el selector. Base con `CDAPL_BASE`.
+
 **Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
 `article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
 los reproductores de la ficha como botones `data-iframe` (con salto a la tarjeta
@@ -902,7 +915,7 @@ los títulos, así que se activa con `providers=cinemaos` y un
 `STREAM_PROVIDER_MAX_MS` holgado.
 Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
 proveedores condicionales `vestroiakr`, `bajeczki24`, `archiveorg`, `seriesmetro`, `fanpelis`,
-`cuevanas3`, `pelisjuanita`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror`, `cine24h`, `pelisforte`, `seriesflix`, `pelisflix`, `cuevana2` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
+`cuevanas3`, `pelisjuanita`, `cdapl`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror`, `cine24h`, `pelisforte`, `seriesflix`, `pelisflix`, `cuevana2` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
 selección válida se usa la lista completa del servidor y todos quedan apagados. Si una URL antigua mezcla nombres válidos
 con proveedores retirados, se conservan los extras válidos y se restaura el
 primario compatible con el ID como recuperación; los nombres retirados no se
@@ -1119,6 +1132,7 @@ proxy no conserva ningún host reconocible.
 | `VESTROIAKR_BASE` | `https://vestroiakr.blogspot.com` | Base del blog de Vestroia |
 | `BAJECZKI24_BASE` | `https://bajeczki24.pl` | Base de Bajeczki24 (de ahí sale el sitemap) |
 | `ARCHIVE_ORG_BASE` | `https://archive.org` | Base de metadata y búsqueda de Archive.org (proveedor condicional) |
+| `CDAPL_BASE` | `https://www.cda.pl` | Base de CDA.pl (proveedor condicional polaco) |
 | `CINEJOY_BASE` | `https://cinejoy.pk` | Base de Cinejoy (origen de cabeceras) |
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |
 | `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (origen de cabeceras) |

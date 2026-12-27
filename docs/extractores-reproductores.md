@@ -23,6 +23,8 @@ los sitios.
 | GoodStream, StreamHide, EarnVids, Lacloud, StreamVid, VidHidePro | `goodstream.one`, `gs.one`, `streamhide.*`, `earnvids.*`, `lacloud.*`, `streamvid.*` | mismo motor JWPlayer |
 | OkRu | `ok.ru`, `odnoklassniki.ru`, `okru.link` | metadatos escapados (`\u0026`), ranking por etiqueta (`full`/`hd`/`sd`/`mobile`) |
 | StreamLare | `streamlare.*`, `slmaxed.*` | POST a `/api/video/stream/get` con `id`; si falla, se lee la página |
+| CDA | `cda.pl`, `ebd.cda.pl` | `/video/<id>/vfilm` → `player_data` (ofuscado/rot13) + calidades por JSON-RPC `videoGetLink` |
+| Veev | `veev.to`, `veev.pro`, `poophq.com`, `doods.to` | diccionario de sufijos + `/dl?op=player_api&cmd=gi` → hex de la fuente |
 | DoodStream | `dood.*`, `ds2play`, `dsvplay`, `playmogo`, `myvidplay`… | `/d/<id>` + `/e/<id>` → `pass_md5` + token |
 | Streamtape | `streamtape.*`, `strcloud`, `tapewithadblock`, … | concatenación `ById(...)` + `&stream=1` |
 | VOE | `voe.*` + espejos rotativos | `window.location.href` ofuscado con LUT |
@@ -59,3 +61,6 @@ los sitios.
 - `tests/hostextract-players.test.js`: MixDrop, VidHide, FileLions, LuluStream,
   Vidmoly, Vidoza, StreamHub, Wolfstream, OkRu, StreamLare, respaldo entre
   familias y utilidades (`mediaFromHtml`, `cleanMediaUrl`, `hostLabelOf`).
+- `tests/cdapl.test.js`: CDA (id, `player_data`, `decryptCdaFile`, JSON-RPC de
+  calidades, premium/geo) y Veev (diccionario, cortes, `/dl`), más el proveedor
+  `cdapl` de punta a punta.

@@ -9,6 +9,7 @@ import { resolveSvStream } from './svstream.js';
 import { resolveCyneva } from './cyneva.js';
 import { isHardStatus, isRefusalStatus, retireStrikesFor } from './sitehealth.js';
 import { parseArchiveItemId } from './archiveorg.js';
+import { parseCdaplTarget } from './cdapl.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
@@ -132,6 +133,10 @@ export function providerIdHints() {
       note: 'sin buscador propio: casa el título con los slugs de su sitemap, así que con IMDb acierta solo si el slug coincide; `bajeczki24:<slug>` o la URL de la ficha es lo fiable',
     },
     {
+      provider: 'cdapl',
+      note: 'catálogo polaco: `cdapl:<id>` o URL de cda.pl resuelve el vídeo; con IMDb/TMDb de película busca por título; las series necesitan el id del episodio',
+    },
+    {
       provider: 'archiveorg',
       note: 'catálogo polaco con licencia: `archiveorg:<identifier>` o URL /details; con IMDb/TMDb busca por título y exige título y año exactos, solo películas',
     },
@@ -181,6 +186,17 @@ export function parseTarget(type, rawId) {
   let id = decodeId(rawId);
   const archiveOrgOwn = /^archiveorg:/i.test(id) || parseArchiveItemId(id);
   if (archiveOrgOwn) return { site: 'archiveorg', kind: type };
+  // CDA.pl: prefijo propio y URLs del sitio (incluido el embed ebd.cda.pl).
+  const cdaplOwn = /^cdapl:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.|ebd\.)?cda\.pl\//i.test(id);
+  if (cdaplOwn) {
+    const parsed = parseCdaplTarget(id, type);
+    if (parsed) return { site: 'cdapl', ...parsed };
+    // `cdapl:tt…` / `cdapl:550[:S:E]` es búsqueda por título: el adaptador
+    // vuelve a parsear el id con sus metadatos.
+    const titleId = /^cdapl:(?:tt\d{6,12}|\d{1,10})(?::\d{1,4}:\d{1,4})?$/i.test(id);
+    return titleId ? { site: 'cdapl', kind: type } : { site: 'unsupported', kind: type };
+  }
   // Estos proveedores son extras opt-in, pero sus propios IDs y URLs sí
   // se reconocen para no caer accidentalmente en una búsqueda de GnulaHD.
   // resolvePrimary no los ejecuta: sólo el fan-out seleccionado los llama.

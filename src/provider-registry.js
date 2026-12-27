@@ -52,6 +52,7 @@ import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveNetmirror } from './netmirror.js';
 import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
+import { resolveCdapl } from './cdapl.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -108,6 +109,9 @@ export const PROVIDER_REGISTRY = {
   // NetMirror espeja el reproductor de netmirror.ltd / netmirror.film por
   // TMDb (MP4/HLS directos con Referer); opt-in como sus hermanos H5.
   netmirror: resolveNetmirror,
+  // CDA.pl: catálogo polaco con reproductor propio (src/hostextract.js).
+  // Condicional y opt-in, pero se suma solo cuando se pide audio polaco.
+  cdapl: resolveCdapl,
   // Familia «WordPress latino + servidores» (src/latinowp.js): un motor, un
   // perfil por sitio. Opt-in hasta tener reproducción verificada en vivo.
   cine24h: resolveCine24h,
@@ -147,7 +151,7 @@ export const DEFAULT_PROVIDER_IDS = [
 // otras configuraciones. SeriesMetro queda aquí porque la evidencia en vivo
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
-  'vestroiakr', 'bajeczki24', 'archiveorg', 'seriesmetro', 'fanpelis',
+  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro', 'fanpelis',
   'primesrc', 'cuevanas3', 'pelisjuanita',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los

@@ -141,6 +141,12 @@ const casos = [
     type: 'movie',
     id: encodeURIComponent('https://bajeczki24.pl/filmy/swiateczne/kevin-sam-w-domu/'),
   },
+  // CDA.pl: vídeo concreto, sin buscador (mide extractCda: player_data + RPC).
+  {
+    nombre: 'cdapl · película (vídeo de cda.pl)',
+    type: 'movie',
+    id: encodeURIComponent('cdapl:5749950c'),
+  },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -262,7 +268,7 @@ for (const caso of casos) {
       } catch {
         fila.muestra = base.slice(0, 130);
       }
-    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|moviemaster|pelisplushd|repelis24|hdplay4u|vestroiakr|bajeczki24)/.test(caso.nombre)) {
+    } else if (/^(4movie|cinemaos|svstream|cyneva|hackstore|vimeus|pelispanda|moviemaster|pelisplushd|repelis24|hdplay4u|vestroiakr|bajeczki24|cdapl)/.test(caso.nombre)) {
       try {
         const debug = await fetchDebug(caso.type, caso.id);
         fila.muestra = debug

@@ -110,6 +110,7 @@
     { id: 'vestroiakr', name: 'Vestroia', initials: 'VK', color: 'rose', status: 'conditional', label: 'Condicional', description: 'Blog polaco de Blogspot: feed con el HTML del post y reproductores Byse/FileMoon. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'vestroiakr:kevin-sam-w-domu-1990' },
     { id: 'bajeczki24', name: 'Bajeczki24', initials: 'B24', color: 'pink', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco por slug o URL de ficha; reproductor Byse. Se activa con STREAM_PROVIDERS.', formats: ['HLS', 'MP4'], example: 'bajeczki24:kevin-sam-w-domu' },
     { id: 'archiveorg', name: 'Archive.org', initials: 'IA', color: 'orange', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco de Archive.org con licencia declarada: IDs propios o título/año exacto. Opt-in; solo MP4/MKV directos.', formats: ['MP4', 'MKV'], example: 'archiveorg:polski-film-pan-tadeusz-1928' },
+    { id: 'cdapl', name: 'CDA.pl', initials: 'CDA', color: 'rose', status: 'conditional', label: 'Condicional', description: 'Catálogo polaco: `cdapl:<id>` o URL de cda.pl resuelve el vídeo; con IMDb/TMDb de película busca por título (las series, por id del episodio). Player propio, sin embeds.', formats: ['HLS', 'MP4'], example: 'cdapl:5749950c' },
     { id: 'maxvod', name: 'MaxVOD', initials: 'MV', color: 'violet', status: 'disabled', label: 'No activo', description: 'Su reproducción exige cuenta («Dostęp tylko dla zalogowanych»): no se verificaron medios públicos.', formats: ['Sin medios'], example: '' },
     { id: 'ghostflix', name: 'Ghostflix', initials: 'G', color: 'pink', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
     { id: 'youplex', name: 'Youplex', initials: 'Y', color: 'orange', status: 'disabled', label: 'No activo', description: 'No se verificaron medios compatibles.', formats: ['Sin medios'], example: '' },
@@ -324,7 +325,7 @@
     // lo elegido al teclear: formatTarget avisa si la fuente elegida no
     // acepta IMDb, en vez de cambiarla en silencio a 4movie.
     if (provider) $('resolver-provider').value = ['ghostflix', 'youplex'].includes(provider) ? 'auto' : provider;
-    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|):(?:movie:|tv:|series:|show:|tmdb:)?\d+|(?:vestroiakr|bajeczki24|seriesmetro|cuevanas3|pelisjuanita|pelispedia|netnaija|m2box|officialmoviebox|fanpelis|flixlatam):[^:]+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)(?:\/)?$/i);
+    let episode = raw.match(/^(?:tt\d+|(?:4movie|tmdb|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|):(?:movie:|tv:|series:|show:|tmdb:)?\d+|(?:vestroiakr|bajeczki24|cdapl|seriesmetro|cuevanas3|pelisjuanita|pelispedia|netnaija|m2box|officialmoviebox|fanpelis|flixlatam):[^:]+|uniquestream:series:[^:]+):(\d+):(\d+)$/i) || raw.match(/-(\d+)x(\d+)(?:\/)?$/i);
     if (!episode && /^https?:/i.test(raw)) {
       try {
         const url = new URL(raw);
@@ -358,7 +359,7 @@
   // MovieBox y DramaHQ buscan por título y necesitan un tt… o slug/URL propios.
   const NUMERIC_PREFIX = {
     auto: '4movie:', '4movie': '4movie:', cinemaos: 'cinemaos:', svstream: 'svstream:', cyneva: 'cyneva:',
-    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', cuevanas3: 'cuevanas3:', pelisjuanita: 'pelisjuanita:', pelispedia: 'pelispedia:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', moviemaster: 'tmdb:', pelisplushd: 'tmdb:', repelis24: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', seriesmetro: 'seriesmetro:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:',
+    movy: 'movy:', cinesrc: 'cinesrc:', oneflow: '1flow:', sevenmovies: 'tmdb:', vidsrc: 'vidsrc:', cuevana3k: 'tmdb:', cuevanas3: 'cuevanas3:', pelisjuanita: 'pelisjuanita:', pelispedia: 'pelispedia:', homecine: 'tmdb:', unlimplay: 'tmdb:', poseidonhd: 'poseidonhd:', lamovie: 'tmdb:', pelispanda: 'tmdb:', hdplay4u: 'tmdb:', moviemaster: 'tmdb:', pelisplushd: 'tmdb:', repelis24: 'tmdb:', entrepeliculas: 'tmdb:', megadede: 'tmdb:', cinecalidad: 'tmdb:', pelis182: 'tmdb:', hackstore: 'tmdb:', vimeus: 'tmdb:', seriesmetro: 'seriesmetro:', cinejoy: 'cinejoy:', kaizoku: 'kaizoku:', framextv: 'framextv:', mapple: 'mapple:', vestroiakr: 'vestroiakr:', bajeczki24: 'bajeczki24:', cdapl: 'cdapl:',
   };
   const TMDB_SOURCES = Object.keys(NUMERIC_PREFIX);
 

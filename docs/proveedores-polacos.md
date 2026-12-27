@@ -1,8 +1,9 @@
 # Proveedores polacos
 
-Inventario de todo lo polaco que hay hoy en el addon: **3 proveedores**, un
-extractor compartido (Byse) y la plomería de idioma que los activa sola cuando se
-pide audio polaco. Todo condicional: nada de esto entra en la lista por defecto.
+Inventario de todo lo polaco que hay hoy en el addon: **4 proveedores**, dos
+extractores propios de sus reproductores (Byse y CDA) y la plomería de idioma que
+los activa sola cuando se pide audio polaco. Todo condicional: nada de esto entra
+en la lista por defecto.
 
 ## Los 3 proveedores
 
@@ -11,6 +12,7 @@ pide audio polaco. Todo condicional: nada de esto entra en la lista por defecto.
 | `vestroiakr` | `vestroiakr.blogspot.com` | películas, series y dibujos (Blogspot) | IMDb/TMDb (feed de Blogger), `vestroiakr:<slug>`, URL del post; series con `:temporada:episodio` | Byse y FileMoon (Veev se ignora: sin extractor) | condicional | `VESTROIAKR_BASE` |
 | `bajeczki24` | `bajeczki24.pl` (estático) | películas, seriales y dibujos | `bajeczki24:<slug>`, URL de ficha; sin buscador: casa el título contra el sitemap | Byse | condicional | `BAJECZKI24_BASE` |
 | `archiveorg` | `archive.org` | solo películas polacas con licencia CC/dominio público | `archiveorg:<identifier>`, `https://archive.org/details/<id>`; con IMDb/TMDb exige título (y año) exactos | MP4/MKV alojados en Archive | condicional | `ARCHIVE_ORG_BASE` |
+| `cdapl` | `cda.pl` / `ebd.cda.pl` | películas (y cualquier vídeo suelto) | `cdapl:<id>`, URL `/video/<id>/…`, `ebd.cda.pl/<W>x<H>/<id>`; con IMDb/TMDb de película busca por título | CDA (player propio) | condicional | `CDAPL_BASE` |
 
 Detalles que importan:
 
@@ -24,12 +26,28 @@ Detalles que importan:
   memoria con TTL de 6 h; rutas `/filmy/<género>/<slug>/` y
   `/seriale|bajki/<slug>/<temporada>/<episodio>/`. Con IMDb solo acierta si el
   slug coincide; lo fiable es el slug propio o la URL.
+- **`cdapl`** (`src/cdapl.js`): el catálogo polaco más grande. Con id propio o URL
+  resuelve sin buscar; con IMDb/TMDb de película consulta `/?q=` y casa por
+  cobertura de tokens + año (umbral 70); con IMDb/TMDb de **serie** devuelve `[]`
+  con traza, porque cda.pl publica cada episodio como vídeo suelto y su buscador
+  no expone temporada/episodio de forma fiable. Descarta premium, geobloqueo y
+  DASH.
 - **`archiveorg`** (`src/archiveorg.js`): filtra `mediatype=movies`, idioma `pl` y
   `licenseurl` CC/PD explícita; solo MP4/MKV y solo películas (series y episodios
   devuelven `[]`). La licencia es una declaración del upload, no una auditoría de
   derechos.
 
-## Extractor compartido: Byse
+## Extractores de los reproductores
+
+- **Byse** (`src/byse.js`): Vestroia y Bajeczki24.
+- **CDA** (`extractCda` en `src/hostextract.js`): el player de cda.pl y de
+  cualquier agregador que lo embeba (ekino-tv, fanfilmy…). Cadena de yt-dlp:
+  `/video/<id>/vfilm` → `player_data={…}` → fichero ofuscado (`_XDDD…`, rot13) →
+  calidades alternativas por JSON-RPC `videoGetLink`.
+- **Veev** (`extractVeev`): ya no se ignora; es el respaldo de Byse en los posts
+  antiguos de Vestroia.
+
+## Detalle de Byse
 
 `src/byse.js` no es un proveedor: es el reproductor que usan Vestroia y
 Bajeczki24 (hosts rotativos `bysewihe.com`, `byseraguci.com`, `bysesayeveum.com`,
@@ -56,9 +74,9 @@ Tres vías, ninguna obligatoria:
 3. **Por ID propio**: `vestroiakr:<slug>`, `bajeczki24:<slug>`, `archiveorg:<id>`
    se resuelven directamente, sin búsqueda.
 
-`POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg']` en `src/index.js` es
-la lista que usa la vía 1; los tres están en `CONDITIONAL_PROVIDERS` y
-`providerRegistryIssues()` no reporta nada.
+`POLISH_CATALOGS = ['vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl']` en
+`src/index.js` es la lista que usa la vía 1; los cuatro están en
+`CONDITIONAL_PROVIDERS` y `providerRegistryIssues()` no reporta nada.
 
 ## Plomería de idioma
 
@@ -77,15 +95,18 @@ la lista que usa la vía 1; los tres están en `CONDITIONAL_PROVIDERS` y
 | `tests/polish-providers.test.js` | Vestroia (feed, tabla de episodios, casado) y Bajeczki24 (sitemap, slug, episodio) de punta a punta | 15 |
 | `tests/byse.test.js` | protocolo Byse completo (details → settings → captcha PoW → playback AES-GCM) | 10 |
 | `tests/archiveorg.test.js` | licencia, idioma, mediatype, título/año exactos, solo películas | 14 |
+| `tests/cdapl.test.js` | CDA (player_data, ofuscación, JSON-RPC de calidades), Veev (diccionario, `/dl`), `cdapl` de punta a punta y casado del buscador | 15 |
 
 ## Lo que NO hay (y por qué)
 
-- **Veev** (`veev.to`): Vestroia lo publica como respaldo, pero no hay extractor
-  público verificado; se ignora en lugar de entregar un embed.
-- **cda.pl, fanfilm, ekino-tv, zalukaj, iitv, polsatboxgo, vod.tvp.pl**: no están
-  implementados en este repo. El índice de canales del proyecto de referencia
-  (Alfa, 253 canales revisados el 2026-12-27) tampoco trae ninguno polaco, así que
-  no hay código que portar: harían falta sitios y rutas nuevas.
+- **fanfilm, ekino-tv, zalukaj, iitv**: no implementados. Los dos primeros son
+  sobre todo *envoltorios* de CDA; ahora que existe `extractCda`, añadirlos es
+  sobre todo descubrir su buscador y su ficha, y eso no se puede verificar desde
+  este entorno (sin salida a los sitios). Se harán con sonda real.
+- **polsatboxgo, vod.tvp.pl, player.pl**: DRM (Widevine/PlayReady). No hay medio
+  directo que entregar; quedan fuera por diseño, no por falta de tiempo.
+- **Veev**: implementado. Si su página cambia el nombre de la variable `fc`/`_vvto`,
+  el extractor devuelve `null` en vez de un enlace inventado.
 - **`seriesmetro`**: el nombre engaña, **no es polaco**; publica audio
   Latino/Castellano y por eso vive entre los latinos (`src/seriesmetro.js`).
 - **`byse.js`** no aparece como proveedor en el selector: es extractor de hosts.
