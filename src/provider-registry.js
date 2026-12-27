@@ -50,6 +50,7 @@ import { resolvePelisJuanita } from './pelisjuanita.js';
 import { resolvePelisPedia } from './pelispedia.js';
 import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
+import { resolveNetmirror } from './netmirror.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -104,6 +105,9 @@ export const PROVIDER_REGISTRY = {
   // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
   // reproducción directa todavía depende de los hosts y de su validación.
   primesrc: resolvePrimeSrc,
+  // NetMirror espeja el reproductor de netmirror.ltd / netmirror.film por
+  // TMDb (MP4/HLS directos con Referer); opt-in como sus hermanos H5.
+  netmirror: resolveNetmirror,
 };
 
 // Alias histórico: muchos adaptadores y scripts importan este nombre.
@@ -134,7 +138,7 @@ export const DEFAULT_PROVIDER_IDS = [
 export const CONDITIONAL_PROVIDERS = [
   'vestroiakr', 'bajeczki24', 'archiveorg', 'seriesmetro', 'fanpelis',
   'flixlatam', 'primesrc', 'cuevanas3', 'pelisjuanita', 'pelispedia',
-  'netnaija', 'm2box', 'officialmoviebox',
+  'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */

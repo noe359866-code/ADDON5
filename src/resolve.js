@@ -14,6 +14,7 @@ import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
+import { parseNetmirrorTarget } from './netmirror.js';
 import { parseM2BoxTarget } from './m2box.js';
 import { parseOfficialMovieBoxTarget } from './officialmoviebox.js';
 import { parseCuevanaS3Target } from './cuevanas3.js';
@@ -122,6 +123,10 @@ export function providerIdHints() {
       provider: 'flixlatam',
       note: 'acepta `flixlatam:<imdb|tmdb|slug>` y URLs de flixlatam.com; para series incluye `:temporada:episodio`',
     },
+    {
+      provider: 'netmirror',
+      note: 'puente TMDb: acepta `netmirror:<tmdb>` (o `tt…`, `tmdb:…`), `netmirror:tv:<tmdb>:<S>:<E>` y URLs `/watch-tmdb/<tmdb>`; sin equivalencia TMDb de un IMDb no hay puente',
+    },
   ];
 }
 
@@ -176,6 +181,12 @@ export function parseTarget(type, rawId) {
   if (officialMovieBoxOwn) {
     const parsed = parseOfficialMovieBoxTarget(id, type);
     return parsed ? { site: 'officialmoviebox', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const netmirrorOwn = /^netmirror:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?netmirror\.(?:ltd|film)\//i.test(id);
+  if (netmirrorOwn) {
+    const parsed = parseNetmirrorTarget(id, type);
+    return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };
   }
   const cuevanaS3Own = /^cuevanas3:/i.test(id)
     || /^(?:https?:\/\/|(?:www\.)?cuevanas3\.pro\/)/i.test(id);

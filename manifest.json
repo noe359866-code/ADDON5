@@ -143,7 +143,12 @@
     "https://www.bajeczki24.pl/",
     "archiveorg:",
     "https://archive.org/details/",
-    "https://www.archive.org/details/"
+    "https://www.archive.org/details/",
+    "netmirror:",
+    "https://netmirror.ltd/",
+    "https://www.netmirror.ltd/",
+    "https://netmirror.film/",
+    "https://www.netmirror.film/"
   ],
   "logo": "/assets/logo.png",
   "background": "/assets/hero.jpg",
