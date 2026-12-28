@@ -238,6 +238,31 @@ vivo del doctor que los promocione a la lista base.
   `hostextract` a directo. Límite de la API: 10 peticiones/10 s por IP; las
   páginas intermedias a veces exigen captcha (sin directo se devuelve []).
 
+**HDHub4u** (`new19.hdhub4u.cl`) y **4KHDHub** (`4khdhub.lol`). Añadidos el
+2026-12-28 como **condicionales** (opt-in), compartiendo el resolutor de la
+cadena HubCloud (`src/hubcloud.js`, portado de dos implementaciones públicas
+mantenidas, NexPlay y StreamHub, y simplificado a lo que el add-on entrega):
+
+- Búsqueda: HDHub4u primero en su Typesense real vía Pingora
+  (`search.pingora.fyi`, el de su `search.html`; su `?s=` redirige a la
+  portada de cara al bot) con el `?s=` de WordPress de respaldo; 4KHDHub por
+  `?s=`. La ficha se casa con el título/año de Cinemeta/TMDb y se rechaza
+  cualquier otra temporada o año (`scoreHubPost`); los dominios rotan
+  (listas de espejos + `HDHUB4U_BASE`/`FOURKHDHUB_BASE`).
+- Puente → directo: `linksdrive` (vcloud/fastdl), token greenmotors
+  (`s('o',…)` → base64×2 → rot13 → base64 → JSON → base64), `hblinks`,
+  `hubdrive`/`hubcdn` → hubcloud (`/drive`, `/box` con `?t=`) → gamerxyt
+  (`hubcloud.php`, `<a id=download>` o `var url=`) → página de espejos:
+  FSL (Cloudflare R2), FSL v2 (FastDL…), PixelDrain (`api/file/<id>`, se
+  descarta el token de demostración) y «Server 10Gbps» (Google CDN vía
+  pixel.hubcloud/gpdl, desenvuelto siguiendo la redirección o su
+  `dl.php?link=`). Solo se entrega medio directo (HLS/MP4/MKV/WEBM/M4V):
+  jamás un puente ni la página de descarga, sin `Referer` de gamerxyt hacia
+  los CDN (puede provocar 403 en R2/workers.dev) y con el presupuesto de
+  tiempo del proveedor cortando la cadena. Riesgo conocido: depende de
+  hosts de terceros con dominios rotativos; el doctor ahora sondea también
+  `hubcloud.mov` y `gamerxyt.com`.
+
 En la misma pasada se quitó de `LINKS` del doctor el dominio muerto
 `vidora.stream` (quedaba del retirado `vidspark`) y se añadieron los hosts de
 ambos proveedores (`vidfast.vc`, `api.vidfast.vc`, el worker y

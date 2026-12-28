@@ -714,6 +714,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     youplex: 'No se verificaron medios compatibles.',
     vidfast: 'Inglés por IMDb/TMDb: token de la página → worker de descifrado → servidores vFast con HLS directo y subtítulos. Opt-in: el worker es de terceros (VIDFAST_WORKER_URL).',
     superembed: 'Inglés por IMDb/TMDb desde la API JSON de SuperEmbed (seapi.link): páginas de Streamtape/Dood/VOE resueltas a directo, solo coincidencias exactas. Opt-in.',
+    hdhub4u: 'Inglés/hindi por IMDb/TMDb: ficha de HDHub4u → hubdrive/greenmotors → hubcloud/gamerxyt → fichero directo (R2/FastDL/Pixel/Google). Opt-in: los dominios rotan entre espejos.',
+    '4khdhub': 'Inglés por IMDb/TMDb: ficha de 4KHDHub (calidades 2160p/1080p declaradas) → greenmotors → hubcloud/gamerxyt → fichero directo. Opt-in: dominios rotativos.',
   },
   en: {
     '4movie': 'IMDb and TMDB. EARTH, STAR and MARS sources.',
@@ -767,6 +769,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     youplex: 'No compatible media was verified.',
     vidfast: 'English by IMDb/TMDB: page token → decryption worker → vFast servers with direct HLS and subtitles. Opt-in: the worker is third-party (VIDFAST_WORKER_URL).',
     superembed: 'English by IMDb/TMDB from the SuperEmbed JSON API (seapi.link): Streamtape/Dood/VOE pages resolved to direct streams, exact matches only. Opt-in.',
+    hdhub4u: 'English/Hindi by IMDb/TMDB: HDHub4u post → hubdrive/greenmotors → hubcloud/gamerxyt → direct file (R2/FastDL/Pixel/Google). Opt-in: domains rotate across mirrors.',
+    '4khdhub': 'English by IMDb/TMDB: 4KHDHub post (declared 2160p/1080p tiers) → greenmotors → hubcloud/gamerxyt → direct file. Opt-in: rotating domains.',
   },
   pl: {
     '4movie': 'IMDb i TMDb. Źródła EARTH, STAR i MARS.',
@@ -820,6 +824,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     youplex: 'Nie zweryfikowano zgodnych mediów.',
     vidfast: 'Angielski po IMDb/TMDb: token strony → worker deszyfrujący → serwery vFast z bezpośrednim HLS i napisami. Aktywacja opcjonalna: worker jest zewnętrzny (VIDFAST_WORKER_URL).',
     superembed: 'Angielski po IMDb/TMDb z JSON API SuperEmbed (seapi.link): strony Streamtape/Dood/VOE rozwiązywane do bezpośrednich, tylko dokładne dopasowania. Aktywacja opcjonalna.',
+    hdhub4u: 'Angielski/hindi po IMDb/TMDb: wpis HDHub4u → hubdrive/greenmotors → hubcloud/gamerxyt → bezpośredni plik (R2/FastDL/Pixel/Google). Aktywacja opcjonalna: domeny rotują między lustrami.',
+    '4khdhub': 'Angielski po IMDb/TMDb: wpis 4KHDHub (deklarowane jakości 2160p/1080p) → greenmotors → hubcloud/gamerxyt → bezpośredni plik. Aktywacja opcjonalna: rotujące domeny.',
   },
 };
 

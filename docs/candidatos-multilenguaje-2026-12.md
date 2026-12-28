@@ -14,8 +14,8 @@ lo que promete el sitio en su portada.
 
 | Sitio | Idioma | Qué se vio | Por qué no entra |
 |---|---|---|---|
-| HDHub4u (`new19.hdhub4u.cl`) | hi, ta, te, en | Sitio vivo desde IP de centro de datos. La cadena de descarga **funciona**: ficha → `hubdrive.blog/file/<id>` → `hubcloud.mov/box/<id>` → `?t=` → URL firmada de R2 con el `.mkv` (354 MB de «Ghost Soldier» 480p). | Su buscador está apagado de cara al bot (`?s=` redirige a la portada, `wp-json` y el typesense interno dan 500) y el sitemap tiene 15 ficheros: habría que casar por slug en todos. Queda documentado como siguiente candidato: el resolutor de hubcloud es lo único que falta |
-| 4khdhub (`4khdhub.lol`) | en, hi | Enlazado desde cada ficha de HDHub4u (versiones 4K) | Mismo motor hubcloud; se puede añadir en cuanto exista el resolutor |
+| HDHub4u (`new19.hdhub4u.cl`) | hi, ta, te, en | Sitio vivo desde IP de centro de datos. La cadena de descarga **funciona**: ficha → `hubdrive.blog/file/<id>` → `hubcloud.mov/box/<id>` → `?t=` → URL firmada de R2 con el `.mkv` (354 MB de «Ghost Soldier» 480p). | **Implementado el 2026-12-28 como condicional (opt-in)** (`src/hdhub4u.js` + `src/hubcloud.js`): el `?s=` sigue sin responder al bot, pero su buscador real es Typesense vía Pingora (`search.pingora.fyi`, el de su `search.html`), que se usa primero con el `?s=` de respaldo; la ficha se casa por título/año/temporada y el puente greenmotors/hubdrive se resuelve hasta el fichero directo. Pendiente solo la medición en vivo del doctor |
+| 4khdhub (`4khdhub.lol`) | en, hi | Enlazado desde cada ficha de HDHub4u (versiones 4K); su `?s=` sí responde y las fichas traen calidades 2160p/1080p declaradas con botones «Download HubCloud» (greenmotors) | **Implementado el 2026-12-28 como condicional (opt-in)** con el mismo motor hubcloud que HDHub4u; pendiente la medición en vivo del doctor |
 | Mirando Gratis (`mirandogratis.com`) | es | Búsqueda por título viva | Sus reproductores son netu.tv (los propios comentarios del sitio dicen que no funcionan) |
 | PelisSeriesHoy (`player.pelisserieshoy.com`) | es | — | El dominio ya redirige a google.com |
 | iitv.info | pl | Vivo y actualizado (Chicago Med s12e02 hace 65 días), fichas `/serial,<id>,<slug>.html` y `/epizod,<slug>,s12e02.html` | Su reproductor es Byse: `captcha`/`playback` responden 403 desde IP de centro de datos (ya medido en la investigación de los catálogos polacos) |
@@ -58,8 +58,10 @@ uno a uno, docs oficiales y extractores abiertos). Resultado:
 | MoviesAPI (`moviesapi.to`) / VidSpark | Mismo equipo y codebase; ruta `/movie/{tmdb}` (ya no `/embed/…`) | La tier-list pública anuncia su discontinuación el 2026-11-30; no compensa portarlo |
 | `embed.su` | Embed por IMDb/TMDb | Solo funciona con `www.` (el apex dejó de resolver); sin extractor público mantenido que lo respalde |
 | 2Embed (`2embed.cc`) | El más fiable de su familia según las listas | Ya estuvo en el add-on y se retiró en la auditoría del 2026-12-26 (0 streams: el título de prueba no estaba en su catálogo); no se reañade sin evidencia en vivo nueva |
-| HDHub4u / 4khdhub | Cadena hubcloud documentada arriba; hay resolutores recientes en GitHub (StreamHub, Providers-Nexplay) | Sigue faltando un resolutor hubcloud propio verificado en vivo desde el runner; el buscador de HDHub4u tampoco responde al bot |
+| HDHub4u / 4khdhub | Cadena hubcloud documentada arriba; hay resolutores recientes en GitHub (StreamHub, Providers-Nexplay) | **Resuelto el 2026-12-28**: resolutor propio portado de esas dos implementaciones públicas (`src/hubcloud.js`: token greenmotors → hubcloud → gamerxyt → R2/FastDL/Pixel/Google vía gpdl) y búsqueda Pingora+WP con casado estricto (`src/hdhub4u.js`); quedan condicionales (opt-in) hasta que el doctor de CI los mida en vivo. El `?s=` de HDHub4u sigue sin responder al bot, pero ya no hace falta |
 
 Nota de mantenimiento: el enlace `vidora.stream` (del retirado `vidspark`)
 seguía en la lista `LINKS` del doctor y se ha quitado; el doctor ahora sondea
-también `vidfast.vc`, su API/worker y `superembed.stream`/`seapi.link`.
+también `vidfast.vc`, su API/worker, `superembed.stream`/`seapi.link` y los
+hosts de la cadena HubCloud (`new19.hdhub4u.cl`, `4khdhub.lol`, `hubcloud.mov`,
+`gamerxyt.com`).

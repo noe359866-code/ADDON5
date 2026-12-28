@@ -55,6 +55,7 @@ import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, r
 import { resolveCdapl } from './cdapl.js';
 import { resolveVidfast } from './vidfast.js';
 import { resolveSuperembed } from './superembed.js';
+import { resolveHdhub4u, resolveFourKhdHub } from './hdhub4u.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -118,6 +119,11 @@ export const PROVIDER_REGISTRY = {
   // SuperEmbed (inglés): API JSON seapi.link → página del hoster → directo.
   // Opt-in: las páginas intermedias a veces exigen captcha.
   superembed: resolveSuperembed,
+  // HDHub4u / 4KHDHub (inglés/hindi): ficha → puente greenmotors/hubdrive →
+  // hubcloud/gamerxyt → R2/FastDL/Pixel/Google (src/hubcloud.js). Opt-in:
+  // los dominios rotan y la cadena depende de terceros; el doctor los mide.
+  hdhub4u: resolveHdhub4u,
+  '4khdhub': resolveFourKhdHub,
   // CDA.pl: catálogo polaco con reproductor propio (src/hostextract.js).
   // Condicional y opt-in, pero se suma solo cuando se pide audio polaco.
   cdapl: resolveCdapl,
@@ -161,7 +167,7 @@ export const DEFAULT_PROVIDER_IDS = [
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
   'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro', 'fanpelis',
-  'primesrc', 'cuevanas3', 'pelisjuanita', 'vidfast', 'superembed',
+  'primesrc', 'cuevanas3', 'pelisjuanita', 'vidfast', 'superembed', 'hdhub4u', '4khdhub',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada

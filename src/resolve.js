@@ -15,6 +15,7 @@ import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
 import { parseVidfastId } from './vidfast.js';
 import { parseSuperembedId } from './superembed.js';
+import { parseHdhub4uTarget, parseFourKhdHubTarget } from './hdhub4u.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
 import { parseNetmirrorTarget } from './netmirror.js';
@@ -274,6 +275,21 @@ export function parseTarget(type, rawId) {
   if (superembedOwn) {
     const parsed = parseSuperembedId(id, type);
     return parsed && !parsed.slug ? { site: 'superembed', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  // HDHub4u/4KHDHub (inglés, opt-in): prefijo propio con IMDb/TMDb/slug o URL
+  // de la ficha en cualquier espejo de los dos sitios.
+  if (/^hdhub4u:/i.test(id)) {
+    const parsed = parseHdhub4uTarget(id, type);
+    return parsed ? { site: 'hdhub4u', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  if (/^4khdhub:/i.test(id)) {
+    const parsed = parseFourKhdHubTarget(id, type);
+    return parsed ? { site: '4khdhub', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  if (/^(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9-]+\.)?(?:hdhub4u|4khdhub)\.[a-z]+\//i.test(id)) {
+    const is4k = /4khdhub/i.test(id);
+    const parsed = is4k ? parseFourKhdHubTarget(id, type) : parseHdhub4uTarget(id, type);
+    return parsed ? { site: is4k ? '4khdhub' : 'hdhub4u', ...parsed } : { site: 'unsupported', kind: type };
   }
   if (DISABLED_SOURCE.test(id)) return { site: 'unsupported', kind: type };
   // Prefijo en minúsculas («TMDB:278», «4Movie:550», «TT0133093:1:2»): varios

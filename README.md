@@ -271,6 +271,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio VidFast (opcional) | `vidfast:tt0944947:1:2` |
 | Película SuperEmbed (opcional) | `superembed:tt0137523` o `tt0137523` (inglés; API JSON seapi.link, solo coincidencias exactas, hosters a directo) |
 | Episodio SuperEmbed (opcional) | `superembed:tt0944947:1:2` |
+| Película HDHub4u (opcional) | `hdhub4u:tt0137523` o `tt0137523` (inglés/hindi; ficha → hubdrive/greenmotors → hubcloud → R2/FastDL/Pixel/Google directo) |
+| Episodio HDHub4u (opcional) | `hdhub4u:tt0944947:1:2` |
+| Película 4KHDHub (opcional) | `4khdhub:tt0137523` o `tt0137523` (inglés; calidades 2160p/1080p declaradas en la ficha) |
+| Episodio 4KHDHub (opcional) | `4khdhub:tt0944947:1:2` |
 | Película PelisPlusHD | `pelisplushd:tt0133093` (HLS del CDN de nupload) |
 | Episodio PelisPlusHD | `pelisplushd:tt0455275:1:2` |
 | Película RePelis24 | `repelis24:tt0133093` |
@@ -755,6 +759,8 @@ cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 `STREAM_ONLY_LANGUAGES`. Base con `HDPLAY4U_BASE`.
 
 **VidFast** (`vidfast.vc`) y **SuperEmbed** (`superembed.stream`) son proveedores en inglés **condicionales** (opt-in, fuera de `DEFAULT_PROVIDERS`): se activan con `STREAM_PROVIDERS=…,vidfast,superembed`, `?providers=…` o el selector web. VidFast (`src/vidfast.js`) acepta IMDb/TMDb: la página del título trae el token «en», el worker público de descifrado (sobreescribible con `VIDFAST_WORKER_URL`) genera el payload y descifra la lista de servidores y cada fuente; solo se entrega el máster HLS/MP4 directo con `Referer` del sitio. SuperEmbed (`src/superembed.js`) consulta su API JSON `seapi.link` por IMDb/TMDb (solo resultados `exact_match=1`), abre la página de reproducción, localiza el hoster incrustado (iframe o `atob`) y lo resuelve a directo con `hostextract`. Ninguno entrega el embed: sin directo verificable, la respuesta es vacía. Bases configurables con `VIDFAST_BASE` y `SUPEREMBED_BASE`/`SUPEREMBED_API_BASE`. La verificación en vivo queda para el doctor de CI (`npm run doctor`).
+
+**HDHub4u** (`new19.hdhub4u.cl` y espejos) y **4KHDHub** (`4khdhub.lol` y espejos) comparten motor (`src/hdhub4u.js` + `src/hubcloud.js`) y son **condicionales** (opt-in): ficha WordPress localizada por Cinemeta/TMDb con casado estricto de título/año/temporada (en HDHub4u vía su buscador Typesense/Pingora; en 4KHDHub vía `?s=`), puentes `hubdrive.blog/file/<id>` o `greenmotors.club/?id=<token>` por calidad/episodio, y la cadena HubCloud completa (token greenmotors descifrado → hubcloud `/drive|box` → gamerxyt → R2/FSL, FastDL, PixelDrain o Google 10Gbps desenvuelto vía gpdl) hasta el fichero directo. Bases configurables con `HDHUB4U_BASE` y `FOURKHDHUB_BASE` (los dominios rotan). La disponibilidad real la mide el doctor de CI, que ahora también sondea `hubcloud.mov` y `gamerxyt.com`.
 
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 
