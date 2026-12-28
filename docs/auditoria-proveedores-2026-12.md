@@ -221,6 +221,31 @@ proveedor se aparta 6 h
 (`providersOut`) y el contador `providerRetired`, así que un dominio caído se ve
 en la primera petición en lugar de repetirse título a título.
 
+**VidFast** (`vidfast.vc`) y **SuperEmbed** (`superembed.stream`). Añadidos el
+2026-12-28 como **condicionales** (opt-in) tras el barrido de inglés de
+`docs/candidatos-multilenguaje-2026-12.md`; todavía no tienen una pasada en
+vivo del doctor que los promocione a la lista base.
+
+- **VidFast**: página del título (IMDb o TMDb) → token «en» → worker público
+  de descifrado (`route-config`/`generate`/`decrypt`, sobreescribible con
+  `VIDFAST_WORKER_URL`) → POST cifrado de servidores → POST por servidor →
+  máster HLS/MP4 directo con `Referer`/`Origin` del sitio y subtítulos de
+  `tracks`. Riesgos conocidos: el worker es de terceros y el endpoint de
+  servidores puede responder 404 a IPs de centro de datos (visto en proyectos
+  públicos equivalentes).
+- **SuperEmbed**: API JSON `seapi.link?type=…&id=…` → resultados con
+  `exact_match=1` → página de reproducción → iframe/`atob` del hoster →
+  `hostextract` a directo. Límite de la API: 10 peticiones/10 s por IP; las
+  páginas intermedias a veces exigen captcha (sin directo se devuelve []).
+
+En la misma pasada se quitó de `LINKS` del doctor el dominio muerto
+`vidora.stream` (quedaba del retirado `vidspark`) y se añadieron los hosts de
+ambos proveedores (`vidfast.vc`, `api.vidfast.vc`, el worker y
+`superembed.stream`/`seapi.link`) para que la próxima corrida de CI los mida
+como el resto. Los inactivos MaxVOD/Ghostflix/Youplex se quedan como están:
+sin adaptador, con la guarda `DISABLED_SOURCE` y el caso de verificación
+«retirado sin red» en `scripts/verify-streams.mjs`.
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a

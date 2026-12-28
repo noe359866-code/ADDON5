@@ -267,6 +267,10 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película Pelispanda | `pelispanda:tt0137523` o `pelispanda:matrix` (API `wpreact/v1`) |
 | Película HDPlay4u | `hdplay4u:tt38686316` (catálogo por IMDb, audio en/hi/ta/te/ml) |
 | Episodio HDPlay4u | `hdplay4u:tt0944947:1:2` |
+| Película VidFast (opcional) | `vidfast:tt0137523` o `tt0137523` (inglés; token → worker de descifrado → servidores vFast con HLS directo) |
+| Episodio VidFast (opcional) | `vidfast:tt0944947:1:2` |
+| Película SuperEmbed (opcional) | `superembed:tt0137523` o `tt0137523` (inglés; API JSON seapi.link, solo coincidencias exactas, hosters a directo) |
+| Episodio SuperEmbed (opcional) | `superembed:tt0944947:1:2` |
 | Película PelisPlusHD | `pelisplushd:tt0133093` (HLS del CDN de nupload) |
 | Episodio PelisPlusHD | `pelisplushd:tt0455275:1:2` |
 | Película RePelis24 | `repelis24:tt0133093` |
@@ -749,6 +753,8 @@ en series) con la URL **sellada**: «pa!~» + base64url XOR con
 que cubre **inglés, hindi, tamil, telugu, malayalam y kannada**: el audio de
 cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 `STREAM_ONLY_LANGUAGES`. Base con `HDPLAY4U_BASE`.
+
+**VidFast** (`vidfast.vc`) y **SuperEmbed** (`superembed.stream`) son proveedores en inglés **condicionales** (opt-in, fuera de `DEFAULT_PROVIDERS`): se activan con `STREAM_PROVIDERS=…,vidfast,superembed`, `?providers=…` o el selector web. VidFast (`src/vidfast.js`) acepta IMDb/TMDb: la página del título trae el token «en», el worker público de descifrado (sobreescribible con `VIDFAST_WORKER_URL`) genera el payload y descifra la lista de servidores y cada fuente; solo se entrega el máster HLS/MP4 directo con `Referer` del sitio. SuperEmbed (`src/superembed.js`) consulta su API JSON `seapi.link` por IMDb/TMDb (solo resultados `exact_match=1`), abre la página de reproducción, localiza el hoster incrustado (iframe o `atob`) y lo resuelve a directo con `hostextract`. Ninguno entrega el embed: sin directo verificable, la respuesta es vacía. Bases configurables con `VIDFAST_BASE` y `SUPEREMBED_BASE`/`SUPEREMBED_API_BASE`. La verificación en vivo queda para el doctor de CI (`npm run doctor`).
 
 **Vimeus** (`vimeus.net`): familia de embeds por IMDb/TMDB. La página `/e/movie|serie` trae en `<script type="text/json" id="data">` la lista `embeds[{url,lang,server}]`; los Latino/Castellano pasan por `hostextract` (vimeos/StreamWish, VOE, FileMoon…). **Solo se entregan medios compatibles con Stremio: HLS, MP4, MKV, WEBM y M4V**; DASH (`.mpd`), TS y enlaces sin extensión se descartan. Variables: `VIMEUS_VIEW_KEY` (sobrescribe la clave de embed por defecto), `VIMEUS_BASE`.
 

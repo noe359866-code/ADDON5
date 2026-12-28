@@ -712,6 +712,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     maxvod: 'No se verificaron medios públicos: su reproducción exige cuenta («Dostęp tylko dla zalogowanych»).',
     ghostflix: 'No se verificaron medios compatibles.',
     youplex: 'No se verificaron medios compatibles.',
+    vidfast: 'Inglés por IMDb/TMDb: token de la página → worker de descifrado → servidores vFast con HLS directo y subtítulos. Opt-in: el worker es de terceros (VIDFAST_WORKER_URL).',
+    superembed: 'Inglés por IMDb/TMDb desde la API JSON de SuperEmbed (seapi.link): páginas de Streamtape/Dood/VOE resueltas a directo, solo coincidencias exactas. Opt-in.',
   },
   en: {
     '4movie': 'IMDb and TMDB. EARTH, STAR and MARS sources.',
@@ -763,6 +765,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     maxvod: 'No public media was verified: playback requires an account («Dostęp tylko dla zalogowanych»).',
     ghostflix: 'No compatible media was verified.',
     youplex: 'No compatible media was verified.',
+    vidfast: 'English by IMDb/TMDB: page token → decryption worker → vFast servers with direct HLS and subtitles. Opt-in: the worker is third-party (VIDFAST_WORKER_URL).',
+    superembed: 'English by IMDb/TMDB from the SuperEmbed JSON API (seapi.link): Streamtape/Dood/VOE pages resolved to direct streams, exact matches only. Opt-in.',
   },
   pl: {
     '4movie': 'IMDb i TMDb. Źródła EARTH, STAR i MARS.',
@@ -814,6 +818,8 @@ window.RAPTOR_PROVIDER_TEXT = {
     maxvod: 'Nie zweryfikowano publicznych mediów: odtwarzanie wymaga konta («Dostęp tylko dla zalogowanych»).',
     ghostflix: 'Nie zweryfikowano zgodnych mediów.',
     youplex: 'Nie zweryfikowano zgodnych mediów.',
+    vidfast: 'Angielski po IMDb/TMDb: token strony → worker deszyfrujący → serwery vFast z bezpośrednim HLS i napisami. Aktywacja opcjonalna: worker jest zewnętrzny (VIDFAST_WORKER_URL).',
+    superembed: 'Angielski po IMDb/TMDb z JSON API SuperEmbed (seapi.link): strony Streamtape/Dood/VOE rozwiązywane do bezpośrednich, tylko dokładne dopasowania. Aktywacja opcjonalna.',
   },
 };
 

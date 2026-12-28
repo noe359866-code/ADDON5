@@ -53,6 +53,8 @@ import { resolveVidSrc } from './vidsrc.js';
 import { resolveNetmirror } from './netmirror.js';
 import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
 import { resolveCdapl } from './cdapl.js';
+import { resolveVidfast } from './vidfast.js';
+import { resolveSuperembed } from './superembed.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
 export const PROVIDER_REGISTRY = {
@@ -109,6 +111,13 @@ export const PROVIDER_REGISTRY = {
   // NetMirror espeja el reproductor de netmirror.ltd / netmirror.film por
   // TMDb (MP4/HLS directos con Referer); opt-in como sus hermanos H5.
   netmirror: resolveNetmirror,
+  // VidFast (inglés): cadena token → worker de descifrado → servidores →
+  // máster HLS. Opt-in: depende de un worker público de terceros
+  // (VIDFAST_WORKER_URL lo sobreescribe) y de que el sitio no bloquee la IP.
+  vidfast: resolveVidfast,
+  // SuperEmbed (inglés): API JSON seapi.link → página del hoster → directo.
+  // Opt-in: las páginas intermedias a veces exigen captcha.
+  superembed: resolveSuperembed,
   // CDA.pl: catálogo polaco con reproductor propio (src/hostextract.js).
   // Condicional y opt-in, pero se suma solo cuando se pide audio polaco.
   cdapl: resolveCdapl,
@@ -152,7 +161,7 @@ export const DEFAULT_PROVIDER_IDS = [
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
   'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro', 'fanpelis',
-  'primesrc', 'cuevanas3', 'pelisjuanita',
+  'primesrc', 'cuevanas3', 'pelisjuanita', 'vidfast', 'superembed',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada

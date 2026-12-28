@@ -13,6 +13,8 @@ import { parseCdaplTarget } from './cdapl.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
+import { parseVidfastId } from './vidfast.js';
+import { parseSuperembedId } from './superembed.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
 import { parseNetmirrorTarget } from './netmirror.js';
@@ -260,6 +262,18 @@ export function parseTarget(type, rawId) {
     const parsed = parsePrimeSrcTarget(id, type);
     if (parsed) return { site: 'primesrc', ...parsed };
     return { site: 'unsupported', kind: type };
+  }
+  // VidFast y SuperEmbed (inglés, opt-in): su prefijo propio se reconoce como
+  // el de PrimeSrc; el adaptador pide IMDb/TMDb genérico o su alias.
+  const vidfastOwn = /^vidfast:/i.test(id);
+  if (vidfastOwn) {
+    const parsed = parseVidfastId(id, type);
+    return parsed && !parsed.slug ? { site: 'vidfast', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const superembedOwn = /^superembed:/i.test(id);
+  if (superembedOwn) {
+    const parsed = parseSuperembedId(id, type);
+    return parsed && !parsed.slug ? { site: 'superembed', ...parsed } : { site: 'unsupported', kind: type };
   }
   if (DISABLED_SOURCE.test(id)) return { site: 'unsupported', kind: type };
   // Prefijo en minúsculas («TMDB:278», «4Movie:550», «TT0133093:1:2»): varios
