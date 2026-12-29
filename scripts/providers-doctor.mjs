@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v3: extracción por embed y plantilla PelisPedia .mov --
+// --- Diagnóstico Embed69 v4: intersticiales de embeds y API de PelisPedia .mov --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -335,9 +335,8 @@ const diagHostify = (text) => String(text || '').replace(/https?:\/\/[^\s"'<>)\]
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
-  const hostextract = await import('../src/hostextract.js');
 
-  // 1) Extracción embed a embed desde la página de EntrePeliculas.
+  // 1) Anatomía de los intersticiales embed.
   const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
   if (page?.ok) {
@@ -345,40 +344,38 @@ try {
     const raw = e69.extractEmbed69Payload(page.text);
     const items = Array.isArray(raw) ? raw : Object.values(raw || {});
     const tasks = e69.collectEmbed69Embeds(items, key);
-    diagPush(`DIAG3 embeds: tasks=${tasks.length}`);
-    for (const task of tasks.slice(0, 4)) {
+    for (const task of tasks.slice(0, 3)) {
       const host = diagHostOf(task.url);
       const r = await diagFetch(task.url, pageUrl);
       const lower = r.text.toLowerCase();
       const count = (n) => lower.split(n).length - 1;
-      diagPush(`DIAG3 ${task.server}/${host}: fetch=${r.status} finalHost=${diagHostOf(r.finalUrl)} len=${r.text.length} m3u8=${count('.m3u8')} mp4=${count('.mp4')} jw=${count('jwplayer')} packed=${count('eval(function')} file=${count('file:')}`);
-      const extracted = await hostextract.extractHostStream(task.url, pageUrl, { embed69TimeoutMs: 9000 }).catch(() => null);
-      diagPush(`DIAG3 ${task.server}/${host}: extract=${extracted?.url ? `${diagHostOf(extracted.url)} kind=${extracted.kind || '?'}` : 'NULL'}`);
+      const hosts = [...new Set([...r.text.matchAll(/(?:href|src)\s*=\s*["']([^"']+)["']/gi)].map((m) => diagHostOf(m[1])))].slice(0, 6);
+      diagPush(`DIAG4 ${task.server}/${host}: loc=${count('location')} refresh=${count('refresh')} form=${count('<form')} eval=${count('eval(')} atob=${count('atob')} write=${count('document.write')} hosts=${JSON.stringify(hosts)}`);
+      diagPush(`DIAG4 ${task.server}/${host} head=${JSON.stringify(diagHostify(r.text.slice(0, 340)).replace(/\s+/g, ' ').slice(0, 340))}`);
     }
   } else {
-    diagPush('DIAG3 embeds: página vidurl sin respuesta');
+    diagPush('DIAG4 embeds: vidurl sin respuesta');
   }
 
-  // 2) PelisPedia .mov: cómo busca la plantilla nueva y qué trae una ficha.
+  // 2) API de búsqueda de PelisPedia .mov.
   const home = await diagFetch('https://pelispedia.mov/');
-  const forms = [...home.text.matchAll(/<form\b[^>]*>/gi)].map((m) => diagHostify(m[0]).slice(0, 160));
-  const inputs = [...home.text.matchAll(/<input\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
-  const scriptSrcs = [...new Set([...home.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => diagHostOf(m[1])))].slice(0, 8);
-  diagPush(`DIAG3 peli-home: forms=${JSON.stringify(forms.slice(0, 3))}`);
-  diagPush(`DIAG3 peli-home: inputNames=${JSON.stringify([...new Set(inputs)].slice(0, 12))} scriptHosts=${JSON.stringify(scriptSrcs)}`);
+  const apiPaths = [...new Set([...home.text.matchAll(/["'](\/api\/[a-z0-9/_-]{1,50})["']/gi)].map((m) => m[1]))].slice(0, 10);
+  diagPush(`DIAG4 peli-home apiPaths=${JSON.stringify(apiPaths)}`);
+  const psIdx = home.text.toLowerCase().indexOf('performsearch');
+  if (psIdx >= 0) diagPush(`DIAG4 peli-home performSearchCtx=${JSON.stringify(diagHostify(home.text.slice(Math.max(0, psIdx - 60), psIdx + 320)).replace(/\s+/g, ' ').slice(0, 380))}`);
+  const inputIds = [...new Set([...home.text.matchAll(/<input\b[^>]*\bid\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]))].slice(0, 8);
+  diagPush(`DIAG4 peli-home inputIds=${JSON.stringify(inputIds)}`);
 
-  const detailUrl = 'https://pelispedia.mov/pelicula/goodbye-honey-SZIDU4/';
-  const detail = await diagFetch(detailUrl);
-  const dLower = detail.text.toLowerCase();
-  const dCount = (n) => dLower.split(n).length - 1;
-  const iframeHosts = [...new Set([...detail.text.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)].map((m) => diagHostOf(m[1] || m[2] || m[3])))].slice(0, 6);
-  diagPush(`DIAG3 peli-detail: status=${detail.status} len=${detail.text.length} iframes=${JSON.stringify(iframeHosts)} players=${dCount('player')} server=${dCount('data-server')} opcion=${dCount('opcion')} latino=${dCount('latino')} api=${dCount('/api/')}`);
-  const vidIdx = dLower.indexOf('vidurl');
-  if (vidIdx >= 0) diagPush(`DIAG3 peli-detail vidurlCtx=${JSON.stringify(diagHostify(detail.text.slice(Math.max(0, vidIdx - 80), vidIdx + 160)).replace(/\s+/g, ' ').slice(0, 240))}`);
-  const apiHits = [...new Set([...detail.text.matchAll(/["'](\/(?:api|player|embed)[^"'\s<>]{0,60})["']/gi)].map((m) => m[1].split('/').slice(0, 3).join('/')))].slice(0, 6);
-  diagPush(`DIAG3 peli-detail apiPaths=${JSON.stringify(apiHits)}`);
+  const boot = await diagFetch('https://pelispedia.mov/api/bootstrap');
+  diagPush(`DIAG4 peli /api/bootstrap -> ${boot.status} len=${boot.text.length} inicio=${JSON.stringify(diagHostify(boot.text.slice(0, 160)).replace(/\s+/g, ' ').slice(0, 160))}`);
+  for (const path of ['/api/search?q=fight+club', '/api/search?query=fight+club', '/api/titles?q=fight+club']) {
+    const r = await diagFetch(`https://pelispedia.mov${path}`);
+    const peliculas = (r.text.match(/\/pelicula\//gi) || []).length;
+    const fight = /fight/i.test(r.text);
+    diagPush(`DIAG4 peli ${path.split('?')[0]} -> ${r.status} len=${r.text.length} peliculaLinks=${peliculas} contieneFight=${fight}`);
+  }
 } catch (error) {
-  diagPush(`DIAG3 error: ${error?.message || error}`);
+  diagPush(`DIAG4 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
