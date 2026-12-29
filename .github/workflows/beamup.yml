@@ -60,7 +60,13 @@ jobs:
       - name: Instalar y probar
         run: |
           npm ci
-          npm test
+          if ! npm test > test-output.txt 2>&1; then
+            # Sin esto el fallo solo dice "exit code 1": se publican los tests
+            # en rojo y el resumen como anotaciones legibles en la API.
+            grep -E "^not ok|failureType:|^  error:|# fail" test-output.txt | head -n 40 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          tail -n 5 test-output.txt
 
       - name: Validar nombre de Beamup
         run: |
