@@ -303,21 +303,24 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v4: intersticiales de embeds y API de PelisPedia .mov --
+// --- Diagnóstico Embed69 v5: cuerpos de intersticiales y bundle de PelisPedia --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
-async function diagFetch(url, referer) {
+async function diagFetch(url, referer, method) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     const res = await fetch(url, {
+      method: method || 'GET',
       headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
         ...(referer ? { referer } : {}),
-        accept: 'text/html,application/xhtml+xml',
+        accept: 'text/html,application/xhtml+xml,application/json',
       },
+      body: method === 'POST' ? JSON.stringify({ q: 'fight club' }) : undefined,
       redirect: 'follow',
       signal: ctrl.signal,
     });
@@ -330,13 +333,14 @@ async function diagFetch(url, referer) {
 }
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
+const diagPathOf = (url) => { try { return new URL(url).pathname; } catch { return '?'; } };
 const diagHostify = (text) => String(text || '').replace(/https?:\/\/[^\s"'<>)\]]+/gi, (u) => diagHostOf(u));
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
 
-  // 1) Anatomía de los intersticiales embed.
+  // 1) Cuerpos completos de los intersticiales (son páginas diminutas).
   const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
   if (page?.ok) {
@@ -347,35 +351,40 @@ try {
     for (const task of tasks.slice(0, 3)) {
       const host = diagHostOf(task.url);
       const r = await diagFetch(task.url, pageUrl);
+      diagPush(`DIAG5 ${task.server}/${host} path=${diagPathOf(task.url)} body=${JSON.stringify(diagHostify(r.text).replace(/\s+/g, ' ').slice(0, 700))}`);
+    }
+    // El rewrite hglink->vibuxer que ya hace hostextract, visto en crudo.
+    const sw = tasks.find((t) => t.url.includes('hglink.to'));
+    if (sw) {
+      const vib = sw.url.replace('hglink.to', 'vibuxer.com');
+      const r = await diagFetch(vib, pageUrl);
       const lower = r.text.toLowerCase();
       const count = (n) => lower.split(n).length - 1;
-      const hosts = [...new Set([...r.text.matchAll(/(?:href|src)\s*=\s*["']([^"']+)["']/gi)].map((m) => diagHostOf(m[1])))].slice(0, 6);
-      diagPush(`DIAG4 ${task.server}/${host}: loc=${count('location')} refresh=${count('refresh')} form=${count('<form')} eval=${count('eval(')} atob=${count('atob')} write=${count('document.write')} hosts=${JSON.stringify(hosts)}`);
-      diagPush(`DIAG4 ${task.server}/${host} head=${JSON.stringify(diagHostify(r.text.slice(0, 340)).replace(/\s+/g, ' ').slice(0, 340))}`);
+      diagPush(`DIAG5 streamwish-direct vibuxer: fetch=${r.status} len=${r.text.length} m3u8=${count('.m3u8')} packed=${count('eval(function')} jw=${count('jwplayer')} loc=${count('location')}`);
     }
   } else {
-    diagPush('DIAG4 embeds: vidurl sin respuesta');
+    diagPush('DIAG5 embeds: vidurl sin respuesta');
   }
 
-  // 2) API de búsqueda de PelisPedia .mov.
+  // 2) performSearch dentro de los bundles de PelisPedia .mov.
   const home = await diagFetch('https://pelispedia.mov/');
-  const apiPaths = [...new Set([...home.text.matchAll(/["'](\/api\/[a-z0-9/_-]{1,50})["']/gi)].map((m) => m[1]))].slice(0, 10);
-  diagPush(`DIAG4 peli-home apiPaths=${JSON.stringify(apiPaths)}`);
-  const psIdx = home.text.toLowerCase().indexOf('performsearch');
-  if (psIdx >= 0) diagPush(`DIAG4 peli-home performSearchCtx=${JSON.stringify(diagHostify(home.text.slice(Math.max(0, psIdx - 60), psIdx + 320)).replace(/\s+/g, ' ').slice(0, 380))}`);
-  const inputIds = [...new Set([...home.text.matchAll(/<input\b[^>]*\bid\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]))].slice(0, 8);
-  diagPush(`DIAG4 peli-home inputIds=${JSON.stringify(inputIds)}`);
-
-  const boot = await diagFetch('https://pelispedia.mov/api/bootstrap');
-  diagPush(`DIAG4 peli /api/bootstrap -> ${boot.status} len=${boot.text.length} inicio=${JSON.stringify(diagHostify(boot.text.slice(0, 160)).replace(/\s+/g, ' ').slice(0, 160))}`);
-  for (const path of ['/api/search?q=fight+club', '/api/search?query=fight+club', '/api/titles?q=fight+club']) {
+  const scriptPaths = [...new Set([...home.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => diagPathOf(m[1])) )].filter(Boolean).slice(0, 4);
+  diagPush(`DIAG5 peli scriptPaths=${JSON.stringify(scriptPaths)}`);
+  for (const sp of scriptPaths) {
+    const r = await diagFetch(`https://pelispedia.mov${sp}`);
+    const idx = r.text.toLowerCase().indexOf('performsearch');
+    const apiHits = [...new Set([...r.text.matchAll(/["'`](\/api\/[a-z0-9/_-]{1,40})["'`]/gi)].map((m) => m[1]))].slice(0, 8);
+    diagPush(`DIAG5 peli bundle ${sp}: status=${r.status} len=${r.text.length} performSearchIdx=${idx} apiHits=${JSON.stringify(apiHits)}`);
+    if (idx >= 0) diagPush(`DIAG5 peli bundle ctx=${JSON.stringify(diagHostify(r.text.slice(Math.max(0, idx - 40), idx + 420)).replace(/\s+/g, ' ').slice(0, 460))}`);
+  }
+  const bootPost = await diagFetch('https://pelispedia.mov/api/bootstrap', null, 'POST');
+  diagPush(`DIAG5 peli POST /api/bootstrap -> ${bootPost.status} len=${bootPost.text.length} fight=${/fight/i.test(bootPost.text)}`);
+  for (const path of ['/api/search/fight%20club', '/api/search/fight-club']) {
     const r = await diagFetch(`https://pelispedia.mov${path}`);
-    const peliculas = (r.text.match(/\/pelicula\//gi) || []).length;
-    const fight = /fight/i.test(r.text);
-    diagPush(`DIAG4 peli ${path.split('?')[0]} -> ${r.status} len=${r.text.length} peliculaLinks=${peliculas} contieneFight=${fight}`);
+    diagPush(`DIAG5 peli ${path} -> ${r.status} len=${r.text.length} peliculaLinks=${(r.text.match(/\/pelicula\//gi) || []).length} fight=${/fight/i.test(r.text)}`);
   }
 } catch (error) {
-  diagPush(`DIAG4 error: ${error?.message || error}`);
+  diagPush(`DIAG5 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
