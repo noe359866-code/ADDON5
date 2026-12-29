@@ -159,6 +159,9 @@ export const DEFAULT_PROVIDER_IDS = [
   // comparten la familia Embed69 y sus reproductores ya tienen extractor
   // propio (Ver docs/auditoria-embed69.md).
   'flixlatam', 'pelispedia',
+  // FanPelis se promociona tras entregar directos en el doctor en vivo
+  // (2026-12-28, serie tt0944947:1:1) con casado estricto de título/año.
+  'fanpelis',
 ];
 
 // Proveedores implementados pero apagados por defecto. El selector de la web
@@ -166,7 +169,7 @@ export const DEFAULT_PROVIDER_IDS = [
 // otras configuraciones. SeriesMetro queda aquí porque la evidencia en vivo
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
-  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro', 'fanpelis',
+  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro',
   'primesrc', 'cuevanas3', 'pelisjuanita', 'vidfast', 'superembed', 'hdhub4u', '4khdhub',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los

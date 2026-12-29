@@ -199,8 +199,19 @@ export async function resolvePelisJuanita(type, rawId, opts = {}) {
     const kind = parsed.kind || (type === 'series' ? 'series' : 'movie');
     if (kind === 'series' && (parsed.season == null || parsed.episode == null)) return [];
     let info = parsed.slug ? titleFromSlug(parsed.slug) : null;
-    if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: scoped.nuvioFallback ?? true }).catch(() => null);
-    else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: scoped.nuvioFallback ?? true }).catch(() => null);
+    // Primero Cinemeta/TMDb; el fallback localizado de Nuvio (lento) solo si
+    // el primario no dio nombres — antes se pedía siempre y consumía el
+    // presupuesto del proveedor (doctor 2026-12-28).
+    if (parsed.imdbId || parsed.tmdbId) {
+      const lookup = (localized) => (parsed.imdbId
+        ? getTitleInfo(parsed.imdbId, kind, localized ? { ...scoped, nuvioFallback: true } : scoped)
+        : getTitleInfoByTmdb(parsed.tmdbId, kind, localized ? { ...scoped, nuvioFallback: true } : scoped));
+      let fetched = await lookup(false).catch(() => null);
+      if (!fetched?.names?.length && leftMs(scoped.deadlineAt) > 0) {
+        fetched = await lookup(true).catch(() => null);
+      }
+      if (fetched?.names?.length) info = fetched;
+    }
     if (!info?.names?.length && !parsed.slug) return [];
     const entry = await findEntry(parsed, info, kind, scoped);
     if (!entry) return [];

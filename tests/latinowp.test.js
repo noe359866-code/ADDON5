@@ -351,8 +351,9 @@ test('Cuevana2: buscador propio (/search?q=) y servidor del JSON de Next.js', as
   } } } } };
   const { fetchImpl, calls } = mock({
     'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www.cuevana2.run/search': '<a href="https://www.cuevana2.run/pelicula/fight-club-1999">Fight Club (1999)</a>',
-    'www.cuevana2.run/pelicula/fight-club-1999': `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`,
+    // cuevana2.run quedó aparcado (expirado): la base por defecto es .biz.
+    'cuevana2.biz/search': '<a href="https://cuevana2.biz/pelicula/fight-club-1999">Fight Club (1999)</a>',
+    'cuevana2.biz/pelicula/fight-club-1999': `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`,
     'filemoon.sx/d/c2lat': packEval(`file:"${master}";`, [master, 'file']),
     'cdnfm.example/hls/c2/master.m3u8': MASTER,
   });

@@ -71,7 +71,9 @@ export const LATINOWP_SITES = {
   cuevana2: {
     label: 'Cuevana2',
     brand: 'Cuevana2',
-    bases: ['https://www.cuevana2.run', 'https://cuevana2.biz'],
+    // cuevana2.run expiró y quedó aparcado (2025-11): sin respuesta en el
+    // doctor y con la primera petición colgada. cuevana2.biz es el espejo.
+    bases: ['https://cuevana2.biz'],
     search: '/search?q=',
     extract: 'next',
     defaultLang: 'Latino',

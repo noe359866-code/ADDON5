@@ -54,10 +54,12 @@ function player(url) {
   return html(`<script>var links={"hls4":"${url}"}</script>`);
 }
 
-test('FanPelis queda condicional y FlixLatam activo por defecto; ambos IDs se enrutan', () => {
+test('FanPelis y FlixLatam activos por defecto; ambos IDs se enrutan', () => {
   assert.equal(EXTRA_PROVIDERS.fanpelis, resolveFanPelis);
   assert.equal(EXTRA_PROVIDERS.flixlatam, resolveFlixLatam);
-  assert.ok(CONDITIONAL_PROVIDERS.includes('fanpelis'));
+  // FanPelis se promocionó tras entregar directos en el doctor (2026-12-28).
+  assert.ok(!CONDITIONAL_PROVIDERS.includes('fanpelis'));
+  assert.ok(DEFAULT_PROVIDER_IDS.includes('fanpelis'));
   // FlixLatam se activó por defecto: ya no es condicional.
   assert.ok(!CONDITIONAL_PROVIDERS.includes('flixlatam'));
   assert.ok(DEFAULT_PROVIDER_IDS.includes('flixlatam'));

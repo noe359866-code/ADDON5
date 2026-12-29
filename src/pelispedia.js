@@ -895,6 +895,33 @@ async function extractOptions(target, parsed, scoped) {
   return streams;
 }
 
+/**
+ * Título/año para buscar, una sola vez por resolución (no por base): primero
+ * Cinemeta/TMDb; el fallback localizado de Nuvio es lento y solo se pide si
+ * el primario no dio ningún nombre. Antes se pedía siempre con
+ * `nuvioFallback: true` dentro de cada base y consumía el presupuesto del
+ * proveedor antes de llegar al sitio (visto en el doctor 2026-12-28).
+ */
+async function pelispediaTitleInfo(parsed, kind, scoped) {
+  let info = parsed.slug ? infoFromSlug(parsed.slug) : null;
+  const primary = parsed.imdbId
+    ? () => getTitleInfo(parsed.imdbId, kind, scoped)
+    : parsed.tmdbId ? () => getTitleInfoByTmdb(parsed.tmdbId, kind, scoped) : null;
+  if (!primary) return info;
+  let fetched = await primary().catch(() => null);
+  if (!fetched?.names?.length && leftMs(scoped.deadlineAt) > 0) {
+    fetched = await (parsed.imdbId
+      ? getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true })
+      : getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true })).catch(() => null);
+  }
+  if (!fetched) return info;
+  return {
+    ...(info || {}), ...fetched,
+    names: uniqueNames([...(info?.names || []), ...(fetched.names || [])]),
+    year: fetched.year || info?.year,
+  };
+}
+
 /** Resuelve una base concreta de PelisPedia y entrega sólo HLS/MP4 directos. */
 async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
   const scoped = { ...opts, deadlineAt: providerDeadlineAt(opts, 10000) };
@@ -906,23 +933,7 @@ async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
     if (kind === 'series' && (parsed.season == null || parsed.episode == null)) return [];
     if (parsed.url && isDownloadUrl(parsed.url)) return [];
 
-    let info;
-    if (parsed.slug) info = infoFromSlug(parsed.slug);
-    if (parsed.imdbId) {
-      const fetched = await getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true }).catch(() => null);
-      info = {
-        ...(info || {}), ...(fetched || {}),
-        names: uniqueNames([...(info?.names || []), ...(fetched?.names || [])]),
-        year: fetched?.year || info?.year,
-      };
-    } else if (parsed.tmdbId) {
-      const fetched = await getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true }).catch(() => null);
-      info = {
-        ...(info || {}), ...(fetched || {}),
-        names: uniqueNames([...(info?.names || []), ...(fetched?.names || [])]),
-        year: fetched?.year || info?.year,
-      };
-    }
+    let info = opts._pelispediaInfo || await pelispediaTitleInfo(parsed, kind, scoped);
     if (!info?.names?.length && !parsed.slug) return [];
     if (!info?.names?.length) info = infoFromSlug(parsed.slug || '');
 
@@ -960,11 +971,15 @@ export async function resolvePelisPedia(type, rawId, opts = {}) {
     })) return [];
     return resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: origin });
   }
+  // El título se resuelve una sola vez para todas las bases (antes cada
+  // base repetía Cinemeta + el fallback lento de Nuvio).
+  const kind = parsed.kind || (type === 'series' ? 'series' : 'movie');
+  const info = await pelispediaTitleInfo(parsed, kind, scoped).catch(() => null);
   const streams = [];
   const seen = new Set();
   for (const base of bases) {
     if (leftMs(scoped.deadlineAt) <= 0) break;
-    const found = await resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: base });
+    const found = await resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: base, _pelispediaInfo: info });
     for (const stream of found) {
       if (!stream?.url || seen.has(stream.url)) continue;
       seen.add(stream.url);
