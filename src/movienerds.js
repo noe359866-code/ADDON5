@@ -22,7 +22,7 @@ export const MOVIENerds_API = 'https://api.movienerds.online';
 // La familia comparte backend entre frontends (dossier público de la
 // familia): si el API principal redirige fuera de marca o deja de dar
 // filas, las hermanas sirven la misma respuesta /api/stream.
-export const MOVIENerds_SIBLING_APIS = ['https://api.movenerds.space', 'https://api.vidflix.live'];
+export const MOVIENerds_SIBLING_APIS = ['https://api.movenerds.space', 'https://api.vidflix.live', 'https://api.cineruv.website'];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const EMBED_PAGE_RE = /\/(?:embed|player|watch|download)\b/i;
 
@@ -191,7 +191,12 @@ export async function resolveMovieNerds(type, rawId, opts = {}) {
     rows = extractMovieNerdsSources(data, candidate);
     if (rows.length) { usedBase = candidate; break; }
   }
-  if (!rows.length) return [];
+  if (!rows.length) {
+    if (Array.isArray(opts.trace)) {
+      opts.trace.push(`movienerds:0 streams sin filas (${apiBasesOf(opts).length} APIs)`);
+    }
+    return [];
+  }
   const subtitles = extractSubtitles(data, usedBase);
   const language = typeof data?.language === 'string' ? data.language.trim() : '';
   return rows.slice(0, 8).map((row) => {

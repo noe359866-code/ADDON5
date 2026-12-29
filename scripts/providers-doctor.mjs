@@ -138,7 +138,7 @@ if (detailed.length) {
   reportLines.push('', '## Detalle (proveedores sin streams)', '');
   for (const row of detailed) {
     reportLines.push('', `### ${row.name} (${row.net} peticiones, ${row.ms} ms)`);
-    for (const line of row.trace.slice(0, 5)) {
+    for (const line of row.trace.slice(0, 12)) {
       reportLines.push(`- ${String(line).replace(/\|/g, '\\|').slice(0, 300)}`);
     }
   }
@@ -210,6 +210,11 @@ const LINKS = [
   ['hdplay4u-org', 'https://play4u.org'],
   ['netmirror-net79', 'https://net79.cc'],
   ['movienerds-space', 'https://api.movenerds.space', 'api'],
+  ['netmirror-net27', 'https://net27.cc'],
+  ['vidsrc-sbs', 'https://vidsrc.sbs'],
+  ['nxsha', 'https://web.nxsha.app'],
+  ['framextv-tech', 'https://api.framextv.tech', 'api'],
+  ['movienerds-cineruv', 'https://api.cineruv.website', 'api'],
   ['moviemaster', 'https://demo.moviemaster.lat'],
   ['pelisplushd', 'https://pelisplushd1.ws'],
   ['repelis24', 'https://repelis24.pm'],

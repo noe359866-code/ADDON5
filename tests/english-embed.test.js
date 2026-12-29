@@ -98,6 +98,9 @@ test('VidFast película: cadena completa hasta HLS y MP4 directos con subtítulo
   const serversCall = calls.find((c) => c.url.includes('/s1/srv/PAY1'));
   assert.equal(serversCall.init.headers['X-CSRF-Token'], 'csrf1');
   assert.equal(serversCall.init.headers.Cookie, undefined);
+  // El reproductor llama a estos endpoints sin cuerpo: un JSON `{}` da 404.
+  assert.equal(serversCall.init.body, undefined);
+  assert.equal(serversCall.init.headers['Content-Type'], undefined);
 });
 
 test('VidFast sin token en la página devuelve [] sin llamar al resto de la cadena', async () => {

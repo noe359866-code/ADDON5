@@ -9,6 +9,7 @@ import { parseServers, parseCuevanaTarget } from '../src/cuevana.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
 import { resolveVimeus, vimeusEmbedUrl, parseVimeusData, vimeusSpanishEmbeds, isStremioCompatibleUrl } from '../src/vimeus.js';
+import { encodeNxshaData, decodeNxshaPayload } from '../src/vidsrc.js';
 import { createHash, createCipheriv } from 'node:crypto';
 
 function json(data, status = 200) {
@@ -352,6 +353,56 @@ test('VidSrc: cadena actual iframe → hashes → rcp → prorcp con file plano'
   assert.equal(mine.length, 1, JSON.stringify(mine));
   assert.equal(mine[0].url, m3u8);
   assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://whisper.example/');
+});
+
+test('VidSrc: cadena data-api (JSON → CONFIG → stream_urls firmada)', async () => {
+  const m3u8 = 'https://player-cdn.example/hls/main.m3u8';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': '<html><body><iframe data-api="https://apiplayer.example/get?x=1"></iframe></body></html>',
+    'apiplayer.example/get': json({ src: 'https://apiplayer.example/nested/550' }),
+    'apiplayer.example/nested/550': '<script>window.CONFIG={"playerUrl":"https://apiplayer.example/stream/550"};</script>',
+    'apiplayer.example/stream/550': '<script>window.CONFIG={"api":"https://apiplayer.example/streams?k=2"};</script>',
+    'apiplayer.example/streams': json({ data: { stream_urls: [m3u8] } }),
+    'player-cdn.example/generate.php': 'tok-abc-123',
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, `${m3u8}?token=tok-abc-123`);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://apiplayer.example/stream/550');
+});
+
+test('VidSrc: respaldo NXSHA cuando ningún espejo trae reproductor', async () => {
+  const m3u8 = 'https://nx-cdn.example/hls/movie.m3u8?s=1';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': html('', 404),
+    'web.nxsha.app/api/servers': json({ _hash: encodeNxshaData({ servers: [
+      { name: 'Plain', scraper: 'plain', web_support: true },
+      { name: 'Nitro Multi-Lang', scraper: 'nitro', web_support: true, default: true },
+    ] }) }),
+    'web.nxsha.app/api/sources': json({ _hash: encodeNxshaData({ sources: [
+      { url: m3u8, type: 'hls', label: '[English]' },
+    ] }) }),
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, m3u8);
+});
+
+test('NXSHA: el payload viaja cifrado y vuelve (ida y vuelta OpenSSL)', () => {
+  const encoded = encodeNxshaData({ tmdbId: 550, type: 'movie' });
+  const decoded = decodeNxshaPayload(encoded);
+  assert.equal(decoded.tmdbId, 550);
+  assert.equal(decoded.type, 'movie');
 });
 
 /* -------------------------------- filmmakers ------------------------------ */

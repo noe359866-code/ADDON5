@@ -105,6 +105,18 @@ test('flujo completo: Cinemeta → búsqueda firmada → play con Referer del CD
   assert.deepEqual(trace, ['moviebox: 2 streams']);
 });
 
+test('play: máster HLS sin extensión entra por el formato declarado', async () => {
+  resetMovieBoxAuth();
+  const { fetchImpl } = router(baseRoutes({
+    'subject/play': { data: {
+      hls: [{ id: 'cap1', format: 'HLS', url: 'https://cdn.mb.example/hls/master-sin-extension' }],
+    } },
+  }));
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.match(streams[0].name, /HLS/, 'el HLS declarado se entrega y se etiqueta');
+});
+
 test('play sin cuota → respaldo subject/download por el proxy del sitio', async () => {
   resetMovieBoxAuth();
   const { calls, fetchImpl } = router(baseRoutes({

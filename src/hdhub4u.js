@@ -206,8 +206,9 @@ async function pingoraSearch(site, info, bases, opts, deadlineAt) {
     url.searchParams.set('highlight_fields', 'none');
     url.searchParams.set('use_cache', 'true');
     url.searchParams.set('page', '1');
+    url.searchParams.set('analytics_tag', new Date().toISOString().slice(0, 10));
     const data = await fetchJson(url.href, {
-      headers: { Referer: `${bases[0]}/`, Accept: 'application/json' },
+      headers: { Cookie: 'xla=s4t', Referer: `${bases[0]}/`, Accept: 'application/json, text/plain, */*' },
       timeoutMs: cappedTimeoutMs(opts.hubTimeoutMs || 7000, deadlineAt),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,

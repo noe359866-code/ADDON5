@@ -220,12 +220,21 @@ async function tryMappleDirect(target, opts) {
     ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(initPayload),
   });
   if (initRes) jar.update(initRes.setCookies);
+  const describeInit = (res) => {
+    if (!res) return 'sin respuesta';
+    const j = res.json && typeof res.json === 'object' ? res.json : null;
+    const keys = j ? Object.keys(j).slice(0, 8).join(',') || '-' : '-';
+    return `HTTP ${res.status} claves=${keys} success=${j?.success ?? '-'} requiresPow=${j?.requiresPow ?? '-'}`;
+  };
+  let powInfo = '';
   let playbackToken = null;
   if (initRes?.ok && initRes.json?.success && initRes.json?.token) {
     playbackToken = initRes.json.token;
   } else if (initRes?.ok && initRes.json?.requiresPow && initRes.json?.pow) {
     const { challenge, difficulty, challengeId } = initRes.json.pow;
-    const nonce = await solvePow(challenge, Number(difficulty) || 0, startedAt + budgetMs);
+    // Sin dificultad declarada, el reproductor asume 18 (no 0: el nonce 0
+    // casi nunca cumple el reto y el servidor rechaza la segunda llamada).
+    const nonce = await solvePow(challenge, Number.isFinite(Number(difficulty)) ? Number(difficulty) : 18, startedAt + budgetMs);
     const powRes = await fetchMapple(`${base}/api/playback-init`, {
       ...request,
       method: 'POST',
@@ -233,9 +242,15 @@ async function tryMappleDirect(target, opts) {
       body: JSON.stringify({ ...initPayload, pow: { challengeId, nonce } }),
     });
     if (powRes) jar.update(powRes.setCookies);
+    powInfo = describeInit(powRes);
     if (powRes?.ok) playbackToken = powRes.json?.token || null;
   }
-  if (!playbackToken) throw new Error('Mapple: sin token de reproducción');
+  if (!playbackToken) {
+    if (Array.isArray(opts.trace)) {
+      opts.trace.push(`mapple: playback-init ${describeInit(initRes)}${powInfo ? `; pow ${powInfo}` : ''}`);
+    }
+    throw new Error('Mapple: sin token de reproducción');
+  }
 
   const subtitles = await subtitlesPromise;
   const playbackHeaders = { 'User-Agent': PLAYBACK_UA, Referer: `${base}/`, Origin: base };

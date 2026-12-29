@@ -204,7 +204,7 @@ async function playerDomainOf(api, site, opts, timeoutMs, config) {
   try {
     const data = JSON.parse(res.text)?.data;
     const raw = typeof data === 'string' ? data : (data?.domain || data?.url || data?.host || '');
-    const url = raw ? publicUrl(String(raw)) : null;
+    const url = raw ? (publicUrl(String(raw)) || publicUrl(`https://${String(raw).replace(/^\/+/, '')}`)) : null;
     if (url && url.protocol === 'https:') {
       state.playerDomain = url.origin;
       return state.playerDomain;
@@ -288,9 +288,10 @@ export function isMovieBoxNotice(entry) {
 }
 
 function normalizeEntry(entry) {
-  if (!entry || typeof entry.url !== 'string' || !/^https:\/\//.test(entry.url)) return null;
+  if (!entry || typeof entry.url !== 'string' || !/^https?:\/\//i.test(entry.url.trim())) return null;
   if (entry.vipLocked || isMovieBoxNotice(entry)) return null;
-  const media = mediaFormat(entry.url);
+  // El formato declarado cuenta: hay másteres HLS sin extensión en la URL.
+  const media = mediaFormat(entry.url, entry.format);
   if (!media || !/^(?:MP4|HLS)$/.test(media.format)) return null;
   const resolution = Number.parseInt(entry.resolutions ?? entry.resolution, 10);
   return {
@@ -489,7 +490,13 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     }
     const picked = pickItem(items, kind, subjectYear, subjectTitle);
     if (!picked) {
-      if (opts.trace) opts.trace.push(`${config.id}:0 streams sin ítem que coincida`);
+      if (opts.trace) {
+        const types = items.slice(0, 6).map((rawItem) => {
+          const subj = rawItem?.subject && typeof rawItem.subject === 'object' ? rawItem.subject : rawItem;
+          return subj?.subjectType ?? '-';
+        }).join(',');
+        opts.trace.push(`${config.id}:0 streams sin ítem que coincida (${items.length} ítems, tipos ${types})`);
+      }
       return [];
     }
     detailPath = String(picked.detailPath || '');
@@ -539,29 +546,44 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     : `${site}/`;
   const query = `subjectId=${encodeURIComponent(subjectId)}&se=${season}&ep=${episode}&detailPath=${encodeURIComponent(detailPath)}`;
 
-  // 1) /subject/play (puede estar limitado o devolver sólo el aviso).
+  // 1) /subject/play (puede estar limitado o devolver sólo el aviso). El
+  // origen de la petición es el dominio del reproductor, como en su web.
   let entries = [];
+  let playInfo = '';
+  // Los adaptadores de sitio se identifican por su Origin propio; el motor
+  // por defecto juega en el dominio del reproductor con el suyo.
+  const playOrigin = typeof config.playReferer === 'function' ? site : playBase;
   const play = await fetchText(`${playBase}/wefeed-h5api-bff/subject/play?${query}`, {
-    headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer }),
+    headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer, Origin: playOrigin }),
     timeoutMs: slice(6000),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
   if (play) {
     try {
-      const data = JSON.parse(play.text)?.data;
+      const parsed = JSON.parse(play.text);
+      const data = parsed?.data;
       const lists = [data?.streams, data?.hls].filter(Array.isArray);
+      const rawEntries = lists.flat();
       entries = lists.flatMap((list) => list).map(normalizeEntry).filter(Boolean);
+      if (!entries.length) {
+        playInfo = `code=${parsed?.code ?? '-'} streams=${Array.isArray(data?.streams) ? data.streams.length : 0}`
+          + ` hls=${Array.isArray(data?.hls) ? data.hls.length : 0}`
+          + ` aviso=${rawEntries.filter((e) => isMovieBoxNotice(e)).length}`
+          + ` bloqueadas=${rawEntries.filter((e) => e?.vipLocked).length} token=${bearer ? 1 : 0}`;
+      }
     } catch { entries = []; }
   }
 
   // 2) Fallback: /subject/download por el proxy del sitio.
+  let downloadInfo = '';
   if (!entries.length && left() > 1200) {
     const downloadBase = typeof config.downloadBase === 'function'
       ? config.downloadBase({ site, api, detailPath })
       : config.downloadBase || site;
-    const download = await fetchText(`${String(downloadBase).replace(/\/+$/, '')}/wefeed-h5api-bff/subject/download?${query}`, {
-      headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer }),
+    const downloadOrigin = String(downloadBase).replace(/\/+$/, '');
+    const download = await fetchText(`${downloadOrigin}/wefeed-h5api-bff/subject/download?${query}`, {
+      headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer, Origin: downloadOrigin }),
       timeoutMs: slice(6000),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
@@ -573,9 +595,14 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
           entries = list
             .map((entry) => normalizeEntry({ ...entry, resolutions: String(entry.resolution ?? '') }))
             .filter(Boolean);
+          if (!entries.length) downloadInfo = `descargables=${list.length}`;
         }
       } catch { entries = []; }
     }
+  }
+
+  if (!entries.length && Array.isArray(opts.trace)) {
+    opts.trace.push(`${config.id}: play ${playInfo || 'sin respuesta'}; download ${downloadInfo || 'no intentada'}`);
   }
 
   // Subtítulos del primer medio con id (endpoint propio del BFF).
@@ -607,7 +634,7 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
   for (const entry of entries.sort((a, b) => b.resolution - a.resolution)) {
     if (seen.has(entry.url)) continue;
     seen.add(entry.url);
-    const label = heightLabel(entry.resolution) || mediaFormat(entry.url)?.format || '';
+    const label = heightLabel(entry.resolution) || mediaFormat(entry.url)?.format || entry.format || '';
     const stream = {
       name: streamDisplayName([config.label || 'MovieBox', label]),
       title: streamDisplayName([cleanText(subjectTitle, 80), label]),

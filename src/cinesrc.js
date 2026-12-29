@@ -81,7 +81,7 @@ export function cinesrcUrl(base, tmdbId, kind, season, episode) {
 
 async function fetchCs(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 3000, fetchImpl, trace } = {}) {
   const res = await guardedFetch(url, { method, body, headers, timeoutMs, capBytes: 2097152, fetchImpl, trace });
-  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json };
+  return res && { status: res.status, ok: res.ok, text: res.text, json: res.json, headers: res.headers };
 }
 
 async function fetchTextCs(url, opts, headers) {
@@ -215,7 +215,11 @@ function cinesrcQuality(entry) {
 function signatureTokenOf(res) {
   if (!res?.ok) return null;
   const json = res.json;
-  const candidates = [json?.token, json?.data?.token, json?.signature, json?.data?.signature, json?.key, json?.data?.key];
+  const candidates = [
+    typeof json === 'string' ? json : null,
+    typeof json?.data === 'string' ? json.data : null,
+    json?.token, json?.data?.token, json?.signature, json?.data?.signature, json?.key, json?.data?.key,
+  ];
   for (const candidate of candidates) {
     if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
     if (typeof candidate === 'number') return String(candidate);
@@ -235,11 +239,22 @@ async function tryCineSrcDirect(target, opts) {
   const embedUrl = cinesrcUrl(base, target.tmdbId, target.kind, target.season, target.episode);
   const request = { timeoutMs, fetchImpl: opts.fetchImpl, trace: opts.trace };
 
+  // El reproductor pide la firma desde la propia página del embed: ese es
+  // el Referer que el endpoint espera.
   const signature = await fetchCs(`${base}/api/signature`, {
-    ...request, headers: { 'User-Agent': UA, Referer: `${base}/` },
+    ...request, headers: { 'User-Agent': UA, Referer: embedUrl, Accept: 'application/json' },
   });
   const token = signatureTokenOf(signature);
-  if (!token) throw new Error('CineSrc: sin token de telemetría');
+  if (!token) {
+    if (Array.isArray(opts.trace)) {
+      const contentType = signature?.headers?.get?.('content-type') || '-';
+      const keys = signature?.json && typeof signature.json === 'object'
+        ? Object.keys(signature.json).slice(0, 6).join(',') || '-'
+        : '-';
+      opts.trace.push(`cinesrc: signature HTTP ${signature?.status ?? 'sin respuesta'} tipo=${contentType} claves=${keys} len=${String(signature?.text || '').length}`);
+    }
+    throw new Error('CineSrc: sin token de telemetría');
+  }
 
   const candidates = Array.isArray(opts.cineSrcActionIds) && opts.cineSrcActionIds.length
     ? opts.cineSrcActionIds.map(String)

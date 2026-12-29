@@ -381,3 +381,27 @@ Sin cambios de código, con evidencia:
 El doctor gana una sección «Detalle» con la traza interna de cada proveedor
 vacío: la próxima pasada dirá si queda un defecto de cadena o retención por
 IP sin necesidad de adivinar desde el conteo de peticiones.
+
+### Segunda pasada (doctor `52565501587`, sobre `5f10885`)
+
+La primera tanda dejó la suite verde y Beamup desplegó sin errores, pero el
+doctor siguió dando cero en los mismos proveedores (solo candlestream
+entregó 2 en película, y vimeus confirmó 1+1). La nueva sección «Detalle»
+con trazas permitió dejar de adivinar y encontrar defectos reales:
+
+| Proveedor | Lo que dijo la traza | Corrección |
+|---|---|---|
+| vidsrc | Los espejos que respondían fallaban en silencio: usan la cadena `data-api` (JSON → `CONFIG.api` → `stream_urls`), no implementada | Cadena data-api completa (con descifrado WASM adjunto y firma `generate.php`), espejos en tandas concurrentes y respaldo NXSHA (web.nxsha.app) |
+| moviebox (+adaptadores) | `play` devolvía enlaces que el filtro descartaba todos | El formato declarado cuenta (HLS sin extensión), el Origin de `play` es el dominio del reproductor y la traza clasifica el descarte (aviso/bloqueadas/código) |
+| framextv | `api.framextv.cc` responde `success:false` sin fuentes | Rotación entre backends (.cc → .tech → .xyz → .pro), desenvolver proxy `?url=` y resumen por backend en la traza |
+| vidfast | 404 al pedir los servidores en serie | Los POST al sitio van sin cuerpo (un `{}` JSON da 404) y las cabeceras de ruta se conservan cuando la config viene por GET |
+| 4khdhub | Pingora 403 en las tres consultas | La búsqueda de Pingora manda la cookie `xla=s4t` y `analytics_tag` del día, como el reproductor |
+| cinesrc | Sin token de telemetría, sin más datos | La firma se pide con el Referer del embed y la traza guarda estado/tipo/claves de la respuesta |
+| mapple | Token de sesión sí, token de reproducción no | Dificultad PoW por defecto 18 (no 0) y traza del `playback-init` |
+| movienerds | Primaria redirige fuera de marca; hermanas 403 WAF | Nueva hermana `api.cineruv.website` (mismo contrato `/api/stream`) |
+| hdplay4u | 1 candidata descartada como «página» | Las candidatas de playlist (`/range/`, `/hls/`) se declaran HLS y la traza describe host/ruta/extensión |
+| netmirror | `net79.cc` inalcanzable desde el runner | Sin cambio de código: espejo inalcanzable desde datacenter; el detalle ampliado del doctor dirá qué hacen .ltd/.film |
+
+El doctor amplía su «Detalle» a 12 líneas por proveedor y sondea los
+enlaces nuevos (net27.cc, vidsrc.sbs, web.nxsha.app, api.framextv.tech,
+api.cineruv.website).
