@@ -306,6 +306,7 @@ if (auditTargets.length) {
 // --- Diagnóstico Embed69: huellas del HTML crudo por paso --------------------
 // PelisPedia (bases .mov/.is) y la cadena vidurl/embed69 de FlixLatam,
 // EntrePeliculas y MegaDede: estado y marcadores del payload por URL.
+const diagLines = [];
 async function diagFetch(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
@@ -339,7 +340,7 @@ function diagPrint(label, r) {
   }
   let finalShort = r.finalUrl;
   try { const u = new URL(r.finalUrl); finalShort = `${u.hostname}${u.pathname.split('/').slice(0, 3).join('/')}`; } catch { /* tal cual */ }
-  console.log(`DIAG ${label} -> ${r.status} final=${finalShort} len=${text.length} linkChallenge=${count('link_challenge')} linkSalt=${count('link_salt')} powDiff=${pow} dataLink=${count('datalink')} anubis=${count('anubis_challenge')} iframes=${JSON.stringify(iframeHosts)}${r.error ? ` error=${r.error}` : ''}`);
+  diagLines.push(`DIAG ${label} -> ${r.status} final=${finalShort} len=${text.length} linkChallenge=${count('link_challenge')} linkSalt=${count('link_salt')} powDiff=${pow} dataLink=${count('datalink')} anubis=${count('anubis_challenge')} iframes=${JSON.stringify(iframeHosts)}${r.error ? ` error=${r.error}` : ''}`);
   return text;
 }
 
@@ -348,8 +349,8 @@ try {
   const pelIsSearch = diagPrint('pelispedia.is search', await diagFetch('https://pelispedia.is/?s=fight+club'));
   const pelMovSearch = diagPrint('pelispedia.mov search', await diagFetch('https://pelispedia.mov/?s=fight+club'));
   const linksOf = (text) => [...new Set([...text.matchAll(/href\s*=\s*"([^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)].map((m) => m[1].split('?')[0].slice(0, 90)))].slice(0, 4);
-  console.log(`DIAG pelispedia.is links=${JSON.stringify(linksOf(pelIsSearch))}`);
-  console.log(`DIAG pelispedia.mov links=${JSON.stringify(linksOf(pelMovSearch))}`);
+  diagLines.push(`DIAG pelispedia.is links=${JSON.stringify(linksOf(pelIsSearch))}`);
+  diagLines.push(`DIAG pelispedia.mov links=${JSON.stringify(linksOf(pelMovSearch))}`);
   for (const slug of ['fight-club-1999', 'el-club-de-la-pelea', 'el-club-de-la-lucha']) {
     diagPrint(`pelispedia.is /pelicula/${slug}`, await diagFetch(`https://pelispedia.is/pelicula/${slug}/`));
   }
@@ -362,13 +363,14 @@ try {
   diagPrint('megadede vidurl', await diagFetch('https://megadede.mobi/vidurl/tt0137523/'));
   void pelFront;
 } catch (error) {
-  console.log(`DIAG error: ${error?.message || error}`);
+  diagLines.push(`DIAG error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
   const fs = await import('node:fs');
+  if (diagLines.length) reportLines.push('', 'Diagnostico Embed69 (temporal):', ...diagLines);
   fs.writeFileSync(reportFile, `${reportLines.join('\n')}\n`);
   console.log(`\nInforme escrito en ${reportFile}`);
 }
