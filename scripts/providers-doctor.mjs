@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v6: voe por cookies, bundles StreamWish/VidHigh, performSearch --
+// --- Diagnóstico Embed69 v7: token voe, saltos vibuxer, bundle vidhigh, /search/ .mov --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -313,112 +313,109 @@ const diagPathOf = (url) => { try { return new URL(url).pathname; } catch { retu
 const diagHostify = (text) => String(text || '').replace(/https?:\/\/[^\s"'<>)\]]+/gi, (u) => diagHostOf(u));
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, cookie, method } = {}) {
+async function diagRaw(url, { referer, cookie, follow = false } = {}) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const res = await fetch(url, {
-      method: method || 'GET',
       headers: {
         'user-agent': UA,
         ...(referer ? { referer } : {}),
         ...(cookie ? { cookie } : {}),
         accept: 'text/html,application/xhtml+xml,application/json,*/*',
       },
-      redirect: 'manual',
+      redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
     });
     const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-    return { status: res.status, loc: res.headers.get('location') || '', setCookies, text: await res.text() };
+    return { status: res.status, finalUrl: res.url, loc: res.headers.get('location') || '', setCookies, text: await res.text() };
   } catch (error) {
-    return { status: 0, loc: '', setCookies: [], text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, loc: '', setCookies: [], text: '', error: error?.name || 'error' };
   } finally {
     clearTimeout(timer);
   }
 }
 
-const cookieNames = (setCookies) => setCookies.map((c) => { const [pair] = c.split(';'); const i = pair.indexOf('='); return i > 0 ? `${pair.slice(0, i).trim()}(len${pair.length - i - 1})` : '?'; });
-const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
-
 function sniffBundle(label, text) {
   const lower = text.toLowerCase();
   const count = (n) => lower.split(n).length - 1;
-  const endpoints = [...new Set([...text.matchAll(/["'`](\/[a-z0-9/_.-]{2,50})["'`]/gi)].map((m) => m[1]).filter((p) => /api|dl|hls|m3u8|stream|play|video|source/i.test(p)))].slice(0, 10);
-  diagPush(`DIAG6 ${label}: len=${text.length} fetch=${count('fetch(')} xhr=${count('xmlhttprequest')} m3u8=${count('.m3u8')} endpoints=${JSON.stringify(endpoints)}`);
-  const mIdx = lower.indexOf('m3u8');
-  if (mIdx >= 0) diagPush(`DIAG6 ${label} m3u8Ctx=${JSON.stringify(diagHostify(text.slice(Math.max(0, mIdx - 120), mIdx + 160)).replace(/\s+/g, ' ').slice(0, 280))}`);
+  const endpoints = [...new Set([...text.matchAll(/["'`](\/[a-z0-9/_.-]{2,50})["'`]/gi)].map((m) => m[1]).filter((p) => /api|dl|hls|m3u8|stream|play|video|source|embed/i.test(p)))].slice(0, 10);
+  diagPush(`DIAG7 ${label}: len=${text.length} fetch=${count('fetch(')} xhr=${count('xmlhttprequest')} m3u8=${count('.m3u8')} endpoints=${JSON.stringify(endpoints)}`);
+  for (const needle of ['.m3u8', 'fetch(']) {
+    const i = lower.indexOf(needle);
+    if (i >= 0) { diagPush(`DIAG7 ${label} ctx(${needle})=${JSON.stringify(diagHostify(text.slice(Math.max(0, i - 100), i + 180)).replace(/\s+/g, ' ').slice(0, 280))}`); break; }
+  }
 }
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
+  const peli = await import('../src/pelispedia.js');
 
   const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-  const tasks = page?.ok ? e69.collectEmbed69Embeds(Array.isArray(e69.extractEmbed69Payload(page.text)) ? e69.extractEmbed69Payload(page.text) : Object.values(e69.extractEmbed69Payload(page.text) || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000)) : [];
+  const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
+  const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
   const voe = tasks.find((t) => t.url.includes('voe.'));
   const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
-  // VOE: cookies del primer golpe y reintento con Cookie + ?permanentToken.
+  // VOE: la ruta same-origin del stub y su token.
   if (voe) {
-    const first = await diagRaw(voe.url, { referer: pageUrl });
-    diagPush(`DIAG6 voe paso1: status=${first.status} locHost=${first.loc ? diagHostOf(first.loc) : '-'} cookies=${JSON.stringify(cookieNames(first.setCookies))} stub=${first.text.includes('const currentUrl')}`);
-    const jar = cookieHeader(first.setCookies);
-    const second = jar ? await diagRaw(voe.url, { referer: pageUrl, cookie: jar }) : { status: -1, text: '' };
-    diagPush(`DIAG6 voe paso2(conCookie): status=${second.status} len=${second.text.length} stub=${second.text?.includes('const currentUrl')} jsonMarker=${second.text?.includes('json">')}`);
-    const tokenPair = first.setCookies.map((c) => c.split(';')[0]).find((p) => p.toLowerCase().startsWith('permanenttoken='));
-    if (tokenPair) {
-      const token = tokenPair.slice(tokenPair.indexOf('=') + 1);
-      const u = new URL(voe.url);
-      u.searchParams.set('permanentToken', token);
-      const third = await diagRaw(u.href, { referer: pageUrl, cookie: jar });
-      diagPush(`DIAG6 voe paso3(?permanentToken): status=${third.status} len=${third.text.length} stub=${third.text?.includes('const currentUrl')} jsonMarker=${third.text?.includes('json">')} m3u8=${(third.text?.toLowerCase().split('.m3u8').length || 1) - 1}`);
-    } else {
-      diagPush('DIAG6 voe paso3: sin cookie permanentToken en paso1');
-    }
+    const voeOrigin = new URL(voe.url).origin;
+    const disp = await diagRaw(`${voeOrigin}/e/brittanytotalunder.com`, { referer: voe.url });
+    diagPush(`DIAG7 voe dispenser: status=${disp.status} loc=${disp.loc ? `${diagHostOf(disp.loc)}${diagPathOf(disp.loc)}` : '-'} len=${disp.text.length} stub=${disp.text.includes('const currentUrl')}`);
+    diagPush(`DIAG7 voe dispenserBody=${JSON.stringify(diagHostify(disp.text).replace(/\s+/g, ' ').slice(0, 600))}`);
+    const home = await diagRaw(`${voeOrigin}/`, { referer: voe.url });
+    const homeCookies = home.setCookies.map((c) => c.split(';')[0]).filter((p) => !/(__ddg|xsrf|session)/i.test(p));
+    diagPush(`DIAG7 voe home: status=${home.status} len=${home.text.length} cookiesExtra=${JSON.stringify(homeCookies.map((p) => `${p.split('=')[0]}(len${p.length})`))} permanentEnHome=${/permanentToken/.test(home.text)}`);
   }
 
-  // Vibuxer (StreamWish nuevo): shell + bundle.
+  // Vibuxer: cadena de redirecciones hasta el shell y su bundle.
   if (sw) {
     const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const shell = await diagRaw(vib, { referer: pageUrl });
-    const srcs = [...new Set([...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => diagPathOf(m[1])))].slice(0, 3);
-    diagPush(`DIAG6 vibuxer shell: status=${shell.status} len=${shell.text.length} scripts=${JSON.stringify(srcs)}`);
-    diagPush(`DIAG6 vibuxer shellBody=${JSON.stringify(diagHostify(shell.text).replace(/\s+/g, ' ').slice(0, 500))}`);
-    for (const sp of srcs) {
-      const b = await diagRaw(new URL(sp, vib).href, { referer: vib });
-      sniffBundle(`vibuxer-bundle ${sp}`, b.text);
+    let current = vib;
+    for (let hop = 0; hop < 4; hop += 1) {
+      const r = await diagRaw(current, { referer: pageUrl });
+      diagPush(`DIAG7 vibuxer hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(r.loc)}${diagPathOf(r.loc)}` : '-'} len=${r.text.length}`);
+      if (r.status >= 300 && r.status < 400 && r.loc) { current = new URL(r.loc, current).href; continue; }
+      const srcs = [...new Set([...r.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], current).href))].slice(0, 3);
+      for (const src of srcs) diagPush(`DIAG7 vibuxer scriptSrc=${diagHostOf(src)}${diagPathOf(src)}`);
+      diagPush(`DIAG7 vibuxer shellBody=${JSON.stringify(diagHostify(r.text).replace(/\s+/g, ' ').slice(0, 480))}`);
+      for (const src of srcs) {
+        const b = await diagRaw(src, { referer: current });
+        sniffBundle(`vibuxer-bundle ${diagPathOf(src)}`, b.text);
+      }
+      break;
     }
   }
 
-  // VidHigh player: bundle conocido.
+  // VidHigh: bundle por URL absoluta.
   if (vh) {
-    const shell = await diagRaw(vh.url, { referer: pageUrl });
-    const srcs = [...new Set([...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => diagPathOf(m[1])))].slice(0, 3);
-    diagPush(`DIAG6 vidhigh shell: status=${shell.status} len=${shell.text.length} scripts=${JSON.stringify(srcs)}`);
-    for (const sp of srcs) {
-      const b = await diagRaw(new URL(sp, vh.url).href, { referer: vh.url });
-      sniffBundle(`vidhigh-bundle ${sp}`, b.text);
+    const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
+    const srcs = [...new Set([...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href))].slice(0, 3);
+    for (const src of srcs) diagPush(`DIAG7 vidhigh scriptSrc=${diagHostOf(src)}${diagPathOf(src)}`);
+    diagPush(`DIAG7 vidhigh shellBody=${JSON.stringify(diagHostify(shell.text).replace(/\s+/g, ' ').slice(0, 480))}`);
+    for (const src of srcs) {
+      if (diagHostOf(src) !== diagHostOf(vh.url)) continue;
+      const b = await diagRaw(src, { referer: vh.url });
+      sniffBundle(`vidhigh-bundle ${diagPathOf(src)}`, b.text);
     }
   }
 
-  // PelisPedia .mov: definición de performSearch y contexto /api/bootstrap.
-  const home = await diagRaw('https://pelispedia.mov/');
-  const hLower = home.text.toLowerCase();
-  let idx = hLower.indexOf('function performsearch');
-  if (idx < 0) idx = hLower.indexOf('performsearch =');
-  if (idx < 0) idx = hLower.indexOf('performsearch=');
-  diagPush(`DIAG6 peli performSearchDefIdx=${idx}`);
-  if (idx >= 0) diagPush(`DIAG6 peli performCtx=${JSON.stringify(diagHostify(home.text.slice(idx, idx + 420)).replace(/\s+/g, ' ').slice(0, 420))}`);
-  const apiCtxs = [...home.text.matchAll(/\/api\/[a-z0-9/_-]{1,40}/gi)].slice(0, 3).map((m) => diagHostify(home.text.slice(Math.max(0, m.index - 60), m.index + 120)).replace(/\s+/g, ' ').slice(0, 180));
-  diagPush(`DIAG6 peli homeApiCtxs=${JSON.stringify(apiCtxs)}`);
-  const detail = await diagRaw('https://pelispedia.mov/pelicula/goodbye-honey-SZIDU4/');
-  const bIdx = detail.text.indexOf('/api/bootstrap');
-  if (bIdx >= 0) diagPush(`DIAG6 peli detailApiCtx=${JSON.stringify(diagHostify(detail.text.slice(Math.max(0, bIdx - 80), bIdx + 160)).replace(/\s+/g, ' ').slice(0, 240))}`);
-  else diagPush('DIAG6 peli detailApiCtx=sin /api/bootstrap en esta ficha');
+  // PelisPedia .mov: variantes de /search/.
+  for (const path of ['/search/fight+club', '/search/fight%20club', '/search?q=fight+club']) {
+    const r = await diagRaw(`https://pelispedia.mov${path}`, { referer: 'https://pelispedia.mov/', follow: true });
+    const links = [...new Set([...r.text.matchAll(/href\s*=\s*"([^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)].map((m) => { try { return new URL(m[1], 'https://pelispedia.mov').pathname; } catch { return null; } }).filter(Boolean))];
+    const fight = links.filter((l) => /fight|club-de-la/i.test(l));
+    diagPush(`DIAG7 peli ${path.split('?')[0]}${path.includes('?') ? '(query)' : ''}: status=${r.status} final=${diagPathOf(r.finalUrl)} len=${r.text.length} links=${links.length} fight=${JSON.stringify(fight.slice(0, 3))}`);
+    try {
+      const cards = peli.parsePelisPediaSearch(r.text, 'https://pelispedia.mov', 'movie');
+      diagPush(`DIAG7 peli ${path.split('?')[0]} parseCards=${cards.length}`);
+    } catch { diagPush('DIAG7 peli parseCards=throw'); }
+  }
 } catch (error) {
-  diagPush(`DIAG6 error: ${error?.message || error}`);
+  diagPush(`DIAG7 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
