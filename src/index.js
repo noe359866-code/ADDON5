@@ -24,6 +24,7 @@ import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, 
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { serveKaizokuHls } from './kaizoku-hls.js';
+import { serveKimeraHls } from './kimera-hls.js';
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
@@ -650,6 +651,14 @@ export function createApp(options = {}) {
   });
   app.get('/media/kaizoku/:token/*', serveKaizoku);
   app.get('/media/kaizoku/:token', serveKaizoku);
+  const serveKimera = (req, res) => serveKimeraHls(req, res, {
+    ...runtimeOpts,
+    publicBase: requestOrigin(req) || runtimeOpts.publicBase,
+    hlsProxySecret,
+    fetchImpl: typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch,
+  });
+  app.get('/media/kimera/:token/*', serveKimera);
+  app.get('/media/kimera/:token', serveKimera);
 
   app.get('/debug/:type/:id', async (req, res) => {
     // Sin DEBUG_TOKEN la ruta no existe (404, como /api/metrics sin token):

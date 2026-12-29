@@ -252,6 +252,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Cyneva en fan-out | `tt0111161` o `tmdb:278` (también se consulta como proveedor extra; con `cyneva:` manda el primario) |
 | Película Kaizoku | `tmdb:278`, `kaizoku:278` o `https://kaizoku.site/movie/278` (HLS/MP4 directos de su API) |
 | Episodio Kaizoku | `tmdb:1399:1:1` o `https://kaizoku.site/show/1399` (ficha con selector de episodios) |
+| Película Kimera | `kimera:550`, `kimera:9008642` o la URL de la ficha; HLS por su proxy firmado `/media/kimera` (segmentos IGCF) |
+| Episodio Kimera | `kimera:1913:1:1`, `kimera:harry-potter-1913:1:1` o la URL del watch |
 | Película FrameXTV | `tmdb:278`, `framextv:278` o `https://framextv.app/movie/278` (HLS/MP4 directos de su API) |
 | Episodio FrameXTV | `tmdb:1399:1:1` o `https://framextv.app/watch/1399/1/1` |
 | Película Mapple | `tmdb:278`, `mapple:278` o `https://mapple.fun/watch/movie/278` (HLS/MP4 directos de sus hosters) |
@@ -411,6 +413,21 @@ desenvuelven al origen; el add-on sirve HLS y segmentos por su propio proxy
 firmado `/media/kaizoku`, conservando User-Agent, Referer, Origin y las
 cabeceras de reproducción, resolviendo las URIs contra cada playlist y
 rechazando imágenes, HTML/JSON y otros recursos no audiovisual.
+
+**Kimera**: sitio latino con reproductor propio reconstruido desde su app
+Android. Por título (`kimera:<tmdb|imdb>` o `kimera:<slug>`) busca en
+`/catalog?q=` y casa tipo, año y nombre; por id (`kimera:<id>`) o URL de la
+ficha va directo a `<ficha>/watch` (películas) o a
+`/api/titles/<id>/content` por temporadas (series, `:S:E` o la URL del
+watch). Lee las `playback_options` activas del `<script id="content-data">`.
+Las opciones `hls_storage` piden su clave a `/api/content/video/<id>/key`
+(`{s,t}`: Base64(t) XOR SHA-256(`kmr_sec_stream_v2_<id>`)) y salen por el
+proxy firmado `/media/kimera`: master sintético con las pistas de audio del
+sitio (`master.m3u8`), playlists reescritas sin `#EXT-X-IGCF*` (`index.m3u8`)
+y segmentos IGCF1/IGCF2 descifrados (AES-128-CTR, IV `FF×12 + contador`) en
+claro; sin `PUBLIC_BASE_URL` no se entrega HLS de Kimera. Las opciones
+`url`/`iframe` directas (.m3u8/.mp4) se entregan tal cual y los embeds pasan
+por `hostextract`. Es condicional (opt-in): el doctor lo mide.
 
 **FrameXTV**: extractor directo HLS/MP4. Su API JSON (`api.framextv.cc`)
 lista los servidores disponibles en `/api/providers` (con lista de reserva si
@@ -1145,7 +1162,8 @@ proxy no conserva ningún host reconocible.
 | `KAIZOKU_BASE` | `https://kaizoku.site` | Base de Kaizoku (origen de cabeceras) |
 | `FRAME_XTV_BASE` | `https://framextv.app` | Base de FrameXTV (origen de cabeceras) |
 | `KAIZOKU_API_BASE` | `https://api.kaizoku.site` | API de fuentes directas de Kaizoku |
-| `HLS_PROXY_SECRET` | *(vacío)* | Secreto HMAC compartido por los workers para firmar `/media/kaizoku`; si falta se usa `DEBUG_TOKEN` o un fallback del proceso |
+| `KIMERA_BASE` | `https://kimeraweb.com` | Base de Kimera (origen de cabeceras y catálogo) |
+| `HLS_PROXY_SECRET` | *(vacío)* | Secreto HMAC compartido por los workers para firmar `/media/kaizoku` y `/media/kimera`; si falta se usa `DEBUG_TOKEN` o un fallback del proceso |
 | `FRAME_XTV_API_BASE` | `https://api.framextv.cc` | API de fuentes directas de FrameXTV |
 | `CINEJOY_API_BASE` | `https://api.wing.st` | Puerta wing de Cinejoy (extractores directos) |
 | `MAPPLE_BASE` | `https://mapple.fun` | Base de Mapple (API de hosters) |

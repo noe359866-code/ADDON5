@@ -194,6 +194,7 @@ const LINKS = [
   ['movienerds-api', 'https://api.movienerds.online', 'api'],
   ['vixsrc', 'https://vixsrc.to'],
   ['candlestream', 'https://candlestream.xyz'],
+  ['kimera', 'https://kimeraweb.com'],
   ['vidfast', 'https://vidfast.vc'],
   ['vidfast-api', 'https://api.vidfast.vc/v1', 'api'],
   ['vidfast-worker', 'https://vidfast.yogeshkumarjamre1.workers.dev', 'api'],
