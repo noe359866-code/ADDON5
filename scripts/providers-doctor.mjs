@@ -191,6 +191,8 @@ const LINKS = [
   ['poseidonhd', 'https://www.poseidonhd2.co'],
   ['lamovie', 'https://lamovie.org'],
   ['pelispanda', 'https://pelispanda.org'],
+  ['pelispedia-is', 'https://pelispedia.is'],
+  ['pelispedia-mov', 'https://pelispedia.mov'],
   ['hdplay4u', 'https://hdplay4u.tv'],
   ['moviemaster', 'https://demo.moviemaster.lat'],
   ['pelisplushd', 'https://pelisplushd1.ws'],

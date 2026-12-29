@@ -598,28 +598,79 @@ function sunnyPv(url) {
   }
 }
 
-async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
-  if (!host || !slug) return null;
-  const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
-  const res = await fetchText(api, {
+const SUNNY_READER_DEFAULT = 'https://r.jina.ai/';
+
+/**
+ * Lector web (r.jina.ai, el mismo que usa CinemaOS) para pedir la API desde
+ * otra IP cuando la directa retiene la config sin `data.stream`. Se puede
+ * apuntar con `sunnyReaderBase` (o reutilizar `cinemaosReaderBase`) y se
+ * desactiva con `sunnyReaderBase: null`. La clave de Jina, si la hay, es la
+ * compartida `jinaApiKey` de las opciones del resolver.
+ */
+function sunnyReaderUrl(opts, apiUrl) {
+  if (opts?.sunnyReaderBase === null) return '';
+  const base = opts?.sunnyReaderBase || opts?.cinemaosReaderBase || SUNNY_READER_DEFAULT;
+  try {
+    const url = new URL(base);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return '';
+    return `${url.href.replace(/\/+$/, '')}/${apiUrl}`;
+  } catch {
+    return '';
+  }
+}
+
+/** JSON directo o envuelto en el texto del lector (cabeceras + contenido). */
+function parseSunnyJson(text) {
+  const raw = String(text || '');
+  try {
+    return JSON.parse(raw);
+  } catch { /* el lector antepone título/fuente al contenido */ }
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSunnyJson(url, pageUrl, opts, timeoutMs, headers = {}) {
+  const res = await fetchText(url, {
     referer: pageUrl,
-    headers: { accept: 'application/json' },
-    timeoutMs: Math.min(pageTimeout(opts), 4000),
+    headers,
+    timeoutMs: Math.min(pageTimeout(opts), timeoutMs),
     fetchImpl: opts.fetchImpl,
     signal: opts.signal,
     trace: opts.trace,
   });
-  if (!res?.text) return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(res.text);
-  } catch {
-    return null;
-  }
+  return res?.text ? parseSunnyJson(res.text) : null;
+}
+
+async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
+  if (!host || !slug) return null;
+  const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
+  let parsed = await fetchSunnyJson(api, pageUrl, opts, 4000, { accept: 'application/json' });
   // Config del player sin `stream` (retención anti-bot): en los espejos
-  // devuelve la misma forma, así que el llamante no debe insistir.
+  // devuelve la misma forma, así que el llamante no debe insistir. Pero la
+  // retención es por IP: un reintento por el lector web (otra salida) sí
+  // puede traer el medio, igual que el renderizado de CinemaOS. Solo se
+  // reintenta una vez y solo cuando la vía directa no trajo fuentes.
   if (state && parsed?.data && typeof parsed.data === 'object') state.sawConfig = true;
-  const sources = sunnySources(parsed?.data);
+  let sources = sunnySources(parsed?.data);
+  if (!sources.length) {
+    const reader = sunnyReaderUrl(opts, api);
+    if (reader) {
+      if (Array.isArray(opts.trace)) opts.trace.push('sunny: API sin stream (retención); reintento por lector');
+      const auth = opts.jinaApiKey ? { Authorization: `Bearer ${opts.jinaApiKey}` } : {};
+      const viaReader = await fetchSunnyJson(reader, pageUrl, opts, 6000, { accept: 'text/plain, application/json', ...auth });
+      const readerSources = sunnySources(viaReader?.data);
+      if (readerSources.length) {
+        parsed = viaReader;
+        sources = readerSources;
+      }
+    }
+  }
   if (!sources.length || SW_AD_RE.test(sources[0])) return null;
   let media;
   try {
