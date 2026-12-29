@@ -158,7 +158,15 @@ export async function resolveVidfast(type, rawId, opts = {}) {
     postJson(`${worker}/route-config`, {}, {}, ctx).catch(() => null),
   ]);
   const token = extractVidfastToken(html);
-  const routes = routesOf(cfg);
+  let routes = routesOf(cfg);
+  if (!routes) {
+    // El worker también sirve la configuración por GET (la vía del extractor
+    // público de referencia); se intenta cuando el POST no la trae.
+    const text = await request(`${worker}/route-config`, { headers: {}, ...ctx }).catch(() => null);
+    if (typeof text === 'string' && text.trim()) {
+      try { routes = routesOf(JSON.parse(text)); } catch { routes = null; }
+    }
+  }
   if (!token || !routes || leftMs(deadlineAt) <= 0) return [];
   const routeHeaders = vidfastRouteHeaders(cfg);
 

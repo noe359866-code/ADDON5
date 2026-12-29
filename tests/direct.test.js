@@ -185,6 +185,26 @@ test('FrameXTV directo: sin /api/providers usa la lista de reserva y manda S/E e
   assert.equal(sparky.url.searchParams.get('episode'), '5');
 });
 
+test('FrameXTV: primero sin provider y filtro de categoría movie_tv', async () => {
+  const { fetchImpl, calls } = mock({
+    'api.framextv.cc/api/providers': {
+      providers: [
+        { id: 'anime-uno', status: 'available', category: 'anime' },
+        { id: 'sparky', status: 'available', category: 'movie_tv' },
+      ],
+    },
+    'api.framextv.cc/api/stream': (url) => {
+      if (!url.searchParams.get('provider')) {
+        return json({ success: true, provider: 'sparky', sources: [{ url: 'https://cdn.example/fx/default.m3u8', type: 'hls', quality: '1080p' }], subtitles: [] });
+      }
+      return json({ success: false });
+    },
+  });
+  const streams = await resolveFrameXTV('movie', 'tmdb:278', { fetchImpl });
+  assert.ok(streams.some((st) => st.url === 'https://cdn.example/fx/default.m3u8'), JSON.stringify(streams));
+  assert.ok(!calls.some(({ url }) => url.searchParams.get('provider') === 'anime-uno'), 'la categoría anime no se consulta');
+});
+
 // ——— Cinejoy: puerta wing (WASM falso con el mismo contrato + AES-GCM) ———
 
 function fakeCrushWasm() {
@@ -400,6 +420,20 @@ test('Mapple directo: sesión, reto PoW, hosters Zeus/Poseidon y subtítulos', a
   );
   assert.ok(seen.streamUrls.every((u) => u.searchParams.get('requestToken') === 'rt-1' && u.searchParams.get('token') === 'pb-1'));
   assert.equal(seen.subCalls[0].searchParams.get('id'), '278');
+});
+
+test('Mapple: el token sale de /api/ui/session si el reproductor lo sirve', async () => {
+  const seen = newMappleSeen();
+  const routes = {
+    ...mappleRoutes(seen, { withPow: false }),
+    'mapple.fun/api/ui/session': () => json({ token: 'rt-ui' }),
+  };
+  const { fetchImpl } = mock(routes);
+  const streams = await resolveStreams('movie', 'tmdb:278', { providers: ['mapple'], fetchImpl, validateMs: 0 });
+  assert.ok(streams.some((st) => st.url === 'https://cdn.example/mapple/zeus.m3u8'));
+  const sign = seen.encryptBodies.find((b) => b.data.source === 'mapple');
+  assert.equal(sign.requestToken, 'rt-ui');
+  assert.equal(seen.tokenInits.length, 0, 'el endpoint antiguo no hizo falta');
 });
 
 test('Mapple directo: serie sin PoW manda tv_slug y S/E a Wyzie', async () => {

@@ -349,3 +349,35 @@ Los «sin fuentes directas para este título» con raíz sana (moviebox, vidsrc,
 cinesrc, mapple, framextv, vidfast, candlestream, netmirror, 4khdhub…) **no**
 se retiraron: solo se midieron dos títulos y pueden tener catálogo/extractor
 válido para otros. Quedan bajo vigilancia del doctor.
+
+## Revisión profunda de proveedores en inglés e idiomas de la India (2026-12-29)
+
+Contraste del código contra el doctor `52554975086` (película) y su gemelo de
+serie, y contra implementaciones públicas recientes de los mismos protocolos
+(LumoraPlayer, MediaVanced, KitsuneKode/kunai, Boltsky NETFLIX, Latrixz,
+Snozxyx/Toko, MeriStream). Correcciones aplicadas, todas con tests:
+
+| Proveedor | Defecto encontrado | Corrección |
+|---|---|---|
+| hdplay4u | El origen vivo de la familia es play4u.org (`.tv` redirige la raíz a `.net`); el payload puede traer la URL en `item.video_url` tras el desafío; el tope de nonce (1e6) se quedaba corto | Base play4u.org primero, candidata `video_url`, tope PoW 2e6, rescate de másteres `/range/` en claro |
+| movienerds | `api.movienerds.online` redirige fuera de marca; la familia comparte backend entre frontends | Respaldo a `api.movenerds.space` y `api.vidflix.live` cuando el principal no da filas |
+| framextv | Nunca se llamaba `/api/stream` sin `provider` (la vía por defecto actual) y `/api/providers` ya no se filtraba por categoría | Intento sin provider primero; filtro `status=available` + `category=movie_tv`; parsing defensivo de la lista |
+| mapple | La sesión se pedía a `/api/request-token`, retirado: el reproductor actual usa `/api/ui/session` | Token desde `/api/ui/session` con respaldo al endpoint antiguo; hosters vigentes primero |
+| netmirror | Espejos por defecto muertos y flujo solo-con-token; hoy los netNN.cc responden directos con `type=` | Espejos net79.cc/net27.cc, llamada directa sin token primero y ficha `et` de respaldo; guarda de temporada/episodio servidos |
+| moviebox (+netnaija/m2box/official) | La búsqueda envuelve cada ítem en `{subject}` y se descartaba todo; play/download iban sin el JWT de invitado | Desenvolvimiento `subject`, reintento ante `code!=0`, dominio del reproductor (`media-player/get-domain`), Bearer en play/descarga/detalle, listas `data.hls`, subtítulos por `/subject/caption` |
+| 4khdhub | El primer buscador (WP) «respondía» con la portada y su montón de candidatos agotaba la búsqueda sin llegar a Pingora | Fallthrough entre estrategias: si una vía no puntúa o no da puente, se prueba la siguiente |
+| vidsrc | La cadena actual es otra (iframe → `data-hash` → `/rcp/` → `src:` → `/prorcp/` con `file:` plano o payload cifrado) y los espejos rotan | Cadena nueva completa (descifrador prorcp portado sin eval) conservando la clásica empaquetada; familia de espejos actual |
+| cinesrc | El token de telemetría dejó de venir solo como `json.token` | Extracción defensiva (token/signature/key bajo `data`, texto plano) |
+| vidfast | La route-config también se sirve por GET | Respaldo GET cuando el POST no trae rutas |
+
+Sin cambios de código, con evidencia:
+
+- **candlestream**: su raíz sirve reto anti-bot desde datacenter, pero la API
+  `/api/hdhub-streams` sí entregó en la pasada de serie (1 directo): es
+  retención intermitente por IP, no un defecto de la cadena.
+- **hdhub4u** ya entregaba (4 en película, 1 en serie); se verificó que el
+  motor compartido es correcto y el problema de 4khdhub era el buscador.
+
+El doctor gana una sección «Detalle» con la traza interna de cada proveedor
+vacío: la próxima pasada dirá si queda un defecto de cadena o retención por
+IP sin necesidad de adivinar desde el conteo de peticiones.

@@ -335,6 +335,25 @@ test('VidSrc sin cadena RCP: sin directo no entrega el embed (prohibido)', async
   assert.equal(mine.length, 0, JSON.stringify(mine));
 });
 
+test('VidSrc: cadena actual iframe → hashes → rcp → prorcp con file plano', async () => {
+  const m3u8 = 'https://player-cdn.example/hls/main.m3u8?tok=9';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': '<html><body><iframe src="https://whisper.example/player/550"></iframe></body></html>',
+    'whisper.example/player/550': '<div class="serversList"><div class="server" data-hash="HASH1">Server 1</div><div class="server" data-hash="HASH2">Server 2</div></div>',
+    'whisper.example/rcp/HASH1': "<script>var x={src: '/prorcp/deadbeef'};</script>",
+    'whisper.example/prorcp/deadbeef': `<script>var p={file: '${m3u8}'};</script>`,
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, m3u8);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://whisper.example/');
+});
+
 /* -------------------------------- filmmakers ------------------------------ */
 
 /* --------------------- PoseidonHD, PelisPlus, LaMovie -------------------- */

@@ -17,7 +17,7 @@ import { USER_AGENT } from './http.js';
 import { fetchJson, mediaFormat, mediaIsTrailer, normalizeSubtitles, providerDeadlineAt, publicUrl, qualityOf, streamOf } from './provider-common.js';
 
 const SITE_RE = /^https?:\/\/(?:www\.)?framextv\.app\/(watch|movie|tv)\/(\d{1,10})(?:\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
-const FRAMEX_FALLBACK = ['sparky', 'bowler', 'titan', 'giant', 'super_barbarian', 'executioner', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
+const FRAMEX_FALLBACK = ['bowler', 'giant', 'executioner', 'grand_warden', 'sparky', 'titan', 'super_barbarian', 'root_rider', 'super_dragon', 'battle_copter', 'archer_queen', 'little_prince'];
 const NON_VIDEO_RE = /\.(?:html?|json|txt|xml|jpg|jpeg|png|gif|webp|svg|ico)$/i;
 
 export function framextvBase(opts = {}) {
@@ -95,11 +95,11 @@ async function mapLimit(items, limit, fn) {
 async function tryFramextvDirect(target, opts) {
   const apiBase = framextvApiBase(opts);
   const siteBase = framextvSiteBase(opts);
-  const timeoutMs = opts.framextvTimeoutMs || 2500;
+  const timeoutMs = opts.framextvTimeoutMs || 3500;
   // Acotado al presupuesto que fijó el resolver (8,5 s por defecto): con un
   // presupuesto interno mayor el proveedor seguía trabajando cuando ya se
   // había descartado su resultado, y sus streams no llegaban nunca.
-  const budgetMs = Math.max(0, Math.min(opts.framextvBudgetMs || 6500, providerDeadlineAt(opts, 6500) - Date.now()));
+  const budgetMs = Math.max(0, Math.min(opts.framextvBudgetMs || 8000, providerDeadlineAt(opts, 8000) - Date.now()));
   const startedAt = Date.now();
   const remainingMs = () => budgetMs - (Date.now() - startedAt);
   const headers = { 'User-Agent': USER_AGENT, Referer: `${siteBase}/`, Origin: siteBase };
@@ -110,19 +110,34 @@ async function tryFramextvDirect(target, opts) {
   if (remainingMs() <= 0) throw new Error('FrameXTV: presupuesto agotado');
   const cappedRequest = () => ({ ...request, timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs())) });
   const providersPayload = await fetchJson(`${apiBase}/api/providers`, cappedRequest());
-  let ids = ((providersPayload?.providers) || [])
-    .filter((p) => p && typeof p.id === 'string' && p.id && p.status === 'available')
-    .map((p) => p.id);
+  const providerRows = Array.isArray(providersPayload?.providers)
+    ? providersPayload.providers
+    : Array.isArray(providersPayload?.data?.providers)
+      ? providersPayload.data.providers
+      : Array.isArray(providersPayload?.data)
+        ? providersPayload.data
+        : Array.isArray(providersPayload) ? providersPayload : [];
+  // Solo servidores movie_tv disponibles: la lista mezcla categorías y los
+  // de anime no conocen IDs de película/serie. Sin `category` se aceptan.
+  let ids = providerRows
+    .filter((p) => (typeof p === 'string' && p)
+      || (p && typeof p.id === 'string' && p.id
+        && (p.status === undefined || p.status === 'available')
+        && (p.category === undefined || p.category === 'movie_tv')))
+    .map((p) => (typeof p === 'string' ? p : p.id));
   if (!ids.length) ids = [...FRAMEX_FALLBACK];
   ids = [...new Set(ids)].slice(0, 12);
 
-  const perProvider = await mapLimit(ids, 4, async (pid) => {
+  // Primero la llamada sin `provider` (el servidor por defecto del API, la
+  // vía que usan los clientes actuales) y luego servidor a servidor.
+  const attempts = [null, ...ids];
+  const perProvider = await mapLimit(attempts, 4, async (pid) => {
     if (remainingMs() <= 0) return [];
     const params = new URLSearchParams({
       type: target.kind === 'series' ? 'tv' : 'movie',
       id: String(target.tmdbId),
-      provider: pid,
     });
+    if (pid) params.set('provider', pid);
     if (target.kind === 'series') {
       params.set('season', String(target.season ?? 1));
       params.set('episode', String(target.episode ?? 1));
@@ -140,7 +155,7 @@ async function tryFramextvDirect(target, opts) {
       if (mediaIsTrailer(url.href, source.server || '')) continue;
       const format = mediaFormat(url.href, source.type)?.format || sourceFormat(url, source.type);
       const quality = qualityOf(source.quality);
-      const serverLabel = String(source.server || payload.provider || pid)
+      const serverLabel = String(source.server || payload.provider || pid || 'default')
         + (source.skipProxy === true ? ' · Direct' : '');
       const stream = streamOf({
         site: 'framextv', url: url.href, format, quality,

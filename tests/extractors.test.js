@@ -522,3 +522,28 @@ test('movienerds: en series manda type=tv con season/episode', async () => {
   assert.equal(seen.searchParams.get('episode'), '2');
   assert.equal(seen.searchParams.get('tmdbId'), '1396');
 });
+
+test('movienerds: si el API principal no da filas, responde la hermana de la familia', async () => {
+  const payload = {
+    success: true,
+    language: 'en',
+    primarySources: [
+      { id: 'vidzee-dcloud', name: 'VidZee DCloud', url: 'https://api.movenerds.space/api/proxy/master.m3u8?url=vidzee', type: 'hls', quality: '1080p' },
+    ],
+    allProviders: {},
+    subtitles: [],
+  };
+  const { fetchImpl, calls } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0133093.json': { meta: { name: 'The Matrix', moviedb_id: '603', releaseInfo: '1999' } },
+    'api.movienerds.online/api/stream': () => new Response('moved', { status: 404 }),
+    'api.movenerds.space/api/stream': (url) => {
+      assert.equal(url.searchParams.get('tmdbId'), '603');
+      return json(payload);
+    },
+  });
+  const streams = await resolveStreams('movie', 'tt0133093', { providers: ['movienerds'], fetchImpl, validateMs: 0 });
+  const mine = streams.filter((st) => st.name.startsWith('MovieNerds'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.match(mine[0].url, /^https:\/\/api\.movenerds\.space\//);
+  assert.ok(calls.some(({ url }) => url.host === 'api.movenerds.space'));
+});

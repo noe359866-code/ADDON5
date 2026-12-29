@@ -180,6 +180,43 @@ test('4KHDHub episodio: el slug va directo y solo se resuelve el episodio pedido
   assert.match(streams[0].title, /S01E02/, 'solo el episodio pedido');
 });
 
+test('4KHDHub: si el buscador WP devuelve la portada, Pingora rescata la ficha', async () => {
+  const post = `
+    <title>Fight Club (1999) Hindi Dubbed Movie</title>
+    <h3>1080p x264 [2.8GB]</h3><a href="https://greenmotors.test/?id=tok">Download HubCloud</a>${filler}`;
+  const junkHome = '<a href="https://fourk.test/how-to-download/">How to Download</a>'
+    + '<a href="https://fourk.test/fight-club-2005/">Fight Club 2005</a>'
+    + `<a href="https://fourk.test/dangal-2016/">Dangal (2016)</a>${filler}`;
+  let pingoraHit = false;
+  const routes = {
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': json({
+      meta: { name: 'Fight Club', releaseYear: 1999, imdb_id: 'tt0137523' },
+    }),
+    // El ?s= de la casa devuelve la portada (con un candidato que no puntúa
+    // por año y otro que no casa): ruido que no debe agotar la búsqueda.
+    'fourk.test/': junkHome,
+    'search.pingora.fyi/collections/post/documents/search': () => {
+      pingoraHit = true;
+      return json({
+        hits: [{
+          document: {
+            permalink: 'https://fourk.test/fight-club-1999-hindi-dubbed/',
+            post_title: 'Fight Club (1999) Hindi Dubbed Movie',
+          },
+        }],
+      });
+    },
+    'fourk.test/fight-club-1999-hindi-dubbed/': post,
+    ...chainRoutes(),
+  };
+  const { fetchImpl } = mock(routes);
+  const streams = await resolveFourKhdHub('movie', 'tt0137523', {
+    fetchImpl, fourkhdhubBase: 'https://fourk.test',
+  });
+  assert.ok(pingoraHit, 'Pingora tuvo que rescatar la búsqueda');
+  assert.ok(streams.some((s) => s.url === R2), JSON.stringify(streams.map((s) => s.url)));
+});
+
 test('parseo de destinos hdhub4u/4khdhub: prefijo, tt, tmdb y URL de ficha', () => {
   assert.equal(parseTarget('movie', 'hdhub4u:tt0137523').site, 'hdhub4u');
   assert.equal(parseTarget('series', '4khdhub:tt0944947:1:2').site, '4khdhub');

@@ -1,4 +1,4 @@
-import { heightLabel, mediaFormat, streamDisplayName } from './provider-common.js';
+import { heightLabel, mediaFormat, publicUrl, streamDisplayName, subtitleList } from './provider-common.js';
 // Motor H5/BFF compartido por MovieBox y sus adaptadores de sitio. Cada sitio
 // tiene su propio parser, origen, rutas de reproducción, estado JWT y etiqueta;
 // el backend y el filtro de medios son los mismos.
@@ -37,12 +37,12 @@ function stateKey(config) {
 }
 function authState(config) {
   const key = stateKey(config);
-  if (!authStates.has(key)) authStates.set(key, { token: '', expMs: 0 });
+  if (!authStates.has(key)) authStates.set(key, { token: '', expMs: 0, playerDomain: '', mintFailedAt: 0 });
   return authStates.get(key);
 }
 
 export function resetMovieBoxAuth(config) {
-  authStates.set(stateKey(config), { token: '', expMs: 0 });
+  authStates.set(stateKey(config), { token: '', expMs: 0, playerDomain: '', mintFailedAt: 0 });
 }
 
 export function movieBoxApi(opts = {}) {
@@ -147,6 +147,8 @@ async function ensureToken(api, site, opts, timeoutMs, config) {
   const state = authState(config);
   const now = Date.now();
   if (state.token && (!state.expMs || now < state.expMs - 7 * 24 * 3600 * 1000)) return state.token;
+  // Si el alta de invitado acaba de fallar, no se reintenta en cada llamada.
+  if (state.mintFailedAt && now - state.mintFailedAt < 30000) return '';
   const res = await postRaw(
     `${api}/wefeed-h5api-bff/subject/search-suggest`,
     { keyword: 'movie', perPage: 10 },
@@ -154,18 +156,60 @@ async function ensureToken(api, site, opts, timeoutMs, config) {
     timeoutMs,
     opts
   );
-  if (!res || typeof res.headers?.get !== 'function') return '';
-  const raw = res.headers.get('x-user');
-  if (!raw) return '';
-  try {
-    const parsed = JSON.parse(raw);
-    const token = typeof parsed === 'string' ? parsed : parsed.token;
-    if (typeof token === 'string' && token) {
-      state.token = token;
-      state.expMs = tokenExpMs(token);
-      return token;
+  const fromHeader = (response) => {
+    if (!response || typeof response.headers?.get !== 'function') return '';
+    const raw = response.headers.get('x-user');
+    if (!raw) return '';
+    try {
+      const parsed = JSON.parse(raw);
+      const token = typeof parsed === 'string' ? parsed : parsed.token;
+      return typeof token === 'string' && token ? token : '';
+    } catch { return ''; }
+  };
+  let token = fromHeader(res);
+  if (!token) {
+    // Respaldo vigente: el alta de invitado también sale de GET /home?host=.
+    let host = '';
+    try { host = new URL(site).hostname; } catch { host = ''; }
+    if (host) {
+      const home = await fetchText(`${api}/home?host=${encodeURIComponent(host)}`, {
+        headers: bffHeaders(api, site, { Authorization: '', 'X-Client-Token': clientToken() }),
+        timeoutMs,
+        fetchImpl: opts.fetchImpl,
+      }).catch(() => null);
+      token = fromHeader(home);
     }
-  } catch { /* sin token */ }
+  }
+  if (token) {
+    state.token = token;
+    state.expMs = tokenExpMs(token);
+    state.mintFailedAt = 0;
+  } else {
+    state.mintFailedAt = Date.now();
+  }
+  return token;
+}
+
+/** Dominio del reproductor (media-player/get-domain); '' si no responde. */
+async function playerDomainOf(api, site, opts, timeoutMs, config) {
+  const state = authState(config);
+  if (state.playerDomain) return state.playerDomain;
+  const token = await ensureToken(api, site, opts, Math.min(4000, timeoutMs), config);
+  const res = await fetchText(`${api}/wefeed-h5api-bff/media-player/get-domain`, {
+    headers: bffHeaders(api, site, token ? { Authorization: `Bearer ${token}` } : {}),
+    timeoutMs,
+    fetchImpl: opts.fetchImpl,
+  }).catch(() => null);
+  if (!res) return '';
+  try {
+    const data = JSON.parse(res.text)?.data;
+    const raw = typeof data === 'string' ? data : (data?.domain || data?.url || data?.host || '');
+    const url = raw ? publicUrl(String(raw)) : null;
+    if (url && url.protocol === 'https:') {
+      state.playerDomain = url.origin;
+      return state.playerDomain;
+    }
+  } catch { /* sin dominio: se reproduce contra el API */ }
   return '';
 }
 
@@ -193,7 +237,8 @@ function pickItem(items, kind, year, title) {
   const targetTokens = new Set(target.split(' ').filter((t) => t.length > 1));
   let best = null;
   let bestScore = -1;
-  for (const item of items || []) {
+  for (const rawItem of items || []) {
+    const item = rawItem?.subject && typeof rawItem.subject === 'object' ? rawItem.subject : rawItem;
     if (!item || !item.detailPath) continue;
     if (Number(item.subjectType) !== wantType) continue;
     if (item.hasResource === false) continue;
@@ -252,6 +297,8 @@ function normalizeEntry(entry) {
     url: media.url,
     resolution: Number.isFinite(resolution) ? resolution : 0,
     size: Number(entry.size) || 0,
+    id: entry.id != null ? String(entry.id) : '',
+    format: String(entry.format || media.format || '').toUpperCase(),
   };
 }
 
@@ -415,12 +462,27 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     subjectTitle = meta.title;
     subjectYear = meta.year;
 
-    const search = await postBff(
+    const searchPayload = { keyword: subjectTitle, page: 1, perPage: 0, subjectType: 0 };
+    let search = await postBff(
       `${api}/wefeed-h5api-bff/subject/search`,
-      { keyword: subjectTitle, page: 1, perPage: 0, subjectType: 0 },
+      searchPayload,
       api, site, opts, slice(5000), config
     );
-    const items = search && Array.isArray(search.data?.items) ? search.data.items : null;
+    let items = search && (Array.isArray(search.data?.items) ? search.data.items
+      : Array.isArray(search.data?.list) ? search.data.list : null);
+    // Un código de error del BFF (200 con code!=0) suele ser el JWT caducado:
+    // se acuña uno nuevo y se reintenta la búsqueda una vez.
+    if ((!items || !items.length) && search && search.code != null
+      && ![0, 200].includes(Number(search.code))) {
+      resetMovieBoxAuth(config);
+      search = await postBff(
+        `${api}/wefeed-h5api-bff/subject/search`,
+        searchPayload,
+        api, site, opts, slice(5000), config
+      );
+      items = search && (Array.isArray(search.data?.items) ? search.data.items
+        : Array.isArray(search.data?.list) ? search.data.list : null);
+    }
     if (!items || !items.length) {
       if (opts.trace) opts.trace.push(`${config.id}:0 streams sin resultados de búsqueda`);
       return [];
@@ -438,8 +500,10 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
 
   // subjectId puede faltar en la búsqueda: se pide el detalle una vez.
   if (!subjectId) {
+    // El detalle usa el JWT ya acuñado si lo hay (sin forzar un alta nueva).
+    const cachedToken = authState(config).token;
     const detail = await fetchText(`${api}/wefeed-h5api-bff/detail?detailPath=${encodeURIComponent(detailPath)}`, {
-      headers: bffHeaders(api, site),
+      headers: bffHeaders(api, site, cachedToken ? { Authorization: `Bearer ${cachedToken}` } : {}),
       timeoutMs: slice(4000),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
@@ -464,9 +528,12 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
   const isTv = kind === 'series';
   const season = isTv ? Math.max(Number(parsed?.season) || 1, 1) : 0;
   const episode = isTv ? Math.max(Number(parsed?.episode) || 1, 1) : 0;
+  const playBase = (await playerDomainOf(api, site, opts, slice(4000), config)) || api;
+  const bearer = await ensureToken(api, site, opts, slice(4000), config);
+  const authHeaders = bearer ? { Authorization: `Bearer ${bearer}` } : {};
   const playReferer = typeof config.playReferer === 'function'
     ? config.playReferer({ site, api, detailPath, subjectId, kind, season, episode })
-    : `${site}/play/${detailPath}`;
+    : `${playBase}/spa/videoPlayPage/movies/${detailPath}?id=${encodeURIComponent(subjectId)}&type=/movie/detail&detailSe=${season}&detailEp=${episode}&lang=en`;
   const cdnReferer = typeof config.cdnReferer === 'function'
     ? config.cdnReferer({ site, api, detailPath })
     : `${site}/`;
@@ -474,16 +541,17 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
 
   // 1) /subject/play (puede estar limitado o devolver sólo el aviso).
   let entries = [];
-  const play = await fetchText(`${api}/wefeed-h5api-bff/subject/play?${query}`, {
-    headers: bffHeaders(api, site, { Referer: playReferer }),
+  const play = await fetchText(`${playBase}/wefeed-h5api-bff/subject/play?${query}`, {
+    headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer }),
     timeoutMs: slice(6000),
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
   if (play) {
     try {
-      const streams = JSON.parse(play.text)?.data?.streams;
-      if (Array.isArray(streams)) entries = streams.map(normalizeEntry).filter(Boolean);
+      const data = JSON.parse(play.text)?.data;
+      const lists = [data?.streams, data?.hls].filter(Array.isArray);
+      entries = lists.flatMap((list) => list).map(normalizeEntry).filter(Boolean);
     } catch { entries = []; }
   }
 
@@ -493,7 +561,7 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
       ? config.downloadBase({ site, api, detailPath })
       : config.downloadBase || site;
     const download = await fetchText(`${String(downloadBase).replace(/\/+$/, '')}/wefeed-h5api-bff/subject/download?${query}`, {
-      headers: bffHeaders(api, site, { Referer: playReferer }),
+      headers: bffHeaders(api, site, { ...authHeaders, Referer: playReferer }),
       timeoutMs: slice(6000),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
@@ -510,13 +578,37 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
     }
   }
 
+  // Subtítulos del primer medio con id (endpoint propio del BFF).
+  let subtitles = [];
+  const captionEntry = entries.find((entry) => entry.id);
+  if (captionEntry && left() > 1200) {
+    const caption = await fetchText(`${api}/wefeed-h5api-bff/subject/caption?format=${encodeURIComponent(captionEntry.format || 'MP4')}&id=${encodeURIComponent(captionEntry.id)}&subjectId=${encodeURIComponent(subjectId)}&detailPath=${encodeURIComponent(detailPath)}`, {
+      headers: bffHeaders(api, site, authHeaders),
+      timeoutMs: slice(4000),
+      fetchImpl: opts.fetchImpl,
+    }).catch(() => null);
+    if (caption) {
+      try {
+        const inner = JSON.parse(caption.text)?.data;
+        const list = Array.isArray(inner) ? inner : inner?.captions;
+        if (Array.isArray(list)) {
+          subtitles = subtitleList(list.map((c) => ({
+            url: c?.url,
+            language: c?.language || c?.lang || '',
+            label: c?.name || c?.language || c?.lang || '',
+          })), config.id || 'moviebox', site);
+        }
+      } catch { subtitles = []; }
+    }
+  }
+
   const seen = new Set();
   const streams = [];
   for (const entry of entries.sort((a, b) => b.resolution - a.resolution)) {
     if (seen.has(entry.url)) continue;
     seen.add(entry.url);
     const label = heightLabel(entry.resolution) || mediaFormat(entry.url)?.format || '';
-    streams.push({
+    const stream = {
       name: streamDisplayName([config.label || 'MovieBox', label]),
       title: streamDisplayName([cleanText(subjectTitle, 80), label]),
       url: entry.url,
@@ -526,7 +618,9 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
         filename: `${cleanText(subjectTitle, 60)}${label ? ` ${label}` : ''}.mp4`,
         proxyHeaders: { request: { Referer: cdnReferer, 'User-Agent': UA } },
       },
-    });
+    };
+    if (subtitles.length) stream.subtitles = subtitles;
+    streams.push(stream);
     if (streams.length >= MAX_STREAMS) break;
   }
 

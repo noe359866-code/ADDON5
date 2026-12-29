@@ -130,6 +130,19 @@ if (victims.length) console.log(`Sin streams: ${victims.join(', ')}`);
 reportLines.push('', `**Resumen: ${working.length}/${rows.length} proveedores aportaron streams.**`, '');
 if (working.length) reportLines.push(`Con streams: ${working.map((row) => row.name).join(', ')}`);
 if (victims.length) reportLines.push(`Sin streams: ${victims.join(', ')}`);
+// Detalle por proveedor vacío: su traza interna (errores de fetch con URL,
+// motivos del propio proveedor) para distinguir defecto de cadena de
+// retención por IP sin tener que adivinar desde el conteo de peticiones.
+const detailed = rows.filter((row) => row.streams === 0 && Array.isArray(row.trace) && row.trace.length);
+if (detailed.length) {
+  reportLines.push('', '## Detalle (proveedores sin streams)', '');
+  for (const row of detailed) {
+    reportLines.push('', `### ${row.name} (${row.net} peticiones, ${row.ms} ms)`);
+    for (const line of row.trace.slice(0, 5)) {
+      reportLines.push(`- ${String(line).replace(/\|/g, '\\|').slice(0, 300)}`);
+    }
+  }
+}
 
 // --- Auditoría de enlaces -----------------------------------------------------
 // El doctor mide qué proveedor aporta streams; esta segunda parte mira los
@@ -194,6 +207,9 @@ const LINKS = [
   ['pelispedia-is', 'https://pelispedia.is'],
   ['pelispedia-mov', 'https://pelispedia.mov'],
   ['hdplay4u', 'https://hdplay4u.tv'],
+  ['hdplay4u-org', 'https://play4u.org'],
+  ['netmirror-net79', 'https://net79.cc'],
+  ['movienerds-space', 'https://api.movenerds.space', 'api'],
   ['moviemaster', 'https://demo.moviemaster.lat'],
   ['pelisplushd', 'https://pelisplushd1.ws'],
   ['repelis24', 'https://repelis24.pm'],

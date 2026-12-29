@@ -204,7 +204,7 @@ export function parseTarget(type, rawId) {
     return parsed ? { site: 'officialmoviebox', ...parsed } : { site: 'unsupported', kind: type };
   }
   const netmirrorOwn = /^netmirror:/i.test(id)
-    || /^(?:https?:\/\/)?(?:www\.)?netmirror\.(?:ltd|film)\//i.test(id);
+    || /^(?:https?:\/\/)?(?:(?:www\.)?netmirror\.(?:ltd|film)|net\d+\.cc)\//i.test(id);
   if (netmirrorOwn) {
     const parsed = parseNetmirrorTarget(id, type);
     return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };

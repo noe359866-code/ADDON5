@@ -210,6 +210,20 @@ function cinesrcQuality(entry) {
   return Number.isFinite(n) && n >= 100 ? `${Math.round(n)}p` : '';
 }
 
+// El token puede venir como JSON (token/signature, plano o bajo data) o en
+// texto plano: se aceptan las formas que el endpoint ha expuesto.
+function signatureTokenOf(res) {
+  if (!res?.ok) return null;
+  const json = res.json;
+  const candidates = [json?.token, json?.data?.token, json?.signature, json?.data?.signature, json?.key, json?.data?.key];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+    if (typeof candidate === 'number') return String(candidate);
+  }
+  const text = String(res.text || '').trim();
+  return /^[A-Za-z0-9._~+\-/=]{8,512}$/.test(text) ? text : null;
+}
+
 async function tryCineSrcDirect(target, opts) {
   const base = cineSrcBase(opts);
   const timeoutMs = opts.cineSrcTimeoutMs || 3000;
@@ -224,7 +238,7 @@ async function tryCineSrcDirect(target, opts) {
   const signature = await fetchCs(`${base}/api/signature`, {
     ...request, headers: { 'User-Agent': UA, Referer: `${base}/` },
   });
-  const token = signature?.ok ? signature.json?.token : null;
+  const token = signatureTokenOf(signature);
   if (!token) throw new Error('CineSrc: sin token de telemetría');
 
   const candidates = Array.isArray(opts.cineSrcActionIds) && opts.cineSrcActionIds.length

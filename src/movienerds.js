@@ -19,6 +19,10 @@ import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
 
 export const MOVIENerds_SITE = 'https://movienerds.site';
 export const MOVIENerds_API = 'https://api.movienerds.online';
+// La familia comparte backend entre frontends (dossier público de la
+// familia): si el API principal redirige fuera de marca o deja de dar
+// filas, las hermanas sirven la misma respuesta /api/stream.
+export const MOVIENerds_SIBLING_APIS = ['https://api.movenerds.space', 'https://api.vidflix.live'];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const EMBED_PAGE_RE = /\/(?:embed|player|watch|download)\b/i;
 
@@ -31,6 +35,12 @@ function apiBaseOf(opts) {
   const raw = String(opts.movienerdsApiBase || process.env.MOVIENerds_API_BASE || MOVIENerds_API).trim();
   const url = publicUrl(raw, MOVIENerds_API);
   return url && /^https?:$/.test(url.protocol) ? url.href.replace(/\/+$/, '') : MOVIENerds_API;
+}
+
+function apiBasesOf(opts) {
+  const explicit = String(opts.movienerdsApiBase || process.env.MOVIENerds_API_BASE || '').trim();
+  if (explicit) return [apiBaseOf(opts)];
+  return [MOVIENerds_API, ...MOVIENerds_SIBLING_APIS];
 }
 
 function tmdbTokenOf(opts) {
@@ -164,17 +174,25 @@ export async function resolveMovieNerds(type, rawId, opts = {}) {
     Origin: MOVIENerds_SITE,
     Accept: 'application/json',
   };
-  const data = await fetchJson(`${apiBase}/api/stream?${params}`, {
-    headers,
-    // Acotado al deadline del resolver: sin esto la petición seguía viva
-    // después de que su proveedor ya estuviera cortado.
-    timeoutMs: cappedTimeoutMs(opts.movienerdsTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
-    fetchImpl: opts.fetchImpl,
-    trace: opts.trace,
-  }).catch(() => null);
-  const rows = extractMovieNerdsSources(data, apiBase);
+  // Se prueba el API configurado y, sin configuración explícita, las
+  // hermanas de la familia hasta que una devuelva filas utilizables.
+  let data = null;
+  let rows = [];
+  let usedBase = apiBase;
+  for (const candidate of apiBasesOf(opts)) {
+    data = await fetchJson(`${candidate}/api/stream?${params}`, {
+      headers,
+      // Acotado al deadline del resolver: sin esto la petición seguía viva
+      // después de que su proveedor ya estuviera cortado.
+      timeoutMs: cappedTimeoutMs(opts.movienerdsTimeoutMs || 6000, providerDeadlineAt(opts, 10000)),
+      fetchImpl: opts.fetchImpl,
+      trace: opts.trace,
+    }).catch(() => null);
+    rows = extractMovieNerdsSources(data, candidate);
+    if (rows.length) { usedBase = candidate; break; }
+  }
   if (!rows.length) return [];
-  const subtitles = extractSubtitles(data, apiBase);
+  const subtitles = extractSubtitles(data, usedBase);
   const language = typeof data?.language === 'string' ? data.language.trim() : '';
   return rows.slice(0, 8).map((row) => {
     const stream = streamOf({

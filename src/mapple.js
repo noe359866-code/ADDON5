@@ -1,7 +1,8 @@
 // Mapple (mapple.fun) — extractor directo HLS/MP4 de sus hosters propios.
 // Protocolo de su reproductor (sin navegador):
 //   1. GET / para la cookie de sesión;
-//   2. POST /api/request-token (body vacío) → token de petición;
+//   2. POST /api/ui/session (body vacío; respaldo /api/request-token) →
+//      token de petición;
 //   3. POST /api/playback-init {mediaId, mediaType, tv_slug, requestToken} →
 //      token de reproducción, o reto PoW (sha256(challenge+nonce) con al
 //      menos `difficulty` bits en cero) que se devuelve en una segunda
@@ -25,12 +26,14 @@ import { normalizeSubtitles, providerDeadlineAt, publicUrl, streamDisplayName, s
 // episodio en sus dos formas: /watch/tv/{id}/{s}/{e} y la canónica
 // /watch/tv/{id}-{s}-{e}.
 const SITE_RE = /^https?:\/\/(?:www\.)?mapple\.fun\/(?:watch\/)?(movie|tv)\/(\d{1,10})(?:-(\d{1,4})-(\d{1,4})|\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
+// Los seis primeros son los servidores vigentes del reproductor; el resto
+// se conserva como respaldo por si alguno vuelve.
 const HOSTERS = [
-  ['Zeus', 'mapple'], ['Poseidon', 's25'], ['Athena', 's2'], ['Hera', 's4'],
+  ['Zeus', 'mapple'], ['Poseidon', 's25'], ['Aphrodite', 's6'], ['Hephaestus', 's15'],
+  ['Prometheus', 's10'], ['Atlas', 's1'], ['Athena', 's2'], ['Hera', 's4'],
   ['Persephone', 's12'], ['Apollo', 's19'], ['Artemis', 's13'], ['Hermes', 's26'],
-  ['Ares', 's24'], ['Aphrodite', 's6'], ['Hephaestus', 's15'], ['Demeter', 's7'],
-  ['Dionysus', 's8'], ['Hestia', 's3'], ['Hades', 's16'], ['Nike', 's5'],
-  ['Atlas', 's1'], ['Prometheus', 's10'],
+  ['Ares', 's24'], ['Demeter', 's7'], ['Dionysus', 's8'], ['Hestia', 's3'],
+  ['Hades', 's16'], ['Nike', 's5'],
 ];
 const NON_VIDEO_RE = /\.(?:html?|json|txt|xml|jpg|jpeg|png|gif|webp|svg|ico)$/i;
 // UA de la app web/móvil con el que el sitio abre la sesión; el de
@@ -196,12 +199,17 @@ async function tryMappleDirect(target, opts) {
   });
   if (home) jar.update(home.setCookies);
 
-  // 2) Token de petición.
-  const tokenRes = await fetchMapple(`${base}/api/request-token`, {
-    ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: '',
-  });
-  if (tokenRes) jar.update(tokenRes.setCookies);
-  const requestToken = tokenRes?.ok ? tokenRes.json?.token : null;
+  // 2) Token de petición: primero /api/ui/session (el vigente en el
+  // reproductor actual); si no da token, el antiguo /api/request-token.
+  const tokenRequest = async (path) => {
+    const res = await fetchMapple(`${base}${path}`, {
+      ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: '',
+    });
+    if (res) jar.update(res.setCookies);
+    const raw = res?.ok ? (res.json?.token ?? res.json?.requestToken) : null;
+    return raw == null || raw === '' ? null : String(raw);
+  };
+  const requestToken = (await tokenRequest('/api/ui/session')) || (await tokenRequest('/api/request-token'));
   if (!requestToken) throw new Error('Mapple: sin token de petición');
 
   // 3) Token de reproducción (con reto PoW si el servidor lo pide).
