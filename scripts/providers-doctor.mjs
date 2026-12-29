@@ -305,7 +305,7 @@ if (auditTargets.length) {
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
 // El buscador entrega 0 en ~300 ms: ¿la plantilla cambió? Se pide la página
-// tal cual (sin renderizar) y se cuenta lo que el parser necesita encontrar.
+// tal cual (sin renderizar) y se vuelca el contexto de las piezas clave.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -322,6 +322,12 @@ async function diagFetch(url) {
   }
 }
 
+function diagCtx(text, needle, before = 200, after = 500) {
+  const at = text.toLowerCase().indexOf(needle);
+  if (at < 0) return '(sin coincidencia)';
+  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 900);
+}
+
 function diagSample(text, re, n = 4, max = 110) {
   const out = [];
   for (const m of text.matchAll(re)) {
@@ -332,52 +338,27 @@ function diagSample(text, re, n = 4, max = 110) {
   return out;
 }
 
-function diagCounts(text) {
-  const count = (needle) => text.toLowerCase().split(needle).length - 1;
-  const apiRefs = [...new Set(diagSample(text, /["'](\/api\/[^"']{0,60})["']/g, 3, 70).concat(
-    diagSample(text, /["'](\/wp-json\/[^"']{0,60})["']/g, 3, 70),
-  ))];
-  return {
-    movieItem: count('movie-item'),
-    peliculaLinks: count('/pelicula/'),
-    serieLinks: count('/serie/'),
-    dataServer: count('data-server'),
-    dataUrl: count('data-url'),
-    playerPhp: count('player.php'),
-    iframes: diagSample(text, /<iframe[^>]*src\s*=\s*"([^"]+)"/gi, 3),
-    servers: diagSample(text, /data-server\s*=\s*"([^"]+)"/gi, 5)
-      .concat(diagSample(text, /data-server\s*=\s*'([^']+)'/gi, 5)).slice(0, 5),
-    tabs: diagSample(text, /tab-item-name[^>]*>([^<]{1,60})</gi, 4, 40),
-    apiRefs,
-  };
-}
-
 try {
   const base = 'https://cuevana3m.pro';
   const home = await diagFetch(`${base}/`);
-  const homeCounts = diagCounts(home.text);
   const firstMovie = diagSample(home.text, /href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/gi, 1, 200)[0] || '';
-  const firstEpisode = diagSample(home.text, /href\s*=\s*"([^"]*\/episodio-[^"]*)"/gi, 1, 200)[0] || '';
   const search = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`);
-  const searchCounts = diagCounts(search.text);
+  const searchHrefs = diagSample(search.text, /href\s*=\s*"([^"]+)"/gi, 40, 120)
+    .filter((h) => /pelicula|serie|ver|watch/i.test(h)).slice(0, 6);
   const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
   const detail = await diagFetch(detailUrl);
-  const detailCounts = diagCounts(detail.text);
-  const episodeUrl = firstEpisode ? new URL(firstEpisode, base).href : `${base}/serie/harry-potter/episodio-1x1`;
-  const episode = await diagFetch(episodeUrl);
-  const episodeCounts = diagCounts(episode.text);
-  const fmt = (label, r, c) => console.log(
-    `DIAG ${label} -> ${r.status} len=${r.text.length} movie-item=${c.movieItem} enlacesPelicula=${c.peliculaLinks} enlacesSerie=${c.serieLinks} data-server=${c.dataServer} data-url=${c.dataUrl} player.php=${c.playerPhp} tabs=${JSON.stringify(c.tabs)} servers=${JSON.stringify(c.servers)} iframes=${JSON.stringify(c.iframes)} api=${JSON.stringify(c.apiRefs)}${r.error ? ` error=${r.error}` : ''}`,
-  );
-  fmt('home', home, homeCounts);
-  fmt('search fight-club', search, searchCounts);
-  fmt(`detalle ${detailUrl}`, detail, detailCounts);
-  fmt(`episodio ${episodeUrl}`, episode, episodeCounts);
-  reportLines.push('', '## Diagnóstico Cuevana (HTML crudo)', '');
-  reportLines.push(`- home: ${home.status} len=${home.text.length} movie-item=${homeCounts.movieItem} enlacesPelicula=${homeCounts.peliculaLinks}`);
-  reportLines.push(`- search: ${search.status} len=${search.text.length} movie-item=${searchCounts.movieItem} enlacesPelicula=${searchCounts.peliculaLinks} enlacesSerie=${searchCounts.serieLinks} data-server=${searchCounts.dataServer} api=${JSON.stringify(searchCounts.apiRefs)}`);
-  reportLines.push(`- detalle: ${detail.status} len=${detail.text.length} data-server=${detailCounts.dataServer} data-url=${detailCounts.dataUrl} tabs=${JSON.stringify(detailCounts.tabs)} servers=${JSON.stringify(detailCounts.servers)} iframes=${JSON.stringify(detailCounts.iframes)}`);
-  reportLines.push(`- episodio: ${episode.status} len=${episode.text.length} data-server=${episodeCounts.dataServer} tabs=${JSON.stringify(episodeCounts.tabs)} servers=${JSON.stringify(episodeCounts.servers)}`);
+  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
+  const serverHost = diagSample(detail.text, /data-server\s*=\s*"([^"]+)"/gi, 1, 200)[0] || '';
+  const playerRoot = serverHost ? await diagFetch(serverHost) : { status: 0, text: '', error: 'sin host' };
+  const diagLines = [
+    `search ${search.status} len=${search.text.length} movie-item=${count(search.text, 'movie-item')} hrefsClave=${JSON.stringify(searchHrefs)}`,
+    `searchCtx: ${diagCtx(search.text, 'movie-item')}`,
+    `detalle ${detail.status} len=${detail.text.length} data-server=${count(detail.text, 'data-server')} token=${count(detail.text, 'token')} ?v=${count(detail.text, '?v=')} filemoon=${count(detail.text, 'filemoon')} dood=${count(detail.text, 'dood')} api=${count(detail.text, '/api/')} onclick=${count(detail.text, 'onclick')} data-id=${count(detail.text, 'data-id')} player=${count(detail.text, 'player')}`,
+    `detalleCtx: ${diagCtx(detail.text, 'data-server')}`,
+    `playerRoot ${serverHost} -> ${playerRoot.status} final=${playerRoot.finalUrl} len=${playerRoot.text.length} m3u8=${count(playerRoot.text, 'm3u8')} mp4=${count(playerRoot.text, '.mp4')} filemoon=${count(playerRoot.text, 'filemoon')} ctx=${diagCtx(playerRoot.text, '<title>', 0, 300)}`,
+  ];
+  for (const line of diagLines) console.log(`DIAG ${line}`);
+  reportLines.push('', '## Diagnóstico Cuevana 2 (HTML crudo)', '', ...diagLines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
