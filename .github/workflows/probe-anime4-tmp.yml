@@ -1,0 +1,32 @@
+name: Sonda temporal de anime 4
+
+# Cuarta pasada: Docchi con anime_id, AnimeGG y AnimeHeaven (inglés) de punta
+# a punta, SubDubAnime (hindi) por Rumble y prueba de nuestros extractores en
+# los hosts vistos en las sondas anteriores.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'arena/5cf92886-addon5'
+    paths:
+      - 'scripts/probe-anime4-tmp.mjs'
+      - '.github/workflows/probe-anime4-tmp.yml'
+
+jobs:
+  sonda4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPORTE_FILE: reporte-anime4.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sonda final de cadenas
+        run: |
+          set -o pipefail
+          node scripts/probe-anime4-tmp.mjs 2>&1 | tee reporte-anime4.md
+      - name: Anotar reporte en el check run
+        if: always()
+        run: node scripts/annotate.mjs
