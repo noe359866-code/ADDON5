@@ -13,7 +13,7 @@
 //     se devuelve `[]` con traza. Se resuelve con `cdapl:<id>` o la URL del
 //     episodio.
 import { extractHostStream, cdaVideoId } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { fetchText } from './http.js';
 import {
@@ -125,8 +125,12 @@ export function parseCdaplTarget(rawId, type = 'movie') {
 async function queryTitles(type, rawId, scoped) {
   const parsed = parsePrefixedId(String(rawId ?? '').trim(), type, 'cdapl');
   if (!parsed || parsed.kind === 'series') return { parsed, info: null };
+  // Sin alias localizado a propósito: el primer pase va con el título de
+  // Cinemeta/TMDB y, si no casa, resolveCdapl reintenta con el título
+  // POLACO (titleLanguage pl-PL). Antes se pedía nuvioFallback:true, que
+  // trae el alias en español por defecto: en cda.pl no casa nada.
   const info = parsed.imdbId
-    ? await getTitleInfo(parsed.imdbId, parsed.kind, { ...scoped, nuvioFallback: true }).catch(() => null)
+    ? await getTitleInfo(parsed.imdbId, parsed.kind, scoped).catch(() => null)
     : parsed.tmdbId
       ? await getTitleInfoByTmdb(parsed.tmdbId, parsed.kind, scoped).catch(() => null)
       : null;
@@ -203,36 +207,52 @@ export async function resolveCdapl(type, rawId, opts = {}) {
     }
   }
 
-  const queries = info?.names?.length
-    ? info.names.slice(0, MAX_QUERIES)
-    : [String(parsed.slug || '').replace(/[-_]+/g, ' ').trim()].filter(Boolean);
-  const reference = { names: queries, year: info?.year };
+  const searchWith = async (infoRef) => {
+    const queries = infoRef?.names?.length
+      ? infoRef.names.slice(0, MAX_QUERIES)
+      : [String(parsed.slug || '').replace(/[-_]+/g, ' ').trim()].filter(Boolean);
+    const reference = { names: queries, year: infoRef?.year };
+    for (const query of queries) {
+      if (leftMs(deadlineAt) <= 0) return [];
+      const page = await fetchText(`${base}/szukaj?q=${encodeURIComponent(query)}`, {
+        referer: `${base}/`,
+        timeoutMs: cappedTimeoutMs(scoped.cdaplSearchTimeoutMs || 4500, deadlineAt),
+        fetchImpl: scoped.fetchImpl,
+        trace: scoped.trace,
+      }).catch(() => null);
+      if (!page) continue;
+      const candidates = parseCdaplSearch(page.text, base)
+        .map((item) => ({ ...item, score: scoreCdaplCandidate(item, reference) }))
+        .filter((item) => item.score >= SCORE_THRESHOLD)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, MAX_CANDIDATES);
+      if (!candidates.length) continue;
 
-  for (const query of queries) {
-    if (leftMs(deadlineAt) <= 0) break;
-    const page = await fetchText(`${base}/szukaj?q=${encodeURIComponent(query)}`, {
-      referer: `${base}/`,
-      timeoutMs: cappedTimeoutMs(scoped.cdaplSearchTimeoutMs || 4500, deadlineAt),
-      fetchImpl: scoped.fetchImpl,
-      trace: scoped.trace,
-    }).catch(() => null);
-    if (!page) continue;
-    const candidates = parseCdaplSearch(page.text, base)
-      .map((item) => ({ ...item, score: scoreCdaplCandidate(item, reference) }))
-      .filter((item) => item.score >= SCORE_THRESHOLD)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_CANDIDATES);
-    if (!candidates.length) continue;
-
-    const streams = [];
-    for (const candidate of candidates) {
-      if (streams.length >= MAX_STREAMS || leftMs(deadlineAt) <= 0) break;
-      const extracted = await extractHostStream(candidate.url, `${base}/`, scoped);
-      const stream = extracted ? streamFor(candidate, extracted) : null;
-      if (stream) streams.push(stream);
+      const streams = [];
+      for (const candidate of candidates) {
+        if (streams.length >= MAX_STREAMS || leftMs(deadlineAt) <= 0) break;
+        const extracted = await extractHostStream(candidate.url, `${base}/`, scoped);
+        const stream = extracted ? streamFor(candidate, extracted) : null;
+        if (stream) streams.push(stream);
+      }
+      if (streams.length) return streams;
     }
-    if (streams.length) return streams;
+    return [];
+  };
+
+  let streams = await searchWith(info);
+  if (streams.length) return streams;
+  // El catálogo va en el título polaco y Cinemeta/TMDB-ES no lo traen:
+  // reintento con el alias polaco de TMDB/Nuvio delante (titleLanguage
+  // pl-PL), que además pasa a ser la referencia al puntuar.
+  if (info && (parsed.imdbId || parsed.tmdbId) && leftMs(deadlineAt) > 0) {
+    const localized = await withLocalizedTitleInfo(info, parsed.kind, {
+      ...scoped,
+      titleLanguage: 'pl-PL',
+    }).catch(() => null);
+    if (localized && localized !== info) streams = await searchWith(localized);
   }
+  if (streams.length) return streams;
   if (Array.isArray(scoped.trace)) scoped.trace.push('cdapl: sin coincidencia de título/año');
   return [];
 }

@@ -17,7 +17,7 @@ import {
   mediaFormat, mediaIsTrailer, providerDeadlineAt, qualityOf, streamDisplayName, streamOf,
 } from './provider-common.js';
 import { parsePrefixedId } from './genericids.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { normalizeLanguage } from './languages.js';
 
 export const ARCHIVE_ORG_DEFAULT_BASE = 'https://archive.org';
@@ -250,11 +250,11 @@ async function wantedTitles(rawId, kind, opts) {
   if (!parsed) return null;
   if (parsed.imdbId) {
     const info = await getTitleInfo(parsed.imdbId, kind, opts);
-    return info ? { titles: info.names.filter(Boolean), year: info.year } : null;
+    return info ? { titles: info.names.filter(Boolean), year: info.year, info } : null;
   }
   if (parsed.tmdbId) {
     const info = await getTitleInfoByTmdb(parsed.tmdbId, kind, opts);
-    return info ? { titles: info.names.filter(Boolean), year: info.year } : null;
+    return info ? { titles: info.names.filter(Boolean), year: info.year, info } : null;
   }
   return null;
 }
@@ -278,23 +278,45 @@ export async function resolveArchiveOrg(type, rawId, opts = {}) {
     return archiveItemStreams(data, opts);
   }
 
-  const wanted = await wantedTitles(rawId, kind, opts);
+  let wanted = await wantedTitles(rawId, kind, opts);
   if (!wanted?.titles?.length) return [];
   const seen = new Set();
-  const candidates = [];
-  for (const title of wanted.titles.slice(0, MAX_SEARCH_TITLES)) {
-    const docs = await searchArchiveTitle(title, opts, deadlineAt);
-    for (const doc of docs) {
-      const identifier = cleanIdentifier(doc?.identifier);
-      if (!identifier || seen.has(identifier)) continue;
-      // El año puede faltar en el resultado de búsqueda; metadata lo exige
-      // antes de aceptar. Si ambos lo traen y difieren, se descarta ya.
-      if (!archiveTitleMatches(doc?.title, doc?.year, wanted, false)) continue;
-      seen.add(identifier);
-      candidates.push(identifier);
-      if (candidates.length >= MAX_CANDIDATES) break;
+  const collectCandidates = async (wantedRef) => {
+    const found = [];
+    for (const title of wantedRef.titles.slice(0, MAX_SEARCH_TITLES)) {
+      const docs = await searchArchiveTitle(title, opts, deadlineAt);
+      for (const doc of docs) {
+        const identifier = cleanIdentifier(doc?.identifier);
+        if (!identifier || seen.has(identifier)) continue;
+        // El año puede faltar en el resultado de búsqueda; metadata lo exige
+        // antes de aceptar. Si ambos lo traen y difieren, se descarta ya.
+        if (!archiveTitleMatches(doc?.title, doc?.year, wantedRef, false)) continue;
+        seen.add(identifier);
+        found.push(identifier);
+        if (found.length >= MAX_CANDIDATES) break;
+      }
+      if (found.length >= MAX_CANDIDATES || Date.now() >= deadlineAt) break;
     }
-    if (candidates.length >= MAX_CANDIDATES || Date.now() >= deadlineAt) break;
+    return found;
+  };
+  let candidates = await collectCandidates(wanted);
+  // Los títulos de Archive de cine polaco van en polaco y Cinemeta puede
+  // traer solo el internacional: sin candidato exacto se reintenta la
+  // búsqueda con el título polaco de TMDB/Nuvio (titleLanguage pl-PL).
+  if (!candidates.length && wanted.info && Date.now() < deadlineAt) {
+    const localized = await withLocalizedTitleInfo(wanted.info, kind, {
+      ...opts,
+      deadlineAt,
+      titleLanguage: 'pl-PL',
+    }).catch(() => null);
+    if (localized && localized !== wanted.info) {
+      wanted = {
+        titles: localized.names,
+        year: localized.year || wanted.year,
+        info: localized,
+      };
+      candidates = await collectCandidates(wanted);
+    }
   }
   for (const identifier of candidates) {
     if (Date.now() >= deadlineAt) break;

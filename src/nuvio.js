@@ -100,8 +100,15 @@ export function nuvioMetaUrl(type, rawId, opts = {}) {
   const customBase = String(opts.nuvioBase || process.env.NUVIO_BASE || '').trim();
   let base = customBase.replace(/\/+$/, '');
   if (!base) {
-    const language = String(opts.nuvioLanguage || process.env.NUVIO_LANGUAGE || 'es-ES').trim() || 'es-ES';
-    const region = String(opts.nuvioRegion || process.env.NUVIO_REGION || 'US').trim() || 'US';
+    // `titleLanguage` (titleinfo) pide la ficha en otro idioma localizado
+    // —los proveedores polacos pasan `pl-PL`—; sin él manda la config
+    // es-ES de siempre. La región sigue siendo US salvo petición expresa
+    // del idioma (pl-PL → PL), para no cambiar la URL de los alias ES.
+    const language = String(opts.nuvioLanguage || opts.titleLanguage || process.env.NUVIO_LANGUAGE || 'es-ES').trim() || 'es-ES';
+    const languageRegion = String(opts.titleLanguage || '').match(/-([a-z]{2})$/i)?.[1]?.toUpperCase() || '';
+    const region = String(
+      opts.nuvioRegion || process.env.NUVIO_REGION || (!opts.nuvioLanguage && opts.titleLanguage ? languageRegion : '') || 'US',
+    ).trim() || 'US';
     // El configurador oficial usa este segmento JSON, no query parameters.
     base = `${DEFAULT_ORIGIN}/${encodeURIComponent(JSON.stringify({ language, region }))}`;
   }

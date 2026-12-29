@@ -879,7 +879,10 @@ embed se lleva a directo: Byse con `extractByse`, FileMoon y clones con
 Los títulos del blog están en polaco, así que con un IMDb/TMDb el casado por
 título solo se acepta si el **texto del post** nombra el título pedido y el año
 no se contradice (el `q` del feed ya encontró ese post por su texto); si no hay
-prueba se devuelve `[]` antes que otra película. Con `vestroiakr:<slug>` o la URL
+prueba se devuelve `[]` antes que otra película. Como Cinemeta solo da el título
+internacional, los cuatro proveedores polacos reintentan con el título en polaco
+(TMDB `language=pl-PL` con token, o Nuvio pl-PL sin él) cuando el primer pase no
+casa —ver `docs/proveedores-polacos.md`—. Con `vestroiakr:<slug>` o la URL
 del post no hace falta esa prueba. Base con `VESTROIAKR_BASE`.
 
 **Bajeczki24** (`bajeczki24.js`, `bajeczki24.pl`): catálogo polaco estático, sin
