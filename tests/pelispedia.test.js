@@ -192,3 +192,27 @@ test('pelispediaIdentityOkay: localización distinta con año exacto se acepta; 
   assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2012, url: 'https://pelispedia.mov/serie/game-of-thrones' }, gotInfo, 'series-page'), false);
   assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/terra-nova' }, gotInfo, 'series-page'), false);
 });
+
+test('PelisPedia .mov real: año solo en <title>/enlace (sin span.year) y título «pelea» resuelve', async () => {
+  const searchHtml = '<html><body><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="El club de la lucha"></div>'
+    + '<h3>El club de la lucha</h3><span>1999</span></a></div></div></body></html>';
+  const detail = '<html><head><title>Ver El club de la pelea (1999) Online - PelisPedia</title></head><body>'
+    + '<h1>El club de la pelea</h1><a href="https://pelispedia.mov/year/1999">Año: 1999</a>'
+    + '<iframe title="Reproductor de video" src="/vidurl/tt0137523/" referrerpolicy="no-referrer"></iframe></body></html>';
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'Fight Club', moviedb_id: '550', releaseInfo: '1999' } }),
+    'pelispedia.mov/search': () => html(searchHtml),
+    'pelispedia.mov/pelicula/el-club-de-la-lucha': () => html(detail),
+    'pelispedia.mov/vidurl/tt0137523/': () => embedPage('https://vidhigh-player.com/eAbC123xYz9'),
+    'vidhigh-player.com/api/stream': () => json({ data: { stream: { prefer: 'hls', hls: 'https://cdnpp.example/hls/master.m3u8' } } }),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.get('s') === 'Fight Club'), 'busca por el título primario');
+  assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
+});

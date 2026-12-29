@@ -221,10 +221,21 @@ function yearIn(value) {
 
 function yearFrom(value) {
   const text = String(value || '');
-  const dated = text.match(/<span\b[^>]*class=["'][^"']*(?:year|date)[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1]
-    || text.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1]
-    || text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
-  return yearIn(dated);
+  // Cada fuente se prueba por separado: un <h1> sin año («El club de la
+  // pelea») no debe tapar el «(1999)» del <title> ni el enlace /year/1999,
+  // o la ficha queda sin año y la identidad no puede usarlo como evidencia.
+  const sources = [
+    text.match(/<span\b[^>]*class=["'][^"']*(?:year|date)[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1] || '',
+    text.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1] || '',
+    text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '',
+    text.match(/href=["'][^"']*\/year\/(?:19|20)\d{2}["']/i)?.[0] || '',
+    text.match(/\bAño\s*:?\s*(?:19|20)\d{2}/i)?.[0] || '',
+  ];
+  for (const source of sources) {
+    const year = yearIn(source);
+    if (year) return year;
+  }
+  return '';
 }
 
 function infoFromSlug(slug) {
@@ -246,7 +257,10 @@ function pageIdentity(html, kind = 'movie') {
     || source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
   const mainArticle = source.match(/<article\b[^>]*class=["'][^"']*\bsingle\b[^"']*["'][^>]*>([\s\S]*?)<\/article>/i)?.[1]
     || source.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || '';
-  const year = yearIn(heading) || yearFrom(kind === 'series-page' ? mainArticle : (mainArticle || source));
+  const pageTitle = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
+  const year = yearIn(heading)
+    || yearFrom(kind === 'series-page' ? mainArticle : (mainArticle || source))
+    || yearIn(pageTitle);
   return { title: cleanTitle(heading), year };
 }
 
@@ -506,7 +520,7 @@ export function parsePelisPediaSearch(html, base = PELISPEDIA_DEFAULT_BASE, kind
       const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
       const title = cleanTitle(titleHeading || anchorImgAlt || anchorText || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
       if (!title) continue;
-      const year = yearFrom(context) || yearIn(href.pathname);
+      const year = yearFrom(context) || yearIn(href.pathname) || (context === block ? yearIn(context) : '');
       seen.add(href.href);
       out.push({ url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context });
       if (out.length >= 20) return out;
