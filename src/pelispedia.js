@@ -52,9 +52,10 @@ export function pelispediaBase(opts = {}) {
 }
 
 /**
- * Bases que puede probar el proveedor. Sin configuración se conservan `.is`
- * y se añade `.mov`; una base concreta (o PELISPEDIA_BASES) limita la resolución
- * a las bases elegidas, útil para despliegues y para las pruebas aisladas.
+ * Bases que puede probar el proveedor. Sin configuración se prueban `.mov`
+ * (vivo; `.is` da 403 a IPs de centro de datos) y después `.is`; una base
+ * concreta (o PELISPEDIA_BASES) limita la resolución a las bases elegidas,
+ * útil para despliegues y para las pruebas aisladas.
  */
 export function pelispediaBases(opts = {}) {
   const configured = opts.pelispediaBases || process.env.PELISPEDIA_BASES;
@@ -67,7 +68,9 @@ export function pelispediaBases(opts = {}) {
   const explicit = opts.pelispediaBase || opts.pelispediaBaseUrl || process.env.PELISPEDIA_BASE;
   if (explicit) return [pelispediaBase(opts)];
   const mov = opts.pelispediaMovBase || process.env.PELISPEDIA_MOV_BASE || PELISPEDIA_MOV_DEFAULT_BASE;
-  return [PELISPEDIA_DEFAULT_BASE, pelispediaBase({ ...opts, pelispediaBase: mov })];
+  // .mov primero: .is responde 403 a IPs de centro de datos (doctor) y .mov
+  // está vivo con la misma estructura.
+  return [pelispediaBase({ ...opts, pelispediaBase: mov }), PELISPEDIA_DEFAULT_BASE];
 }
 
 function decodeHtml(value) {

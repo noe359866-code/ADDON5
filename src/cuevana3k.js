@@ -104,7 +104,7 @@ async function fetchEpisodeUrl(pageUrl, season, episode, opts) {
   const base = pageUrl.replace(/\/+$/, '');
   const direct = `${base}/episodio-${season}x${episode}`;
   const directPage = await getPage(direct, opts);
-  if (directPage && directPage.html.includes('tabs-video')) return direct;
+  if (directPage && /data-server\s*=/i.test(directPage.html)) return direct;
 
   const seasonPage = await getPage(`${base}/temporada-${season}`, opts);
   if (!seasonPage) return null;
@@ -233,7 +233,9 @@ export async function resolveCuevana3K(type, rawId, opts = {}) {
   }
 
   const page = await getPage(pageUrl, scoped);
-  if (!page || !page.html.includes('tabs-video')) return [];
+  if (!page) return [];
+  // Sin corte por clase: si la plantilla renombra «tabs-video», que decida
+  // parseServers (exige pestaña de audio Latino/Castellano por servidor).
   const servers = parseServers(page.html, page.url);
   if (!servers.length) return [];
 
