@@ -17,9 +17,10 @@ import { normalizeLanguage } from './languages.js';
 import { cappedTimeoutMs, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
-// El sitio se mudó de cuevana3k.pro a cuevana3m.pro (este redirige ahí):
-// se aceptan ambos dominios en URLs propias y en los servidores Hyper.
-const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3[km]\.pro(?:[/?#]|$)/i;
+// La familia rota por letras (cuevana3a.pro … cuevana3z.pro): todos los
+// dominios redirigen al vigente (hoy cuevana3m.pro; verificado 2026-12-28),
+// así que se acepta la serie completa en URLs propias y en servidores Hyper.
+const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3[a-z]\.pro(?:[/?#]|$)/i;
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
 
@@ -152,7 +153,7 @@ export function parseServers(html, pageUrl) {
       continue;
     }
 
-    if (/(?:^|\.)cuevana3[km]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('token')) {
+    if (/(?:^|\.)cuevana3[a-z]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('token')) {
       const decoded = decodeHyperToken(serverUrl.searchParams.get('token') ?? '');
       if (decoded) servers.push({ url: decoded, lang, external: false });
       continue;

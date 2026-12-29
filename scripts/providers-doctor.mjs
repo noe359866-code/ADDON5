@@ -146,9 +146,13 @@ const LINKS = [
   ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['moviebox', 'https://movieboxonline.net'],
   ['moviebox-api', 'https://h5-api.aoneroom.com', 'api'],
-  // Cuevana3K se mudó de cuevana3k.pro a cuevana3m.pro (2026-12); el
-  // proveedor acepta ambos dominios en URLs propias y en el token Hyper.
+  // Cuevana3K: la familia rota por letras (cuevana3a.pro–cuevana3z.pro) y
+  // todos redirigen al vigente (cuevana3m.pro en 2026-12); el proveedor
+  // acepta la serie completa en URLs propias y en el token Hyper.
   ['cuevana3k', 'https://cuevana3m.pro'],
+  // Cuevana3.eu (wv3): clon Next.js del Cuevana 3 clásico, vivo y con otra
+  // plantilla (/ver-pelicula/<slug>); candidato comparado, sin proveedor aún.
+  ['cuevana3eu', 'https://cuevana3.eu'],
   ['homecine', 'https://www3.homecine.to'],
   ['vidsrc', 'https://vidsrcme.ru'],
   ['vidsrc-to', 'https://vidsrc.to'],

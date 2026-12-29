@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveStreams, EXTRA_PROVIDERS } from '../src/resolve.js';
+import { parseServers } from '../src/cuevana3k.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
 import { resolveUnlimplay } from '../src/unlimplay.js';
@@ -201,6 +202,18 @@ test('Cuevana3K: tarjeta solo con miniatura (título en el alt) también casa', 
   const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana3k'], fetchImpl });
   const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
   assert.ok(mine.some((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8'), JSON.stringify(mine));
+});
+
+test('Cuevana3K: cualquier letra de la serie cuevana3[a-z].pro vale para el token Hyper', () => {
+  const token = hyperToken('2', 'fmAnyLetter');
+  for (const letter of ['a', 'k', 'm', 'x', 'z']) {
+    const html = `<ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
+      <li data-server="https://cuevana3${letter}.pro/?token=${token}">Hyper</li></ul></li></ul>`;
+    const servers = parseServers(html, `https://cuevana3${letter}.pro/pelicula/x`);
+    assert.equal(servers.length, 1, letter);
+    assert.equal(servers[0].url, 'https://filemoon.sx/e/fmAnyLetter');
+    assert.equal(servers[0].external, false);
+  }
 });
 
 test('Cuevana3K serie: resuelve la página del episodio S01E01', async () => {

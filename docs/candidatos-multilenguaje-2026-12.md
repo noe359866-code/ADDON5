@@ -65,3 +65,20 @@ seguía en la lista `LINKS` del doctor y se ha quitado; el doctor ahora sondea
 también `vidfast.vc`, su API/worker, `superembed.stream`/`seapi.link` y los
 hosts de la cadena HubCloud (`new19.hdhub4u.cl`, `4khdhub.lol`, `hubcloud.mov`,
 `gamerxyt.com`).
+
+## Familia Cuevana: dominios comparados (2026-12-28)
+
+Barrido de dominios de la familia para sustituir/reforzar a Cuevana2,
+Cuevana3K y CuevanaS3, cruzando la lista de una orden judicial (ENACOM,
+septiembre 2026), los canales de Alfa (`cuevana2`, `cuevana2espanol`,
+`cuevana3video`) y la lista rotativa del plugin público `c_plus`:
+
+| Dominio(s) | Estado verificado | Plantilla | Qué se hace |
+|---|---|---|---|
+| `cuevana3[a-z].pro` (serie completa) | Vivos por redirección: comprobados a→m y n→m; vigente `cuevana3m.pro` | Clon actual: `/explorar?s=`, `.tabs-video`, token Hyper | **Ya cubierto**: `cuevana3k` acepta la serie entera en URLs propias y en el token Hyper; basta que uno redirija |
+| `cuevana3.eu` (`wv3.cuevana3.eu`) | Vivo (catálogo 2026), sin WAF agresivo desde fuera | Next.js del Cuevana 3 clásico: `/ver-pelicula/<slug>`, buscador `/search?q=` | Candidato comparado: sin proveedor todavía (la ficha carga el reproductor por JS); el doctor ya lo sondea en `LINKS` |
+| `cuevana2` (`.run`, `.biz`, `.io`, `.com`) | `.run` expirado y aparcado; el resto en la blacklist del propio Alfa o sin respuesta | Next.js (JSON embebido) | Sin dominio vivo confirmado; queda condicional con `cuevana2.biz` y seguirá medido por el doctor |
+| `cuevana3.ch` (Alfa: `cuevana3video`) | En venta en GoDaddy | — | Muerto; Alfa está desfasado ahí |
+| `cuevana2espanol.net` | Sin respuesta (WAF o caído) | WordPress | No verificado; no se añade |
+| `cuevana8.com`, `cuevana3.li`, `cuevana3.nu`, `cuevana.pro`, `cuevana3.online` | Sin respuesta concluyente desde el sandbox (posible WAF, como en las fichas de `.m.pro`) | Desconocida | Pendientes de medición del doctor si se quieren sondear |
+| Red histórica de ACE (`cuevana.biz`, `.is`, `.mobi`, `cuevana3.vip`…) | Cerrada/aparcada tras la operación de 2023 | Clásica | Solo referencia histórica |
