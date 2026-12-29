@@ -6,6 +6,12 @@ name: Sonda temporal de anime
 # toca beamup.yml ni verify.yml.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'arena/5cf92886-addon5'
+    paths:
+      - 'scripts/probe-anime-tmp.mjs'
+      - '.github/workflows/probe-anime-tmp.yml'
 
 jobs:
   sonda:
