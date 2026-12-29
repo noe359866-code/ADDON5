@@ -303,30 +303,28 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v8: player-boot vibuxer, bundle vidhigh, voe con cookies, /search .mov --
+// --- Diagnóstico Embed69 v9: voe token por redirect externo, shell vibuxer, /search .mov --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
 const diagPathOf = (url) => { try { return new URL(url).pathname; } catch { return '?'; } };
-const diagHostify = (text) => String(text || '').replace(/https?:\/\/[^\s"'<>)\]]+/gi, (u) => diagHostOf(u)).replace(/=/g, ' EQUALS ');
+const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
+const diagParamNames = (url) => { try { return [...new URL(url).searchParams.keys()].join(',') || '-'; } catch { return '?'; } };
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, cookie, follow = false, method, body } = {}) {
+async function diagRaw(url, { referer, cookie, follow = false } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const res = await fetch(url, {
-      method: method || 'GET',
       headers: {
         'user-agent': UA,
         ...(referer ? { referer } : {}),
         ...(cookie ? { cookie } : {}),
-        ...(body ? { 'content-type': 'application/json' } : {}),
         accept: 'text/html,application/xhtml+xml,application/json,*/*',
       },
-      body,
       redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
     });
@@ -353,64 +351,77 @@ try {
   const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
-  // VOE con el jar del primer golpe: dispensador y página principal.
+  // VOE: stub crudo (enmascarado) y cadena de redirección del dominio externo.
   if (voe) {
-    const voeOrigin = new URL(voe.url).origin;
     const first = await diagRaw(voe.url, { referer: pageUrl });
     const jar = cookieHeader(first.setCookies);
-    const disp = await diagRaw(`${voeOrigin}/e/brittanytotalunder.com`, { referer: voe.url, cookie: jar, follow: true });
-    diagPush(`DIAG8 voe dispenser(con jar): status=${disp.status} final=${diagHostOf(disp.finalUrl)}${diagPathOf(disp.finalUrl)} len=${disp.text.length} stub=${disp.text.includes('const currentUrl')} permanent=${/permanentToken/.test(disp.text)}`);
-    diagPush(`DIAG8 voe dispenserBody=${JSON.stringify(diagHostify(disp.text).replace(/\s+/g, ' ').slice(0, 420))}`);
-    const home = await diagRaw(`${voeOrigin}/`, { referer: voe.url, cookie: jar, follow: true });
-    const scripts = [...new Set([...home.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], `${voeOrigin}/`).href))].filter((u) => diagHostOf(u) === diagHostOf(voeOrigin)).slice(0, 3);
-    for (const src of scripts) {
-      const b = await diagRaw(src, { referer: `${voeOrigin}/`, cookie: jar });
-      const idx = b.text.indexOf('permanentToken');
-      diagPush(`DIAG8 voe homeScript ${diagPathOf(src)}: len=${b.text.length} permanentIdx=${idx}`);
-      if (idx >= 0) diagPush(`DIAG8 voe homeScriptCtx=${JSON.stringify(diagHostify(b.text.slice(Math.max(0, idx - 120), idx + 220)).replace(/\s+/g, ' ').slice(0, 340))}`);
+    diagPush(`DIAG9 voe stub=${JSON.stringify(diagMask(first.text).slice(0, 700))}`);
+    const adMatch = first.text.match(/window\.location\.href\s*=\s*'([^']+)'/);
+    if (adMatch) {
+      let current = new URL(adMatch[1], voe.url).href;
+      diagPush(`DIAG9 voe adStart=${diagHostOf(current)}${diagPathOf(current)} params=${diagParamNames(current)}`);
+      for (let hop = 0; hop < 5; hop += 1) {
+        const r = await diagRaw(current, { referer: voe.url, cookie: jar });
+        diagPush(`DIAG9 voe hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(new URL(r.loc, current))}${diagPathOf(new URL(r.loc, current))} params=${diagParamNames(new URL(r.loc, current))}` : '-'} len=${r.text.length}`);
+        const jar2 = cookieHeader(r.setCookies);
+        if (jar2) diagPush(`DIAG9 voe hop${hop} setCookies=${JSON.stringify(r.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
+        if (r.status >= 300 && r.status < 400 && r.loc) {
+          const next = new URL(r.loc, current);
+          if (next.hostname === diagHostOf(voe.url)) {
+            const tok = next.searchParams.get('permanentToken');
+            diagPush(`DIAG9 voe retorno a voe.sx: tokenLen=${tok ? tok.length : 0}`);
+            if (tok) {
+              const player = await diagRaw(voe.url, { referer: pageUrl, cookie: jar });
+              const u = new URL(voe.url);
+              u.searchParams.set('permanentToken', tok);
+              const withTok = await diagRaw(u.href, { referer: pageUrl, cookie: jar });
+              diagPush(`DIAG9 voe conToken: status=${withTok.status} len=${withTok.text.length} stub=${withTok.text.includes('const currentUrl')} jsonMarker=${withTok.text.includes('json">')} m3u8=${(withTok.text.toLowerCase().split('.m3u8').length - 1)}`);
+              void player;
+            }
+            break;
+          }
+          current = next.href;
+          continue;
+        }
+        diagPush(`DIAG9 voe hop${hop} body=${JSON.stringify(diagMask(r.text).slice(0, 300))}`);
+        break;
+      }
     }
-    const alt = await diagRaw(voe.url.replace('/e/', '/d/'), { referer: pageUrl, cookie: jar, follow: true });
-    diagPush(`DIAG8 voe /d/: status=${alt.status} len=${alt.text.length} stub=${alt.text.includes('const currentUrl')} jsonMarker=${alt.text.includes('json">')}`);
   }
 
-  // Vibuxer: player-boot completo y contexto de /api/view.
+  // Vibuxer: shell completo y contextos fetch( del bundle principal.
   if (sw) {
     const shell = await diagRaw(sw.url.replace('hglink.to', 'vibuxer.com'), { referer: pageUrl, follow: true });
-    const finalHost = diagHostOf(shell.finalUrl);
-    diagPush(`DIAG8 vibuxer final: host=${finalHost} path=${diagPathOf(shell.finalUrl)} len=${shell.text.length}`);
-    const bootSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']*player-boot[^"']*)["']/gi)][0]?.[1];
-    if (bootSrc) {
-      const boot = await diagRaw(new URL(bootSrc, shell.finalUrl).href, { referer: shell.finalUrl });
-      diagPush(`DIAG8 vibuxer player-boot=${JSON.stringify(diagHostify(boot.text).replace(/\s+/g, ' ').slice(0, 900))}`);
-    }
+    diagPush(`DIAG9 vibuxer finalParams=${diagParamNames(shell.finalUrl)}`);
+    diagPush(`DIAG9 vibuxer shell[0:850]=${JSON.stringify(diagMask(shell.text.slice(0, 850)).slice(0, 850))}`);
+    diagPush(`DIAG9 vibuxer shell[850:1700]=${JSON.stringify(diagMask(shell.text.slice(850, 1700)).slice(0, 850))}`);
     const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
     if (idxSrc) {
-      const idxBundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
-      const vaIdx = idxBundle.text.indexOf('/api/view');
-      diagPush(`DIAG8 vibuxer /api/view idx=${vaIdx} len=${idxBundle.text.length}`);
-      if (vaIdx >= 0) diagPush(`DIAG8 vibuxer apiViewCtx=${JSON.stringify(diagHostify(idxBundle.text.slice(Math.max(0, vaIdx - 200), vaIdx + 300)).replace(/\s+/g, ' ').slice(0, 500))}`);
+      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
+      const fetchIdxs = [...bundle.text.matchAll(/fetch\(/g)].slice(0, 12).map((m) => m.index);
+      fetchIdxs.forEach((fi, i) => {
+        diagPush(`DIAG9 vibuxer fetch#${i}=${JSON.stringify(diagMask(bundle.text.slice(fi, fi + 130)).slice(0, 130))}`);
+      });
     }
   }
 
-  // VidHigh: cuerpo del bundle diminuto y resto del shell.
+  // VidHigh: resto del shell y etiqueta script exacta.
   if (vh) {
     const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
-    diagPush(`DIAG8 vidhigh shell[480:1500]=${JSON.stringify(diagHostify(shell.text.slice(480, 1500)).replace(/\s+/g, ' ').slice(0, 900))}`);
-    const bundle = await diagRaw(new URL('/assets/d-4946a4863dc2.js', vh.url).href, { referer: vh.url });
-    diagPush(`DIAG8 vidhigh bundleBody status=${bundle.status}=${JSON.stringify(diagHostify(bundle.text).replace(/\s+/g, ' ').slice(0, 200))}`);
+    const tag = shell.text.match(/<script\b[^>]*>/i)?.[0] || '';
+    diagPush(`DIAG9 vidhigh scriptTag=${JSON.stringify(diagMask(tag).slice(0, 220))}`);
+    diagPush(`DIAG9 vidhigh shell[900:1750]=${JSON.stringify(diagMask(shell.text.slice(900, 1750)).slice(0, 850))}`);
+    diagPush(`DIAG9 vidhigh shell[1750:2600]=${JSON.stringify(diagMask(shell.text.slice(1750, 2600)).slice(0, 850))}`);
   }
 
-  // PelisPedia .mov: performSearch sin redacción y cuerpo del 400.
+  // PelisPedia .mov: performSearch enmascarado y cuerpo del 400.
   const home = await diagRaw('https://pelispedia.mov/', { follow: true });
-  const hLower = home.text.toLowerCase();
-  const fIdx = hLower.indexOf('function performsearch');
-  if (fIdx >= 0) diagPush(`DIAG8 peli perform=${JSON.stringify(diagHostify(home.text.slice(fIdx, fIdx + 520)).replace(/\s+/g, ' ').slice(0, 520))}`);
+  const fIdx = home.text.toLowerCase().indexOf('function performsearch');
+  if (fIdx >= 0) diagPush(`DIAG9 peli perform=${JSON.stringify(diagMask(home.text.slice(fIdx, fIdx + 520)).slice(0, 520))}`);
   const bad = await diagRaw('https://pelispedia.mov/search?q=fight+club', { referer: 'https://pelispedia.mov/', follow: true });
-  diagPush(`DIAG8 peli /search?q= status=${bad.status} final=${diagPathOf(bad.finalUrl)} body=${JSON.stringify(diagHostify(bad.text).replace(/\s+/g, ' ').slice(0, 200))}`);
-  const post = await diagRaw('https://pelispedia.mov/search', { method: 'POST', body: JSON.stringify({ q: 'fight club' }), referer: 'https://pelispedia.mov/' });
-  diagPush(`DIAG8 peli POST /search status=${post.status} len=${post.text.length} peliculaLinks=${(post.text.match(/\/pelicula\//gi) || []).length}`);
+  diagPush(`DIAG9 peli search400 status=${bad.status} body=${JSON.stringify(diagMask(bad.text).slice(0, 220))}`);
 } catch (error) {
-  diagPush(`DIAG8 error: ${error?.message || error}`);
+  diagPush(`DIAG9 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
