@@ -312,32 +312,6 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico MovieMaster v31 (temporal): validación del pipeline ---
-const diagLines = [];
-if (rawId === 'tt0137523') {
-  try {
-    for (const [label, validateMs] of [['sin-validar', 0], ['con-validar', 3000]]) {
-      const trace = [];
-      const out = await resolveStreams('movie', 'tt0137523', {
-        providers: ['moviemaster'],
-        strictProviders: ['moviemaster'],
-        validateMs,
-        providerMaxMs: 9000,
-        deadlineMs: 12000,
-        trace,
-      });
-      const vline = trace.find((l) => l.startsWith('validación:')) || '-';
-      diagLines.push(`DIAG31 ${label} streams=${out.length} ${vline}`);
-      for (const st of out.slice(0, 6)) {
-        diagLines.push(`DIAG31 ${label} url=${String(st.url).slice(0, 85)} name=${String(st.name).slice(0, 55)}`);
-      }
-    }
-  } catch (err) {
-    diagLines.push(`DIAG31 error ${String(err?.message || err).slice(0, 140)}`);
-  }
-}
-if (diagLines.length) reportLines.push('', 'Diagnostico MovieMaster v31 (temporal):', ...diagLines);
-
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
