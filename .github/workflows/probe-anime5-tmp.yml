@@ -1,0 +1,31 @@
+name: Sonda temporal de anime 5
+
+# Quinta pasada: cobertura real de nuestros extractores en Docchi (pl),
+# AnimeGG (en) de punta a punta, SubDubAnime (hi) por CDN directo y Tooniboy (hi).
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'arena/5cf92886-addon5'
+    paths:
+      - 'scripts/probe-anime5-tmp.mjs'
+      - '.github/workflows/probe-anime5-tmp.yml'
+
+jobs:
+  sonda5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPORTE_FILE: reporte-anime5.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sonda de cobertura
+        run: |
+          set -o pipefail
+          node scripts/probe-anime5-tmp.mjs 2>&1 | tee reporte-anime5.md
+      - name: Anotar reporte en el check run
+        if: always()
+        run: node scripts/annotate.mjs
