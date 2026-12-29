@@ -11,6 +11,9 @@
 // retiene data.stream a IPs de datacenter, así que entrepeliculas/megadede/
 // flixlatam/pelispedia pueden dar 0 aquí aun con la cadena correcta hasta
 // la extracción; ver docs/auditoria-embed69.md §6.
+// La cadena llega hasta /api/stream (pelispedia: búsqueda + identidad por
+// slug/año incluidas); el 0 esperado aquí es la retención del API, no un
+// fallo de la cadena. Los espejos VidHigh solo se insisten tras error.
 //
 // Habla con las webs reales: necesita salida a internet. No forma parte de
 // las pruebas (`npm test`), que nunca tocan la red.
