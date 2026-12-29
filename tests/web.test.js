@@ -469,3 +469,24 @@ test('una configuración antigua con proveedores retirados restaura el primario 
     assert.ok(!seen[1].strict.includes('4movie'));
   }, { resolve: fakeResolve });
 });
+
+test('el selector del resolver ofrece todos los proveedores seleccionables', () => {
+  // Una tarjeta de proveedor sin <option> deja al visitante sin forma de
+  // elegirlo desde la web (solo con ?providers= o el ID prefijado). Pasó con
+  // cdapl: la tarjeta y los alias existían, pero el <select> no lo listaba.
+  const html = read('../public/index.html');
+  const script = read('../public/app.js');
+  const select = html.match(/<select id="resolver-provider"[\s\S]*?<\/select>/)?.[0] || '';
+  const options = [...select.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(options.includes('auto'), 'conserva la opción automática');
+  const cards = [...script.matchAll(/\{ id: '([^']+)', name: '[^']*'[^\n]*?status: '([^']+)'/g)]
+    .map((match) => ({ id: match[1], status: match[2] }))
+    .filter((card) => card.status !== 'disabled');
+  assert.ok(cards.length > 40, 'lee las tarjetas de proveedores');
+  const missing = cards.filter((card) => !options.includes(card.id)).map((card) => card.id);
+  assert.deepEqual(missing, [], 'proveedores sin opción en el selector del resolver');
+  // Los polacos que se activan a mano tienen que poder elegirse.
+  for (const id of ['cdapl', 'vestroiakr', 'bajeczki24', 'archiveorg']) {
+    assert.ok(options.includes(id), `falta la opción ${id}`);
+  }
+});

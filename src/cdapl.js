@@ -139,7 +139,10 @@ async function queryTitles(type, rawId, scoped) {
 
 function streamFor(candidate, extracted) {
   const safe = publicUrl(extracted?.url);
-  const media = safe && mediaFormat(safe.href);
+  // El extractor puede declarar el formato: el CDN de CDA usa rutas como
+  // `<id>.mp4/upstream`, donde la extensión no queda al final y la detección
+  // por sufijo no la ve.
+  const media = safe && mediaFormat(safe.href, extracted?.format || '');
   if (!safe || !media) return null;
   return {
     name: streamDisplayName(['CDApl', 'Polski', heightLabel(extracted.height), media.format]),
@@ -148,6 +151,7 @@ function streamFor(candidate, extracted) {
     audioLanguage: 'pl',
     behaviorHints: {
       notWebReady: true,
+      format: media.format,
       proxyHeaders: {
         request: { Referer: extracted.referer || 'https://www.cda.pl/', 'Accept-Language': 'pl-PL,pl;q=0.9,en;q=0.5' },
         response: {},

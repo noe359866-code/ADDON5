@@ -5,11 +5,11 @@ extractores propios de sus reproductores (Byse y CDA) y la plomería de idioma q
 los activa sola cuando se pide audio polaco. Todo condicional: nada de esto entra
 en la lista por defecto.
 
-## Los 3 proveedores
+## Los 4 proveedores
 
 | ID | Sitio | Catálogo | Rutas aceptadas | Reproductor | Estado | Base |
 | --- | --- | --- | --- | --- | --- | --- |
-| `vestroiakr` | `vestroiakr.blogspot.com` | películas, series y dibujos (Blogspot) | IMDb/TMDb (feed de Blogger), `vestroiakr:<slug>`, URL del post; series con `:temporada:episodio` | Byse y FileMoon (Veev se ignora: sin extractor) | condicional | `VESTROIAKR_BASE` |
+| `vestroiakr` | `vestroiakr.blogspot.com` | películas, series y dibujos (Blogspot) | IMDb/TMDb (feed de Blogger), `vestroiakr:<slug>`, URL del post; series con `:temporada:episodio` | Byse, FileMoon y Veev (`extractVeev`, respaldo de Byse) | condicional | `VESTROIAKR_BASE` |
 | `bajeczki24` | `bajeczki24.pl` (estático) | películas, seriales y dibujos | `bajeczki24:<slug>`, URL de ficha; sin buscador: casa el título contra el sitemap | Byse | condicional | `BAJECZKI24_BASE` |
 | `archiveorg` | `archive.org` | solo películas polacas con licencia CC/dominio público | `archiveorg:<identifier>`, `https://archive.org/details/<id>`; con IMDb/TMDb exige título (y año) exactos | MP4/MKV alojados en Archive | condicional | `ARCHIVE_ORG_BASE` |
 | `cdapl` | `cda.pl` / `ebd.cda.pl` | películas (y cualquier vídeo suelto) | `cdapl:<id>`, URL `/video/<id>/…`, `ebd.cda.pl/<W>x<H>/<id>`; con IMDb/TMDb de película busca por título | CDA (player propio) | condicional | `CDAPL_BASE` |
@@ -52,7 +52,12 @@ Detalles que importan:
 - **CDA** (`extractCda` en `src/hostextract.js`): el player de cda.pl y de
   cualquier agregador que lo embeba (ekino-tv, fanfilmy…). Cadena de yt-dlp:
   `/video/<id>/vfilm` → `player_data={…}` → fichero ofuscado (`_XDDD…`, rot13) →
-  calidades alternativas por JSON-RPC `videoGetLink`.
+  calidades alternativas por JSON-RPC `videoGetLink`. El extractor declara
+  `format` (`MP4`/`HLS`): el CDN de CDA usa rutas como `<id>.mp4/upstream`,
+  donde la extensión queda en medio y la detección por sufijo no la veía, así
+  que `cdapl` descartaba el único medio del vídeo y devolvía `[]`. Premium
+  («dostępny dla użytkowników premium»), geo («niedostępny w Twoim kraju») y los
+  `.mpd` (DASH) se siguen descartando a propósito.
 - **Veev** (`extractVeev`): ya no se ignora; es el respaldo de Byse en los posts
   antiguos de Vestroia.
 
@@ -70,11 +75,19 @@ Bajeczki24 (hosts rotativos `bysewihe.com`, `byseraguci.com`, `bysesayeveum.com`
 5. `POST …/embed/playback` → payload AES-256-GCM con el `.m3u8`, del que se elige
    la mejor variante.
 
+**Muro para datacenter**: desde IP de centro de datos (GitHub Actions, 2026-12-26)
+el WAF de Byse corta los `POST` de `captcha` y `playback` con 403 de nginx. El
+protocolo está completo y los tests lo cubren con fixtures, pero **sin medios
+verificados no se entrega nada**: la política del addon prohíbe devolver el embed
+pelado. Por eso `vestroiakr` y `bajeczki24` dan `[]` cuando el addon corre en un
+servidor; desde la IP doméstica del usuario final Byse sí responde. Es el mismo
+muro medido en `iitv.info`.
+
 ## Activación
 
 Tres vías, ninguna obligatoria:
 
-1. **Pedir polaco**: con `?lang=pl` (o `pl` en la config del addon) los tres se
+1. **Pedir polaco**: con `?lang=pl` (o `pl` en la config del addon) los cuatro se
    suman solos a la resolución, aunque el usuario no haya elegido proveedores.
    Controla esto `STREAM_POLISH_ON_DEMAND` (`0` lo desactiva).
 2. **Explícita**: `STREAM_PROVIDERS=…,vestroiakr,bajeczki24,archiveorg`,
@@ -94,7 +107,7 @@ Tres vías, ninguna obligatoria:
 - `src/provider-common.js` y `src/fourmovie.js`: `polish → pl` en los mapas de
   idioma de metadatos.
 - `public/app.js`: `pl` está entre los idiomas de la interfaz.
-- `tests/hardening.test.js`: exige que los tres catálogos sigan siendo
+- `tests/hardening.test.js`: exige que los cuatro catálogos sigan siendo
   condicionales (nunca activos por defecto).
 
 ## Pruebas
@@ -104,7 +117,7 @@ Tres vías, ninguna obligatoria:
 | `tests/polish-providers.test.js` | Vestroia (feed, tabla de episodios, casado) y Bajeczki24 (sitemap, slug, episodio) de punta a punta | 15 |
 | `tests/byse.test.js` | protocolo Byse completo (details → settings → captcha PoW → playback AES-GCM) | 10 |
 | `tests/archiveorg.test.js` | licencia, idioma, mediatype, título/año exactos, solo películas | 14 |
-| `tests/cdapl.test.js` | CDA (player_data, ofuscación, JSON-RPC de calidades), Veev (diccionario, `/dl`), `cdapl` de punta a punta y casado del buscador | 15 |
+| `tests/cdapl.test.js` | CDA (player_data, ofuscación, JSON-RPC de calidades, ruta `.mp4/upstream`), Veev (diccionario, `/dl`), `cdapl` de punta a punta y casado del buscador | 16 |
 
 ## Lo que NO hay (y por qué)
 

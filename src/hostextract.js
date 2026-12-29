@@ -1603,7 +1603,13 @@ async function extractCda(url, referer, opts) {
     mediaUrl = resolved.url;
     height = resolved.height || height;
   }
-  return { url: mediaUrl, label: 'CDA', height, referer: ref };
+  // El CDN de CDA sirve algunos ficheros como `<id>.mp4/upstream`: la extensión
+  // queda en medio de la ruta y la detección por sufijo no la ve, así que la
+  // aduana de entrega descartaba el medio. Aquí se declara el formato real.
+  const format = /\.m3u8(?:$|[?#])/i.test(mediaUrl)
+    ? 'HLS'
+    : (/\.mp4(?:[/?#]|$)/i.test(mediaUrl) ? 'MP4' : '');
+  return { url: mediaUrl, label: 'CDA', height, referer: ref, ...(format ? { format } : {}) };
 }
 
 /* ----------------------------------- Veev -------------------------------- */

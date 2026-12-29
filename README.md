@@ -179,7 +179,7 @@ requiere claves ni una compilación adicional.
 El diseño es corporativo (paleta azul marino/azul, tema claro por defecto con
 alternativa oscura) y la interfaz está disponible en **8 idiomas**: español,
 English, português, français, Deutsch, italiano, हिन्दी y **polski** (para los
-catálogos polacos: Vestroia, Bajeczki24 y Archive.org). El selector está en
+catálogos polacos: Vestroia, Bajeczki24, Archive.org y CDA.pl). El selector está en
 la barra superior; la elección se guarda en el navegador y, si no hay una
 guardada, se detecta del idioma del sistema. Los textos viven en
 `public/i18n.js` (diccionario `RAPTOR_I18N` con paridad de claves entre
@@ -921,9 +921,13 @@ otra película); con IMDb/TMDb de serie devuelve `[]` con traza, porque cda.pl
 publica cada episodio como vídeo suelto. El directo lo saca `extractCda`
 (`hostextract.js`), la misma cadena de yt-dlp: `/video/<id>/vfilm` →
 `player_data` → ofuscación/rot13 → calidades alternativas por JSON-RPC
-(`videoGetLink`). Se descarta lo premium, lo geobloqueado y el DASH. Se suma sola
-cuando se pide polaco (`STREAM_POLISH_ON_DEMAND`) y se apaga con
-`STREAM_PROVIDERS` o el selector. Base con `CDAPL_BASE`.
+(`videoGetLink`). El extractor declara el formato real (MP4 u HLS): el CDN de
+CDA sirve algunos ficheros como `<id>.mp4/upstream`, con la extensión en medio
+de la ruta, y sin esa declaración la aduana de entrega descartaba el medio y el
+proveedor devolvía `[]`. Se descarta lo premium, lo geobloqueado y el DASH. Se
+suma sola cuando se pide polaco (`STREAM_POLISH_ON_DEMAND`) y se apaga con
+`STREAM_PROVIDERS` o el selector (donde `CDA.pl` ya aparece como opción).
+Base con `CDAPL_BASE`.
 
 **Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
 `article.p182-card` con el score título+año+temporada del original (umbral 70) y lee
@@ -1013,7 +1017,7 @@ latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
 `STREAM_LANGUAGES=pl,en`. En la web, el selector **Idioma preferido** del
 resolver y los campos del diálogo de instalación (**Polaco, luego inglés**,
 **Polaco**, **Solo polaco**) escriben `pl` en esa misma configuración, y
-Vestroia, Bajeczki24 y Archive.org etiquetan sus streams como `pl` para que el
+Vestroia, Bajeczki24, Archive.org y CDA.pl etiquetan sus streams como `pl` para que el
 orden y el filtro funcionen.
 
 ### Proveedores retirados o no verificados
