@@ -304,8 +304,8 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// La plantilla cambió: se vuelcan las etiquetas <li> de servidor completas,
-// los base64 decodificados, los scripts externos y el buscador en español.
+// La plantilla cambió: se vuelca un <li> de servidor completo, el contexto de
+// los payloads base64, la shell del reproductor y dos embeds decodificados.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -327,17 +327,7 @@ function diagCtx(text, needle, before = 200, after = 500, skip = 0) {
   let at = hay.indexOf(needle);
   for (let i = 0; i < skip && at >= 0; i += 1) at = hay.indexOf(needle, at + needle.length);
   if (at < 0) return '(sin coincidencia)';
-  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1400);
-}
-
-function diagSrcs(text) {
-  const out = [];
-  for (const m of text.matchAll(/<script[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
-    const value = m[1] || m[2] || m[3] || '';
-    if (value && !out.includes(value)) out.push(value.slice(0, 140).split('?')[0]);
-    if (out.length >= 12) break;
-  }
-  return out;
+  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1500);
 }
 
 try {
@@ -348,63 +338,49 @@ try {
   const detail = await diagFetch(detailUrl);
   const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
 
-  // Etiquetas <li> de servidor completas (todos los atributos, tal cual).
-  const liTags = [];
-  for (const m of detail.text.matchAll(/<li\b[^>]*>/gi)) {
-    if (/data-server/i.test(m[0])) liTags.push(m[0].replace(/\s+/g, ' ').slice(0, 420));
-    if (liTags.length >= 10) break;
-  }
-  const attrNames = [...new Set(liTags.flatMap((t) => [...t.matchAll(/([\w-]+)\s*=/g)].map((m) => m[1])))];
-
-  // Base64 largos del HTML: decodificar y quedarse con host+ruta.
-  const b64Urls = [];
-  const b64raws = [];
+  // Primer <li> de servidor COMPLETO (apertura + contenido hasta </li>).
+  const firstLi = detail.text.match(/<li\b[^>]*data-server[^>]*>[\s\S]*?<\/li>/i)?.[0] || '(sin li)';
+  // Contexto previo de cada payload base64 (qué atributo/elemento lo guarda).
+  const payloadCtxs = [];
+  const payloadUrls = [];
   for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
-    try {
-      const dec = Buffer.from(m[0], 'base64').toString('utf8');
-      if (/^https?:\/\//.test(dec)) {
-        b64raws.push(m[0]);
-        b64Urls.push(dec.split('?')[0].slice(0, 110));
-      }
-    } catch { /* no era base64 útil */ }
-    if (b64Urls.length >= 10) break;
+    let dec = '';
+    try { dec = Buffer.from(m[0], 'base64').toString('utf8'); } catch { /* no útil */ }
+    if (/^https?:\/\//.test(dec)) {
+      payloadUrls.push(dec.split('?')[0]);
+      payloadCtxs.push(detail.text.slice(Math.max(0, m.index - 320), m.index).replace(/\s+/g, ' ').slice(-320));
+    }
+    if (payloadUrls.length >= 4) break;
   }
 
-  // Reproductor del subdominio con el primer payload ?v= hallado.
+  // Shell del reproductor: dónde decodifica y qué carga.
   const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
-  let player = { status: 0, text: '', finalUrl: '' };
-  if (serverOrigin && b64raws[0]) {
-    player = await diagFetch(`${serverOrigin.replace(/\/$/, '')}/?v=${encodeURIComponent(b64raws[0])}`);
-  }
-  const playerSrcs = diagSrcs(player.text);
-  const iframeSrcs = [];
-  for (const m of player.text.matchAll(/<iframe[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
-    iframeSrcs.push((m[1] || m[2] || m[3] || '').slice(0, 140).split('?')[0]);
-    if (iframeSrcs.length >= 4) break;
+  const shell = serverOrigin ? await diagFetch(serverOrigin) : { status: 0, text: '' };
+  const shellCtx = diagCtx(shell.text, 'atob', 300, 700);
+
+  // Dos embeds decodificados: ¿traen HLS extraíble (packed, m3u8, JSON)?
+  const embedPrints = [];
+  for (const url of payloadUrls.slice(0, 2)) {
+    const r = await diagFetch(url);
+    const packed = count(r.text, 'eval(function(p,a,c,k,e,d)');
+    const ctx = diagCtx(r.text, '.m3u8', 300, 200);
+    embedPrints.push(`${url.split('?')[0]} -> ${r.status} len=${r.text.length} m3u8=${count(r.text, 'm3u8')} packed=${packed} fileCol=${count(r.text, 'file:')} srcCtx=${ctx}`);
   }
 
-  // Buscador en español: ¿devuelve la ficha de 1999?
-  const searchEs = await diagFetch(`${base}/explorar?s=${encodeURIComponent('el club de la pelea')}`);
-  const esHrefs = [];
-  for (const m of searchEs.text.matchAll(/href\s*=\s*"(https?:\/\/[^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)) {
-    if (!esHrefs.includes(m[1])) esHrefs.push(m[1].split('?')[0]);
-    if (esHrefs.length >= 6) break;
-  }
-  const esAlts = [];
-  for (const m of searchEs.text.matchAll(/<img[^>]*\balt\s*=\s*"(pelicula[^"]*)"/gi)) {
-    esAlts.push(m[1].slice(0, 80));
-    if (esAlts.length >= 6) break;
-  }
+  // Buscador en inglés: cuántas tarjetas SSR trae realmente.
+  const searchEn = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`);
+  const enCards = count(searchEn.text, '<div class="movie-item"');
+  const enFirst = (searchEn.text.match(/<div class="movie-item">\s*<a href="([^"]+)"/i) || [])[1] || '';
 
   const diagLines = [
-    `liTags(${liTags.length}) attrs=[${attrNames.join(',')}] :: ${liTags.join(' || ')}`,
-    `b64Urls(${b64Urls.length})=${JSON.stringify(b64Urls)}`,
-    `player ${serverOrigin}/?v=... -> ${player.status} final=${player.finalUrl.split('?')[0]} len=${player.text.length} m3u8=${count(player.text, 'm3u8')} mp4=${count(player.text, '.mp4')} iframes=${JSON.stringify(iframeSrcs)} scripts=${JSON.stringify(playerSrcs)} ctx=${diagCtx(player.text, 'm3u8', 250, 250)}`,
-    `searchES ${searchEs.status} len=${searchEs.text.length} peliculaBarra=${count(searchEs.text, '/pelicula/')} cards=${count(searchEs.text, '<div class="movie-item"')} hrefs=${JSON.stringify(esHrefs)} alts=${JSON.stringify(esAlts)}`,
-    `searchSrcs=${JSON.stringify(diagSrcs((await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`)).text))}`,
+    `liCompleto: ${firstLi.replace(/\s+/g, ' ').slice(0, 1500)}`,
+    ...payloadCtxs.map((c, i) => `payloadCtx${i}: ...${c} >> ${payloadUrls[i]}`),
+    `shell ${serverOrigin} -> ${shell.status} len=${shell.text.length} iframe=${count(shell.text, 'iframe')} atobCtx=${shellCtx}`,
+    ...embedPrints,
+    `searchEN cards=${enCards} primera=${enFirst}`,
   ];
   for (const line of diagLines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 5 (servidores)', '', ...diagLines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 6 (flujo completo)', '', ...diagLines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
