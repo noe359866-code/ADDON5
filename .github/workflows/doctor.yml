@@ -67,7 +67,9 @@ jobs:
 
       # Las variables opcionales se pueden añadir como secretos del repo:
       # BINGEBOX_CF_CLEARANCE, MOANATV_PASS y TMDB_TOKEN. Sin ellas esos
-      # proveedores devuelven [] por diseño (el informe lo dice).
+      # proveedores devuelven [] por diseño (el informe lo dice). TMDB_TOKEN
+      # además da el título localizado a la primera (es-ES en los latinos,
+      # pl-PL en los polacos), no solo el ID de TMDb a los que lo exigen.
       - name: Doctor
         if: ${{ inputs.id == '' || inputs.id == matrix.id }}
         env:
