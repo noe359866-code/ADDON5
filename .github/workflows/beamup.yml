@@ -129,18 +129,40 @@ jobs:
           app=$(printf '%s' "$BEAMUP_URL" | sed -E 's#^https?://([A-Za-z0-9-]+)\..*#\1#')
           # Dokku aplica el cambio al siguiente despliegue (--no-restart): este
           # mismo workflow hace el push después, así que entran en esta versión.
-          for intento in 1 2 3; do
-            if ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
+          # La salida se captura y se muestra con los valores ocultos: si
+          # config:set falla, la anotación final deja el motivo (app inexistente,
+          # auth, comando rechazado…) visible sin descargar el log completo.
+          oculta_valores() {
+            local texto="$1" par valor
+            for par in "${pairs[@]}"; do
+              valor="${par#*=}"
+              if [ -n "$valor" ]; then texto="${texto//"$valor"/…}"; fi
+            done
+            printf '%s' "$texto"
+          }
+          salida=""
+          for intento in 1 2 3 4; do
+            if salida=$(ssh -i ~/.ssh/beamup_ci -o IdentitiesOnly=yes -o BatchMode=yes \
                 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
-                "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "${pairs[@]}"; then
+                "dokku@$PUBLIC_HOST" config:set --no-restart "$app" "${pairs[@]}" 2>&1); then
+              oculta_valores "$salida"
+              echo ""
               echo "Variables aplicadas en $app."
               exit 0
             fi
-            echo "Reintentando config:set ($intento/3)…"
-            sleep 10
+            echo "config:set (intento $intento/4) falló así:"
+            oculta_valores "$salida" | tail -n 15
+            if [ "$intento" -lt 4 ]; then
+              # Igual que en el paso de push: a veces la clave efímera aún no
+              # está sincronizada en todos los nodos y SSH responde raro.
+              echo "Resincronizando claves y reintentando config:set…"
+              node scripts/beamup-sync-keys.js || true
+              sleep 15
+            fi
           done
           # Primera creación: la app aún no existe. No es un fallo del despliegue.
-          echo "::warning::No se pudieron fijar las variables en $app (¿primer despliegue?). Re-ejecuta el workflow y quedarán aplicadas."
+          detalle=$(oculta_valores "$salida" | tail -n 5 | tr '\n' ' ' | cut -c1-500)
+          echo "::warning::No se pudieron fijar las variables en $app (¿primer despliegue?). Re-ejecuta el workflow y quedarán aplicadas. Salida: $detalle"
 
       - name: Empujar a Beamup
         id: deploy
