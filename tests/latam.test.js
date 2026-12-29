@@ -1,11 +1,11 @@
-// Tests de los proveedores latinos y embeds nuevos (Cuevana3K, HomeCine,
+// Tests de los proveedores latinos y embeds nuevos (Cuevana, HomeCine,
 // Cuevana3, VidSrc, 2Embed, Unlimplay) y de sus piezas compartidas
 // (titleinfo, parsePrefixedId). Todas las respuestas son fixtures locales:
 // certifican parseo y cableado, no la disponibilidad real de los sitios.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveStreams, EXTRA_PROVIDERS } from '../src/resolve.js';
-import { parseServers } from '../src/cuevana3k.js';
+import { parseServers, parseCuevanaTarget } from '../src/cuevana.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
 import { resolveUnlimplay } from '../src/unlimplay.js';
@@ -89,15 +89,18 @@ function hyperToken(server, plain) {
 
 test('parsePrefixedId: prefijo propio, alias tmdb:, tt pelado y slugs', () => {
   assert.deepEqual(
-    parsePrefixedId('cuevana3k:tt0137523:1:2', 'series', 'cuevana3k'),
+    parsePrefixedId('cuevana:tt0137523:1:2', 'series', 'cuevana'),
     { imdbId: 'tt0137523', kind: 'series', season: 1, episode: 2, prefixed: true },
   );
+  // Alias legado cuevana3k_: lo normaliza parseCuevanaTarget antes de delegar.
+  assert.equal(parseCuevanaTarget('cuevana3k:tt0137523:1:2', 'series').imdbId, 'tt0137523');
+  assert.equal(parseCuevanaTarget('https://cuevana3z.pro/serie/game-of-thrones-2011', 'series').slug, 'serie/game-of-thrones-2011');
   assert.equal(parsePrefixedId('vidsrc:550', 'movie', 'vidsrc').tmdbId, '550');
   assert.equal(parsePrefixedId('tmdb:550', 'movie', 'vidsrc').tmdbId, '550');
   assert.equal(parsePrefixedId('tt0137523', 'movie', 'homecine').imdbId, 'tt0137523');
   assert.equal(parsePrefixedId('el-club-de-la-pelea', 'movie', 'cuevana'), null);
   assert.equal(parsePrefixedId('cuevana:el-club-de-la-pelea', 'movie', 'cuevana').slug, 'el-club-de-la-pelea');
-  assert.equal(parsePrefixedId('https://cuevana3k.pro/pelicula/x', 'movie', 'cuevana3k'), null);
+  assert.equal(parsePrefixedId('https://cuevana3k.pro/pelicula/x', 'movie', 'cuevana'), null);
   assert.equal(parsePrefixedId('2embed:tt0137523', 'movie', '2embed').imdbId, 'tt0137523');
 });
 
@@ -116,14 +119,14 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
 });
 
 test('EXTRA_PROVIDERS registra los latinos, VidSrc y Unlimplay', () => {
-  for (const name of ['cuevana3k', 'homecine', 'vidsrc', 'unlimplay', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
+  for (const name of ['cuevana', 'homecine', 'vidsrc', 'unlimplay', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
 
-/* -------------------------------- Cuevana3K ------------------------------- */
+/* -------------------------------- Cuevana ------------------------------- */
 
-test('Cuevana3K: token Hyper → FileMoon HLS, ?v= sin directo no se entrega y Castellano MP4', async () => {
+test('Cuevana: token Hyper → FileMoon HLS, ?v= sin directo no se entrega y Castellano MP4', async () => {
   const token = hyperToken('2', 'fmToken1');
   const vParam = Buffer.from('https://vidlink.pro/movie/550', 'utf8').toString('base64');
   const master = 'https://cdnfm.example/hls/m/master.m3u8';
@@ -145,8 +148,8 @@ test('Cuevana3K: token Hyper → FileMoon HLS, ?v= sin directo no se entrega y C
     'filemoon.sx/d/fmCast': packEval('file:"https://cdnfm.example/plain.mp4";', ['https://cdnfm.example/plain.mp4', 'file']),
   });
 
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana3k'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Cuevana'));
 
   const hls = mine.find((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8');
   assert.ok(hls, JSON.stringify(mine));
@@ -161,7 +164,7 @@ test('Cuevana3K: token Hyper → FileMoon HLS, ?v= sin directo no se entrega y C
   assert.ok(!mine.some((s) => s.url === 'https://vidlink.pro/movie/550'), JSON.stringify(mine));
 });
 
-test('Cuevana3K: el dominio nuevo cuevana3m.pro también resuelve el token Hyper', async () => {
+test('Cuevana: el dominio nuevo cuevana3m.pro también resuelve el token Hyper', async () => {
   const token = hyperToken('2', 'fmTokenM');
   const master = 'https://cdnfm.example/hls/m/master.m3u8';
   const { fetchImpl } = mock({
@@ -178,12 +181,12 @@ test('Cuevana3K: el dominio nuevo cuevana3m.pro también resuelve el token Hyper
     'cdnfm.example/hls/m/master.m3u8': MASTER,
   });
 
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana3k'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Cuevana'));
   assert.ok(mine.some((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8'), JSON.stringify(mine));
 });
 
-test('Cuevana3K: tarjeta solo con miniatura (título en el alt) también casa', async () => {
+test('Cuevana: tarjeta solo con miniatura (título en el alt) también casa', async () => {
   const token = hyperToken('2', 'fmTokenAlt');
   const master = 'https://cdnfm.example/hls/m/master.m3u8';
   const { fetchImpl } = mock({
@@ -199,12 +202,12 @@ test('Cuevana3K: tarjeta solo con miniatura (título en el alt) también casa', 
     'cdnfm.example/hls/m/master.m3u8': MASTER,
   });
 
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana3k'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Cuevana'));
   assert.ok(mine.some((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8'), JSON.stringify(mine));
 });
 
-test('Cuevana3K: cualquier letra de la serie cuevana3[a-z].pro vale para el token Hyper', () => {
+test('Cuevana: cualquier letra de la serie cuevana3[a-z].pro vale para el token Hyper', () => {
   const token = hyperToken('2', 'fmAnyLetter');
   for (const letter of ['a', 'k', 'm', 'x', 'z']) {
     const html = `<ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
@@ -226,8 +229,8 @@ test('Cuevana3K serie: resuelve la página del episodio S01E01', async () => {
     'filemoon.sx/d/fmEp1': packEval('file:"https://cdnfm.example/ep1.mp4";', ['https://cdnfm.example/ep1.mp4', 'file']),
   });
 
-  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['cuevana3k'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
+  const streams = await resolveStreams('series', 'tt0944947:1:1', { providers: ['cuevana'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Cuevana'));
   assert.equal(mine.length, 1, JSON.stringify(mine));
   assert.equal(mine[0].url, 'https://cdnfm.example/ep1.mp4');
   assert.match(mine[0].title, /S01E01/);

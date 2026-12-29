@@ -355,8 +355,8 @@ test('un timeout de la sonda sí se rescata: puede ser la IP del servidor', asyn
 });
 
 test('annotateSource no se serializa y agrupa el rescate por proveedor real', async () => {
-  const stream = annotateSource({ name: 'algo', url: 'https://cdn.example/x.mp4' }, 'cuevanas3');
-  assert.equal(streamSourceOf(stream), 'cuevanas3');
+  const stream = annotateSource({ name: 'algo', url: 'https://cdn.example/x.mp4' }, 'cuevana');
+  assert.equal(streamSourceOf(stream), 'cuevana');
   assert.ok(!Object.keys(stream).some((key) => key.includes('Source')), 'la marca es invisible para la API');
   assert.equal(JSON.parse(JSON.stringify(stream)).name, 'algo');
   // Sin marca se cae al `provider` del stream (compatibilidad).

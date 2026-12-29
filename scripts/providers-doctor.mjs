@@ -146,10 +146,10 @@ const LINKS = [
   ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['moviebox', 'https://movieboxonline.net'],
   ['moviebox-api', 'https://h5-api.aoneroom.com', 'api'],
-  // Cuevana3K: la familia rota por letras (cuevana3a.pro–cuevana3z.pro) y
-  // todos redirigen al vigente (cuevana3m.pro en 2026-12); el proveedor
-  // acepta la serie completa en URLs propias y en el token Hyper.
-  ['cuevana3k', 'https://cuevana3m.pro'],
+  // Cuevana unificado: la familia rota por letras (cuevana3a.pro–cuevana3z.pro)
+  // y todos redirigen al vigente (cuevana3m.pro en 2026-12); CuevanaS3 y
+  // Cuevana2 se retiraron. Se sondea el dominio vigente.
+  ['cuevana', 'https://cuevana3m.pro'],
   // Cuevana3.eu (wv3): clon Next.js del Cuevana 3 clásico, vivo y con otra
   // plantilla (/ver-pelicula/<slug>); candidato comparado, sin proveedor aún.
   ['cuevana3eu', 'https://cuevana3.eu'],
@@ -202,9 +202,6 @@ const LINKS = [
   ['pelisforte', 'https://www2.pelisforte.se'],
   ['seriesflix', 'https://seriesflix.buzz'],
   ['pelisflix', 'https://pelisflix.biz'],
-  // cuevana2.run expiró y quedó aparcado; .biz es el espejo conocido
-  // (sin respuesta desde IPs de centro de datos en la pasada 2026-12-28).
-  ['cuevana2', 'https://cuevana2.biz'],
   ['netmirror', 'https://netmirror.ltd'],
   ['netmirror-film', 'https://netmirror.film'],
   ['netmirror-api', 'https://netmirror.ltd/api/embed-tmdb/550', 'api'],

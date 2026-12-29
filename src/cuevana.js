@@ -1,14 +1,18 @@
-// Cuevana3K (cuevana3k.pro) — portado de latam_scrapper (TMaldonado460).
+// Cuevana (familia cuevana3[a-z].pro) — proveedor único de Cuevana.
+//
+// Unifica lo que eran Cuevana3K, CuevanaS3 y Cuevana2: solo la familia «.pro»
+// por letras tiene estructura verificada y dominios que redirigen al vigente.
+// CuevanaS3 (wp-api → player.php/VideoApp) nunca verificó su cadena y
+// Cuevana2 no tiene dominio vivo conocido (verificado el 2026-12-28).
 //
 // La búsqueda (/explorar?s=…) se resuelve por título (TMDB ES/Cinemeta vía
-// titleinfo). Las pestañas de reproductor (.tabs-video) traen servidores:
+// titleinfo). Las pestañas de reproductor traen servidores:
 //  - ?token=… «Servidor Hyper»: XOR con clave fija hacia un clon FileMoon /
 //    dood.li — se decodifica y se extrae el medio directo.
-//  - ?v=<base64>: página de reproductor (vsembed/vidlink/videasy) que se
-//    sirve como enlace externo, igual que en el addon de referencia.
+//  - ?v=<base64>: página de reproductor externo (vsembed/vidlink/videasy);
+//    no se entrega como stream.
 //  - URL directa de host: se extrae con hostextract.
-// Si un embed no se puede extraer se sirve su URL como externa (precedente:
-// CineSrc en este mismo addon).
+// Solo se entrega el medio directo con audio Latino/Castellano declarado.
 import { fetchText } from './http.js';
 import { extractHostStream, hostLabelOf, b64Decode } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
@@ -24,8 +28,36 @@ const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3[a-z]\.pro(?:[/?#]|$)/i;
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
 
-export function cuevana3kBase(opts = {}) {
-  return String(opts.cuevana3kBase || process.env.CUEVANA3K_BASE || 'https://cuevana3k.pro').replace(/\/+$/, '');
+export function cuevanaBase(opts = {}) {
+  return String(
+    opts.cuevanaBase || opts.cuevana3kBase || process.env.CUEVANA_BASE || process.env.CUEVANA3K_BASE || 'https://cuevana3k.pro',
+  ).replace(/\/+$/, '');
+}
+
+/**
+ * ID propio («cuevana:tt…», con alias legado «cuevana3k:»), IMDb/TMDb
+ * genérico, slug o URL de una ficha en cualquier letra de la serie.
+ */
+export function parseCuevanaTarget(raw, type) {
+  const value = String(raw ?? '').trim();
+  if (SITE_RE.test(value)) {
+    const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    let pathname = '';
+    try { pathname = new URL(url).pathname; } catch { return null; }
+    const slug = pathname.replace(/^\/+/, '');
+    if (!slug || /^(?:explorar|peliculas|series|episodios|favoritos)(?:\/|$)/i.test(slug)) return null;
+    return {
+      slug,
+      kind: /\/serie\//i.test(pathname) ? 'series' : (type === 'series' ? 'series' : 'movie'),
+      url,
+      prefixed: false,
+    };
+  }
+  // Una URL de otro sitio no es un objetivo Cuevana (parsePrefixedId
+  // extraería su número como si fuera un TMDb): sólo IDs con prefijo/slug.
+  if (/^https?:\/\//i.test(value)) return null;
+  const normalized = value.replace(/^cuevana3k:/i, 'cuevana:');
+  return parsePrefixedId(normalized, type, 'cuevana');
 }
 
 const HYPER_SERVERS = {
@@ -36,7 +68,7 @@ const HYPER_SERVERS = {
 };
 const HYPER_KEY = 'a45f04ce-2394-47c3-b718-0ecd97ce51d6';
 
-/** Token «Hyper» de Cuevana3K → URL del embed (clon FileMoon/Dood) o null. */
+/** Token «Hyper» de Cuevana → URL del embed (clon FileMoon/Dood) o null. */
 export function decodeHyperToken(token) {
   const value = String(token || '');
   const prefix = HYPER_SERVERS[value[0]];
@@ -55,7 +87,7 @@ export function decodeHyperToken(token) {
 }
 
 function timeoutOf(opts) {
-  return opts.cuevana3kTimeoutMs || 6000;
+  return opts.cuevanaTimeoutMs || opts.cuevana3kTimeoutMs || 6000;
 }
 
 async function getPage(url, opts) {
@@ -71,7 +103,7 @@ async function getPage(url, opts) {
 }
 
 async function fetchPageUrl(name, year, wantSeries, opts) {
-  const base = cuevana3kBase(opts);
+  const base = cuevanaBase(opts);
   const page = await getPage(`${base}/explorar?s=${encodeURIComponent(name)}`, opts);
   if (!page) return null;
 
@@ -172,7 +204,7 @@ export function parseServers(html, pageUrl) {
 
 function directStream(lang, extracted, kind, season, episode) {
   const stream = {
-    name: streamDisplayName(['Cuevana3K', formatOf(extracted.url)]),
+    name: streamDisplayName(['Cuevana', formatOf(extracted.url)]),
     title: [lang, extracted.label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
       .filter(Boolean)
       .join(' · '),
@@ -187,26 +219,24 @@ function directStream(lang, extracted, kind, season, episode) {
   return stream;
 }
 
-export async function resolveCuevana3K(type, rawId, opts = {}) {
+export async function resolveCuevana(type, rawId, opts = {}) {
   const deadlineAt = providerDeadlineAt(opts, 10000);
   const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
-  const base = cuevana3kBase(opts);
+  const base = cuevanaBase(opts);
   let pageUrl = null;
   let kind = type === 'series' ? 'series' : 'movie';
   let season;
   let episode;
 
-  const siteMatch = raw.match(SITE_RE);
-  if (siteMatch) {
-    pageUrl = raw;
-    kind = /\/serie\//i.test(raw) ? 'series' : kind;
+  const parsed = parseCuevanaTarget(raw, type);
+  if (!parsed) return [];
+  kind = parsed.kind;
+  season = parsed.season;
+  episode = parsed.episode;
+  if (parsed.url) {
+    pageUrl = parsed.url;
   } else {
-    const parsed = parsePrefixedId(raw, type, 'cuevana3k');
-    if (!parsed) return [];
-    kind = parsed.kind;
-    season = parsed.season;
-    episode = parsed.episode;
 
     if (parsed.slug) {
       pageUrl = `${base}/${parsed.slug.replace(/^\/+/, '')}`;

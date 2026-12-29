@@ -71,6 +71,12 @@ hosts de la cadena HubCloud (`new19.hdhub4u.cl`, `4khdhub.lol`, `hubcloud.mov`,
 Barrido de dominios de la familia para sustituir/reforzar a Cuevana2,
 Cuevana3K y CuevanaS3, cruzando la lista de una orden judicial (ENACOM,
 septiembre 2026), los canales de Alfa (`cuevana2`, `cuevana2espanol`,
+
+> **Cierre (2026-12-29):** con estos datos se unificó la familia en un único
+> proveedor `cuevana` (`src/cuevana.js`, familia `cuevana3[a-z].pro`); CuevanaS3
+> se retiró (cadena `player.php`→VideoApp nunca verificada) y Cuevana2 también
+> (sin dominio vivo). El alias `cuevana3k:` se conserva para configs guardadas.
+
 `cuevana3video`) y la lista rotativa del plugin público `c_plus`:
 
 | Dominio(s) | Estado verificado | Plantilla | Qué se hace |

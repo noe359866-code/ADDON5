@@ -31,7 +31,7 @@ export function parseGenericId(rawId, type) {
 }
 
 /**
- * Variante para proveedores extra con prefijo propio («cuevana3k:tt…»,
+ * Variante para proveedores extra con prefijo propio («cuevana:tt…»,
  * «vidsrc:550», «2embed:tt…:1:2»): quita el prefijo si está, acepta IMDb o
  * TMDb numérico (también vía los alias de parseGenericId) y, solo cuando
  * venía con el prefijo, un slug propio sin espacios ni «:» (un slug pelado

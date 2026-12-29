@@ -19,8 +19,8 @@ Add-on de **Stremio** que resuelve streams desde:
   motor H5, con parser, JWT, etiquetas y Referer independientes; opt-in)
 - **NetMirror** (`netmirror.ltd` y su espejo `netmirror.film`; condicional:
   puente TMDb del reproductor, MP4/HLS directos con Referer del sitio)
-- **Cine24h, PelisForte, SeriesFlix, PelisFlix y Cuevana2** (condicionales:
-  familia «WordPress/Next.js latino + servidores»; buscador propio, servidores
+- **Cine24h, PelisForte, SeriesFlix y PelisFlix** (condicionales:
+  familia «WordPress latino + servidores»; buscador propio, servidores
   etiquetados por audio y embeds convertidos a HLS/MP4 directo. Ver
   `docs/proveedores-latinos.md`)
 - **Archive.org** (condicional: películas polacas con licencia declarada en los
@@ -232,8 +232,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película/serie Netnaija (opcional) | `netnaija:tt0133093` / `netnaija:tt0903747:1:1`; ficha `https://netnaija.film/movieDetail/{slug-id}` o `/detail/{slug-id}` |
 | Película/serie M2Box (opcional) | `m2box:tt0133093` / `m2box:tt0903747:1:1`; ficha `https://m2box.org/detail/{slug-id}` o reproductor `/movies/{slug-id}` |
 | Película/serie OfficialMovieBox (opcional) | `officialmoviebox:tt0133093` / `officialmoviebox:tt0903747:1:1`; ficha `/moviesDetail/{slug-id}` o `/movies/{slug-id}` |
-| Película Cuevana3K | `tt0137523` o `cuevana3k:tt0137523` (busca por título; FileMoon/Dood y embeds externos) |
-| Episodio Cuevana3K | `tt0944947:1:1` o su URL `https://cuevana3k.pro/…` |
+| Película Cuevana | `tt0137523` o `cuevana:tt0137523` (busca por título en la familia `cuevana3[a-z].pro`; FileMoon/Dood extraídos a directo; el alias legado `cuevana3k:` también vale) |
+| Episodio Cuevana | `cuevana:tt0944947:1:1` o su URL `https://cuevana3k.pro/…` |
 | Película HomeCine | `tt0137523` o `homecine:tt0137523` (busca por título; pestañas Fastream/FileMoon) |
 | Episodio HomeCine | `tt0944947:1:1` |
 | Película VidSrc | `tmdb:550`, `vidsrc:550` o `tt0137523` (cadena RCP; embed externo de respaldo) |
@@ -290,7 +290,6 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Película/serie SeriesMetro (opcional) | `seriesmetro:el-club-de-la-lucha` / `seriesmetro:breaking-bad:1:1`; también IMDb/TMDb |
 | Película/serie FanPelis | `fanpelis:tt0133093` / `fanpelis:tt0903747:1:1`; slug o URL de `fanpelis.to` |
 | Película/serie FlixLatam | `flixlatam:tt0137523` / `flixlatam:tt0903747:1:1`; slug o URL de `flixlatam.com` |
-| Película/serie CuevanaS3 (opcional) | `cuevanas3:tt0137523` / `cuevanas3:tt0903747:1:1`; slug o URL de `cuevanas3.pro` |
 | Película/serie PelisJuanita (opcional) | `pelisjuanita:tt0137523` / `pelisjuanita:tt0903747:1:1`; slug o URL de `pelisjuanita.org` |
 | Película CDA.pl (polaco) | `cdapl:5749950c` o URL de `cda.pl/video/…`; con IMDb/TMDb de película busca por título |
 | Película/serie PelisPedia | `pelispedia:tt0133093` / `pelispedia:tt0903747:1:1`; slug o URL de `pelispedia.is` y `pelispedia.mov` |
@@ -768,9 +767,9 @@ cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 
 **FanPelis** y **FlixLatam** están activos por defecto en `DEFAULT_PROVIDERS` (FanPelis se promocionó tras entregar directos en el doctor en vivo del 2026-12-28). Aceptan IMDb/TMDb, slugs y URLs propias, incluidos episodios (`fanpelis:tt0903747:1:1` y `flixlatam:tt0903747:1:1`). FanPelis sigue su API de fichas/episodios; FlixLatam sigue sus fichas y Embed69. Solo se entrega un medio directo verificado y de formato compatible (HLS, MP4, MKV, WEBM, M4V) tras extraerlo: no se devuelven otros formatos, metadatos, iframes, embeds ni enlaces de descarga. En FanPelis se permite explícitamente el guard de Vimeos (`#playback` → credencial `X-XVS-Playback`, conservando el host del grant); VideoApp y las descargas permanecen fuera. Las bases son configurables con `FANPELIS_BASE`, `FLIXLATAM_BASE` y `EMBED69_BASE`. La resolución en vivo debe confirmarse con una película y un episodio antes de dar por completa la integración.
 
-**CuevanaS3 y PelisJuanita** son proveedores condicionales y opt-in, no parte de `DEFAULT_PROVIDERS`; se activan con `STREAM_PROVIDERS=…,cuevanas3,pelisjuanita`, `?providers=…` o el selector web. CuevanaS3 (`src/cuevanas3.js`) acepta IDs, slug y URLs de película/serie, y lee `wp-api/v1/single`, el listado de episodios y `player`; PelisJuanita (`src/pelisjuanita.js`) acepta IDs, slugs y URLs y lee la ficha/`episodes?item_id=…`, seleccionando exactamente temporada y episodio (el `episodes:[]` de la ficha no se interpreta como catálogo vacío). PelisPedia (`src/pelispedia.js`) está activo por defecto y conserva los alias `pelispedia:` y los dominios `.is` y `.mov`, con fallback de slug y episodios `#s2-e9`.
+**PelisJuanita** es proveedor condicional y opt-in, no parte de `DEFAULT_PROVIDERS`; se activa con `STREAM_PROVIDERS=…,pelisjuanita`, `?providers=…` o el selector web. PelisJuanita (`src/pelisjuanita.js`) acepta IDs, slugs y URLs y lee la ficha/`episodes?item_id=…`, seleccionando exactamente temporada y episodio (el `episodes:[]` de la ficha no se interpreta como catálogo vacío). PelisPedia (`src/pelispedia.js`) está activo por defecto y conserva los alias `pelispedia:` y los dominios `.is` y `.mov`, con fallback de slug y episodios `#s2-e9`.
 
-Los tres adaptadores sólo entregan HLS/MP4 extraídos y validados. No devuelven `player.php`, iframes, VideoApp, Vimeos, descargas, magnets ni `externalUrl`: si el API sólo publica wrappers, la respuesta es vacía, no un enlace inventado. PelisPedia conserva su cadena anterior `.is` → Trembed → wrapper → HLS y añade `.mov` → Embed69/host → HLS. Las bases configurables son `CUEVANAS3_BASE` (sitio, por defecto `https://cuevanas3.pro`; API completa opcional con `CUEVANAS3_API_BASE`), `PELISJUANITA_BASE` (sitio, por defecto `https://pelisjuanita.org`; API completa opcional con `PELISJUANITA_API_BASE`) y `PELISPEDIA_BASES` (lista `.is` y `.mov` separadas por comas). Las respuestas en vivo inspeccionadas confirman fichas y wrappers de estos contratos, pero todavía no una cadena completa ficha → player → host → HLS/MP4 en los tres sitios. Por eso permanecen apagados hasta probar una película y un episodio reales; los mocks sólo demuestran routing y filtración, no disponibilidad actual del sitio.
+PelisJuanita y PelisPedia sólo entregan HLS/MP4 extraídos y validados. No devuelven `player.php`, iframes, VideoApp, Vimeos, descargas, magnets ni `externalUrl`: si el API sólo publica wrappers, la respuesta es vacía, no un enlace inventado. PelisPedia conserva su cadena anterior `.is` → Trembed → wrapper → HLS y añade `.mov` → Embed69/host → HLS. Las bases configurables son `PELISJUANITA_BASE` (sitio, por defecto `https://pelisjuanita.org`; API completa opcional con `PELISJUANITA_API_BASE`) y `PELISPEDIA_BASES` (lista `.is` y `.mov` separadas por comas). Las respuestas en vivo inspeccionadas confirman fichas y wrappers de estos contratos, pero todavía no una cadena completa ficha → player → host → HLS/MP4 en ambos sitios. Por eso permanecen apagados hasta probar una película y un episodio reales; los mocks sólo demuestran routing y filtración, no disponibilidad actual del sitio.
 
 **Netnaija, M2Box y OfficialMovieBox** son adaptadores independientes y condicionales, no parte de `DEFAULT_PROVIDERS`. Comparten el motor H5 de `src/moviebox.js`, pero cada uno tiene su propio módulo (`src/netnaija.js`, `src/m2box.js` y `src/officialmoviebox.js`), parser, estado JWT, etiqueta `bingeGroup` y cabeceras. Aceptan IMDb mediante Cinemeta, un slug con su prefijo o una URL de su dominio; en series se admite `season`/`episode` en la URL y `:temporada:episodio` en los aliases. La búsqueda firma su JWT por separado y el CDN recibe el Referer del sitio correspondiente. Se activan con `STREAM_PROVIDERS=…,netnaija,m2box,officialmoviebox`, `?providers=…` o el selector web.
 
@@ -790,13 +789,13 @@ casilla en el selector; `NETMIRROR_DISABLED=1` lo apaga. La familia rota de
 dominio (`net11.cc`, `net27.cc`…): `NETMIRROR_HOSTS` añade espejos sin tocar
 el código.
 
-**Cine24h, PelisForte, SeriesFlix, PelisFlix y Cuevana2** (`src/latinowp.js`)
-son la familia «WordPress/Next.js latino + servidores», también condicionales y
+**Cine24h, PelisForte, SeriesFlix y PelisFlix** (`src/latinowp.js`)
+son la familia «WordPress latino + servidores», también condicionales y
 opt-in. SeriesFlix y PelisFlix comparten el tema TPost (`ul.MovieList` con
-`article.TPost` y servidores en `div[data-url]` base64 dentro de `li`), y
-Cuevana2 publica los servidores y su audio en el **JSON de Next.js** de la
-ficha, que el módulo recorre heredando el idioma de la clave que los envuelve
-(`Latino`/`Castellano`/`Subtitulado`). Comparten cadena —buscador
+`article.TPost` y servidores en `div[data-url]` base64 dentro de `li`).
+(Cuevana2 se retiró en 2026-12: sin dominio vivo confirmado —`.run` expirado
+y el resto en la blacklist del propio Alfa—; el recorrido de JSON tipo Next.js
+`nextJsonEmbeds` queda como respaldo genérico del motor.) Comparten cadena —buscador
 `/?s=`, ficha con los reproductores agrupados por audio— así que el módulo
 tiene un motor y un perfil por sitio; añadir un sitio nuevo es una entrada en
 `LATINOWP_SITES` (más su extractor si estrena tema). Rutas portadas de los
@@ -811,7 +810,7 @@ sitio no declara audio manda el idioma del perfil. Aceptan `cine24h:tt…`,
 `cine24h:550`, `cine24h:<slug>`/URL de ficha y el sufijo `:temporada:episodio`
 (en series baja de la ficha de la serie al enlace del episodio). Los espejos se
 cambian sin tocar código con `CINE24H_BASE` y `PELISFORTE_BASE`. Se activan con
-`STREAM_PROVIDERS=…,cine24h,pelisforte,seriesflix,pelisflix,cuevana2` o
+`STREAM_PROVIDERS=…,cine24h,pelisforte,seriesflix,pelisflix` o
 `?providers=`. SeriesFlix necesita temporada y episodio
 (`seriesflix:tt0944947:1:2`): su buscador agrupa temporadas y el módulo baja de
 la ficha de la serie al enlace del episodio.
@@ -927,7 +926,7 @@ los títulos, así que se activa con `providers=cinemaos` y un
 `STREAM_PROVIDER_MAX_MS` holgado.
 Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
 proveedores condicionales `vestroiakr`, `bajeczki24`, `archiveorg`, `seriesmetro`,
-`cuevanas3`, `pelisjuanita`, `cdapl`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror`, `cine24h`, `pelisforte`, `seriesflix`, `pelisflix`, `cuevana2` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
+`pelisjuanita`, `cdapl`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror`, `cine24h`, `pelisforte`, `seriesflix`, `pelisflix` y `primesrc`, pero solo si el usuario los elige explícitamente; sin
 selección válida se usa la lista completa del servidor y todos quedan apagados. Si una URL antigua mezcla nombres válidos
 con proveedores retirados, se conservan los extras válidos y se restaura el
 primario compatible con el ID como recuperación; los nombres retirados no se
@@ -942,8 +941,8 @@ lleva la etiqueta al final («Unlimplay · HLS · Latino», «Bikiniflix · HLS 
 Hindi»). La detección usa, en orden: el idioma declarado por el proveedor
 (Unlimplay, la categoría de su mapa —latino/castellano = español,
 subtitulado = inglés—; CineSrc, su campo de idioma si lo trae), la palabra
-del título (Cuevana3K y HomeCine ya titulan «Latino»/«Castellano») y la
-afinidad de la fuente (Unlimplay, Cuevana3K, HomeCine, GnulaHD, PoseidonHD,
+del título (Cuevana y HomeCine ya titulan «Latino»/«Castellano») y la
+afinidad de la fuente (Unlimplay, Cuevana, HomeCine, GnulaHD, PoseidonHD,
 LaMovie, Pelispanda, EntrePeliculas, MegaDede y CineCalidad
 son de español doblado (latino/castellano);
 el resto no se presupone). Los proveedores que declaran varios audios
@@ -1019,7 +1018,7 @@ orden y el filtro funcionen.
 | DramaHQ (`dramahq.tv`) | Retirado en la auditoría del 2026-12-26: su buscador responde `403` a clientes de centro de datos y no aportó ningún stream en ninguna de las dos pasadas del doctor. |
 | MP4Hydra (`mp4hydra.org/.top`) | Retirado: `.org` sirve una página «back soon» y `.top` ya no resuelve por DNS. |
 | TungTube (`media.tung.download`) | Retirado: su API responde `403` (Cloudflare) a la IP del runner en todas las llamadas. |
-| Cuevana3 (`www3.cuevana3.is`) | Retirado: `/search/<título>/` responde `403` a clientes de centro de datos. Cuevana3K sigue activo. |
+| Cuevana3 (`www3.cuevana3.is`) | Retirado: `/search/<título>/` responde `403` a clientes de centro de datos. El proveedor unificado Cuevana (familia `cuevana3[a-z].pro`) sigue activo. |
 | 2Embed (`2embed.cc`) | Retirado: su embed responde `403`; además solo aportaba enlaces externos, nunca medios directos. |
 | Zoryva (`zoryva.me`) | Retirado: `403` en su API `/api/extract`. |
 | Chillflix (`chillflix.pw`) | Retirado: `403` en el embed y en la API de fuentes. |
@@ -1077,8 +1076,7 @@ proxy no conserva ningún host reconocible.
 | `PELISFORTE_BASE` | `https://www2.pelisforte.se` | Base de PelisForte; por defecto se prueban `www2.pelisforte.se` y `pelisforte.co` |
 | `SERIESFLIX_BASE` | `https://seriesflix.buzz` | Base de SeriesFlix (espejos `.buzz/.lat/.space/.fit/.pics/.video`); rota a menudo |
 | `PELISFLIX_BASE` | `https://pelisflix.biz` | Base de PelisFlix (espejos `.biz/.casa/.codes/.art`) |
-| `CUEVANA2_BASE` | `https://www.cuevana2.run` | Base de Cuevana2; por defecto se prueban `www.cuevana2.run` y `cuevana2.biz` |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana3k,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -1115,9 +1113,7 @@ proxy no conserva ningún host reconocible.
 | `OFFICIALMOVIEBOX_BASE` | `https://officialmoviebox.com` | Sitio OfficialMovieBox; adaptador condicional |
 | `OFFICIALMOVIEBOX_API` | `https://h5-api.aoneroom.com` | Backend H5 de OfficialMovieBox |
 | `OFFICIALMOVIEBOX_DISABLED` | *(vacío)* | `1` desactiva sólo OfficialMovieBox |
-| `CUEVANA3K_BASE` | `https://cuevana3k.pro` | Base de Cuevana3K |
-| `CUEVANAS3_BASE` | `https://cuevanas3.pro` | Sitio de CuevanaS3; la API se deriva como `/wp-api/v1` |
-| `CUEVANAS3_API_BASE` | *(vacío)* | API completa de CuevanaS3; por defecto `<CUEVANAS3_BASE>/wp-api/v1` |
+| `CUEVANA_BASE` | `https://cuevana3k.pro` | Base del proveedor unificado Cuevana (familia `cuevana3[a-z].pro`); `CUEVANA3K_BASE` se acepta como alias legado |
 | `PELISJUANITA_BASE` | `https://pelisjuanita.org` | Sitio de PelisJuanita; la API se deriva como `/api/rest/v1` |
 | `PELISJUANITA_API_BASE` | *(vacío)* | API completa de PelisJuanita; por defecto `<PELISJUANITA_BASE>/api/rest/v1` |
 | `PELISPEDIA_BASES` | `https://pelispedia.is,https://pelispedia.mov` | Bases PelisPedia separadas por comas (proveedor activo por defecto) |

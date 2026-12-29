@@ -21,15 +21,15 @@ import { parseNetnaijaTarget } from './netnaija.js';
 import { parseNetmirrorTarget } from './netmirror.js';
 import { parseM2BoxTarget } from './m2box.js';
 import { parseOfficialMovieBoxTarget } from './officialmoviebox.js';
-import { parseCuevanaS3Target } from './cuevanas3.js';
+import { parseCuevanaTarget } from './cuevana.js';
 import { parsePelisJuanitaTarget } from './pelisjuanita.js';
 import { parsePelisPediaTarget } from './pelispedia.js';
 import { providerRequestContext } from './http.js';
-import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './provider-registry.js';
+import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, PROVIDER_ALIASES } from './provider-registry.js';
 import { finalizeStreamPipeline } from './stream-pipeline.js';
 
 // Alias públicos históricamente consumidos por index.js, el doctor y las pruebas.
-export { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS };
+export { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, PROVIDER_ALIASES };
 
 // Estos hosts son infraestructura de metadatos, no el sitio del proveedor.
 // Un 403 aquí no debe retirar a LaMovie/Pelispanda ni a otro extractor que
@@ -120,10 +120,6 @@ export function providerIdHints() {
       note: 'mismo tema que SeriesFlix; con IMDb/TMDb busca por título, con `pelisflix:<slug>` o URL de ficha va directo',
     },
     {
-      provider: 'cuevana2',
-      note: 'Next.js: los servidores y su audio están en el JSON de la ficha; acepta IMDb/TMDb, `cuevana2:<slug>` y la URL de su ficha',
-    },
-    {
       provider: 'pelisforte',
       note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
     },
@@ -162,7 +158,7 @@ export function providerIdHints() {
 // provider-registry.js; aquí solo se consumen para orquestar la resolución.
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
-const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
+const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex|cuevanas3|cuevana2):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site|cuevanas3\.pro|cuevana2\.(?:run|biz|io))(?:[/?#]|$))/i;
 
 function decodeId(raw) {
   let id = String(raw ?? '');
@@ -227,11 +223,13 @@ export function parseTarget(type, rawId) {
     const parsed = parseNetmirrorTarget(id, type);
     return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };
   }
-  const cuevanaS3Own = /^cuevanas3:/i.test(id)
-    || /^(?:https?:\/\/|(?:www\.)?cuevanas3\.pro\/)/i.test(id);
-  if (cuevanaS3Own) {
-    const parsed = parseCuevanaS3Target(id, type);
-    if (parsed) return { site: 'cuevanas3', ...parsed };
+  // Cuevana unificado: prefijo propio (alias legado cuevana3k:) o URL de una
+  // ficha en cualquier letra de la serie cuevana3[a-z].pro.
+  const cuevanaOwn = /^cuevana3k?:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?cuevana3[a-z]\.pro\//i.test(id);
+  if (cuevanaOwn) {
+    const parsed = parseCuevanaTarget(id, type);
+    if (parsed) return { site: 'cuevana', ...parsed };
   }
   const pelisJuanitaOwn = /^pelisjuanita:/i.test(id)
     || /^(?:https?:\/\/|(?:www\.)?pelisjuanita\.org\/)/i.test(id);

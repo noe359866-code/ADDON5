@@ -44,14 +44,13 @@ import { resolveMovieBox } from './moviebox.js';
 import { resolveNetnaija } from './netnaija.js';
 import { resolveM2Box } from './m2box.js';
 import { resolveOfficialMovieBox } from './officialmoviebox.js';
-import { resolveCuevana3K } from './cuevana3k.js';
-import { resolveCuevanaS3 } from './cuevanas3.js';
+import { resolveCuevana } from './cuevana.js';
 import { resolvePelisJuanita } from './pelisjuanita.js';
 import { resolvePelisPedia } from './pelispedia.js';
 import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveNetmirror } from './netmirror.js';
-import { resolveCine24h, resolveCuevana2, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
+import { resolveCine24h, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
 import { resolveCdapl } from './cdapl.js';
 import { resolveVidfast } from './vidfast.js';
 import { resolveSuperembed } from './superembed.js';
@@ -66,8 +65,9 @@ export const PROVIDER_REGISTRY = {
   netnaija: resolveNetnaija,
   m2box: resolveM2Box,
   officialmoviebox: resolveOfficialMovieBox,
-  cuevana3k: resolveCuevana3K,
-  cuevanas3: resolveCuevanaS3,
+  // Proveedor único de Cuevana (familia cuevana3[a-z].pro); CuevanaS3 y
+  // Cuevana2 se retiraron (sin cadena verificada / sin dominio vivo).
+  cuevana: resolveCuevana,
   pelisjuanita: resolvePelisJuanita,
   pelispedia: resolvePelisPedia,
   homecine: resolveHomeCine,
@@ -133,7 +133,6 @@ export const PROVIDER_REGISTRY = {
   pelisforte: resolvePelisForte,
   seriesflix: resolveSeriesFlix,
   pelisflix: resolvePelisFlix,
-  cuevana2: resolveCuevana2,
 };
 
 // Alias histórico: muchos adaptadores y scripts importan este nombre.
@@ -144,12 +143,16 @@ export const EXTRA_PROVIDERS = PROVIDER_REGISTRY;
  * el registro extra: el selector puede incluirlos y, en modo estricto, el
  * primario solo corre si su sitio está entre los elegidos.
  */
+// Nombres retirados que las configuraciones guardadas pueden aún traer:
+// se traducen al proveedor vigente en vez de descartarse.
+export const PROVIDER_ALIASES = { cuevana3k: 'cuevana' };
+
 export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva', 'uniquestream', 'gnulahd'];
 
 // Lista base de activación automática. STREAM_PROVIDERS puede sustituirla;
 // los condicionales de abajo solo entran con activación explícita.
 export const DEFAULT_PROVIDER_IDS = [
-  'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana3k', 'homecine',
+  'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana', 'homecine',
   'vidsrc', 'cinejoy', 'svstream', 'cyneva', 'kaizoku', 'framextv', 'mapple',
   'cinesrc', 'unlimplay', 'moanatv', 'bikiniflix', 'movienerds', 'vixsrc',
   'vidprime', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
@@ -170,12 +173,12 @@ export const DEFAULT_PROVIDER_IDS = [
 // cubrió la cadena Latino, pero no una verificación independiente del audio.
 export const CONDITIONAL_PROVIDERS = [
   'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro',
-  'primesrc', 'cuevanas3', 'pelisjuanita', 'vidfast', 'superembed', 'hdhub4u', '4khdhub',
+  'primesrc', 'pelisjuanita', 'vidfast', 'superembed', 'hdhub4u', '4khdhub',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
   // en vivo desde este repositorio, así que se activan a propósito.
-  'cine24h', 'pelisforte', 'seriesflix', 'pelisflix', 'cuevana2',
+  'cine24h', 'pelisforte', 'seriesflix', 'pelisflix',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */

@@ -17,11 +17,11 @@ la evidencia es código de terceros mantenido + documentación pública):
 
 ## Ya implementados en este repo (no se repiten)
 
-`cuevana3k`, `homecine`, `cinejoy`, `poseidonhd`, `lamovie`, `entrepeliculas`,
+`cuevana`, `homecine`, `cinejoy`, `poseidonhd`, `lamovie`, `entrepeliculas`,
 `megadede`, `cinecalidad`, `pelis182`, `hackstore`, `vimeus`, `pelispanda`,
 `hdplay4u`, `moviemaster`, `pelisplushd`, `repelis24`, `cinesrc`, `bikiniflix`,
 `moanatv`, `vixsrc`, `vidprime`, `unlimplay`, `seriesmetro`, `fanpelis`,
-`cuevanas3`, `pelisjuanita`, `primesrc` (`flixlatam` y `pelispedia` ya van en la lista por defecto).
+`pelisjuanita`, `primesrc` (`flixlatam` y `pelispedia` ya van en la lista por defecto).
 
 ## Los 10 seleccionados
 
@@ -33,7 +33,7 @@ la evidencia es código de terceros mantenido + documentación pública):
 | 4 | `peliculasflix` | peliculasflix.co (API `fluxcedene.net`) | Películas + series | GraphQL `detailFilm(slug)` / `detailSerie` con `languages[]`; embeds por idioma | Latino / Castellano | Candidato (API, patrón `lamovie`) |
 | 5 | `dospelis` | dospelis.online | Películas + series | dooplay con **AJAX**: `ul#playeroptionsul > li[data-post|nume|type]` → `wp-admin/admin-ajax.php` (`doo_player_ajax`) → iframe; audio por bandera (`flags/mx.png`) | Latino / Castellano / VOSE | Candidato (requiere POST) |
 | 6 | `pelismaraton` | pelismaraton.me/.nu/.in/.com | Películas + series | Ficha → `div.Video iframe` → segunda ficha → **embed69.org** (ya resuelto en este repo) | Latino / Castellano | Candidato (encadena con `embed69.js`) |
-| 7 | `cuevana2` | cuevana2.run, cuevana2.biz, cuevana2.io | Películas + series | Next.js: `__NEXT_DATA__` con `{cyberlocker, result}` agrupados por audio; buscador `/search?q=` | Latino / Castellano / SUB | **Implementado** (opt-in) |
+| 7 | `cuevana2` | cuevana2.run, cuevana2.biz, cuevana2.io | Películas + series | Next.js: `__NEXT_DATA__` con `{cyberlocker, result}` agrupados por audio; buscador `/search?q=` | Latino / Castellano / SUB | **Retirado** (2026-12: sin dominio vivo confirmado; sustituido por el `cuevana` unificado) |
 | 8 | `pelisflix` | pelisflix.biz/.casa/.codes/.art (28) | Películas + series | mismo tema TPost que SeriesFlix (`div[data-url]` base64); espejos rotativos | Latino / Castellano | **Implementado** (opt-in) |
 | 9 | `divxtotal` | divxtotal.foo/.io/.ac/.cat/.dev | Películas (castellano, España) | `/?s=` → ficha → enlaces de hosts (generictools) + torrents | **Castellano** | Candidato (castellano puro; mucho enlace de descarga) |
 | 10 | `latanime` | latanime.org | Anime en castellano/latino | catálogo propio por slug; 8 hosts por episodio | Castellano / Latino | Candidato (anime; el repo ya tiene `kaizoku`) |
@@ -57,12 +57,12 @@ la evidencia es código de terceros mantenido + documentación pública):
 - `src/latinowp.js`: motor único de la familia «WordPress latino + servidores»
   con un perfil por sitio (`LATINOWP_SITES`), extractores `cine24h` y
   `pelisforte` y respaldo **DooPlay** + iframes de hosts conocidos.
-- `cine24h`, `pelisforte`, `seriesflix`, `pelisflix` y `cuevana2` registrados
+- `cine24h`, `pelisforte`, `seriesflix` y `pelisflix` registrados (Cuevana2 se retiró en 2026-12, sin dominio vivo)
   como **condicionales** (opt-in): su estructura está portada y cubierta por
   pruebas con fixtures, pero no hay verificación en vivo desde este entorno.
   SeriesFlix recupera un ID que este repo tenía retirado: el canal de Alfa
   (2026-11) lo mantiene con dominios nuevos (`.buzz/.lat/.space/.fit/.pics/.video`).
-- Prefijos `cine24h:`, `pelisforte:`, `seriesflix:`, `pelisflix:` y `cuevana2:`
+- Prefijos `cine24h:`, `pelisforte:`, `seriesflix:` y `pelisflix:`
   en el manifiesto, tarjetas en la web,
   `providerIdHints`, enlaces en el doctor y variables `<SITIO>_BASE` para
   cambiar espejos sin tocar código.

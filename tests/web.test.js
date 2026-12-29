@@ -37,7 +37,7 @@ test('la web tiene referencias locales, IDs únicos y recursos de interfaz', () 
   // Un solo camino de servidor: la vía muerta del SDK nunca se instalaba y
   // divergía (sin límite de peticiones, caché ni cabeceras) si aparecía.
   assert.doesNotMatch(read('../src/index.js'), /runSdk|stremio-addon-sdk/);
-  for (const provider of ['sevenmovies', 'moviebox', 'cuevana3k', 'cuevanas3', 'pelisjuanita', 'pelispedia', 'homecine', 'vidsrc', 'cinesrc', 'unlimplay', 'poseidonhd', 'lamovie']) {
+  for (const provider of ['sevenmovies', 'moviebox', 'cuevana', 'pelisjuanita', 'pelispedia', 'homecine', 'vidsrc', 'cinesrc', 'unlimplay', 'poseidonhd', 'lamovie']) {
     assert.ok(html.includes(`<option value="${provider}">`), `opción de fuente en el resolver: ${provider}`);
   }
   assert.match(html, /lang="es"/);
@@ -318,9 +318,9 @@ test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido'
     assert.deepEqual(Object.keys(shim.RAPTOR_I18N[code]).sort(), base, `paridad de claves en ${code}`);
     for (const key of base) assert.equal(typeof shim.RAPTOR_I18N[code][key], 'string', `${code}.${key}`);
   }
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 53);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 53);
-  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 53);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.es).length, 52);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.en).length, 52);
+  assert.equal(Object.keys(shim.RAPTOR_PROVIDER_TEXT.pl).length, 52);
   assert.match(shim.RAPTOR_I18N.pl.installTitle, /Stremio/, 'el polaco traduce la interfaz, no copia el inglés');
   assert.match(shim.RAPTOR_I18N.pl.foundMany, /\{n\}/, 'los marcadores sobreviven a la traducción');
   // El manifiesto se configura en polaco: el resolver y el instalador
@@ -452,7 +452,7 @@ test('una configuración antigua con proveedores retirados restaura el primario 
     const body = await response.json();
     assert.equal(body.streams.length, 1, 'el primario restaurado vuelve a entregar streams');
     assert.equal(body.streams[0].url, 'https://cdn.example/movie.m3u8');
-    assert.deepEqual(seen[0].providers, ['cuevana3k', 'homecine', 'poseidonhd', 'lamovie', 'megadede', 'cinecalidad', 'pelis182']);
+    assert.deepEqual(seen[0].providers, ['cuevana', 'homecine', 'poseidonhd', 'lamovie', 'megadede', 'cinecalidad', 'pelis182']);
     assert.ok(seen[0].strict.includes('4movie'), 'el primario de IMDb no se pierde por nombres antiguos');
     for (const retired of ['pelisplus', 'centrepeliculas', 'sololatino', 'cuevana3']) {
       assert.ok(!seen[0].strict.includes(retired), `no se reactiva ${retired}`);
