@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v20: decoder d() vidhigh, Cs(M) y /api/stream con cookies --
+// --- Diagnóstico Embed69 v21: bodies de los shells y variantes de s= para data.stream --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -312,7 +312,7 @@ const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { retu
 const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, cookie, follow = false } = {}) {
+async function diagRaw(url, { referer, cookie, follow = false, extra = {} } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
@@ -322,30 +322,26 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
         ...(referer ? { referer } : {}),
         ...(cookie ? { cookie } : {}),
         accept: 'text/html,application/xhtml+xml,application/json,*/*',
+        ...extra,
       },
       redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
     });
-    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-    return { status: res.status, finalUrl: res.url, setCookies, text: await res.text() };
+    return { status: res.status, finalUrl: res.url, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, setCookies: [], text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
   } finally {
     clearTimeout(timer);
   }
 }
 
-const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
-
-function extractStringArray(text, quote) {
-  let best = null;
-  const q = quote === '"' ? '"' : "'";
-  const re = new RegExp(`\\[((?:${q}[^${q}\\\\]*(?:\\\\.[^${q}\\\\]*)*${q}\\s*,\\s*){20,}${q}[^${q}\\\\]*(?:\\\\.[^${q}\\\\]*)*${q})\\]`, 'g');
-  for (const m of text.matchAll(re)) {
-    const strings = [...m[1].matchAll(new RegExp(`${q}((?:[^${q}\\\\]|\\\\.)*)${q}`, 'g'))].map((x) => x[1]);
-    if (!best || strings.length > best.length) best = strings;
-  }
-  return best;
+function apiCheck(label, text) {
+  try {
+    const j = JSON.parse(text);
+    const d = j.data || {};
+    const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
+    diagPush(`DIAG21 ${label}: dataKeys=${JSON.stringify(Object.keys(d).slice(0, 16))} stream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
+  } catch { diagPush(`DIAG21 ${label}: noJson len=${text.length}`); }
 }
 
 try {
@@ -356,41 +352,31 @@ try {
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
   const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
   const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
+  const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
   if (vh) {
-    const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
-    const arr = extractStringArray(bundle.text, '"') || extractStringArray(bundle.text, "'");
-    diagPush(`DIAG20 vidhigh arrayLen=${arr ? arr.length : 0}`);
-    if (arr) {
-      const at = arr.findIndex((v) => v.includes('/api/stream?s='));
-      const offset = at >= 0 ? 473 - at : null;
-      diagPush(`DIAG20 vidhigh apiIdx=${at} offset=${offset}`);
-      if (offset !== null) {
-        const dec = {};
-        for (const n of [464, 466, 462, 407, 403, 420, 483, 484, 404, 445, 431, 465, 477, 400, 439, 395, 396, 474, 453, 416, 452, 408, 411, 447, 417, 406, 442]) {
-          dec[n] = arr[n - offset];
-        }
-        diagPush(`DIAG20 vidhigh decoded=${JSON.stringify(Object.fromEntries(Object.entries(dec).filter(([, v]) => v !== undefined).map(([k, v]) => [k, diagMask(v).slice(0, 40)])))}`);
-      }
-    }
-    const csIdx = bundle.text.search(/function Cs\(|const Cs\s*=/);
-    diagPush(`DIAG20 vidhigh CsIdx=${csIdx}`);
-    if (csIdx >= 0) diagPush(`DIAG20 vidhigh CsCtx=${JSON.stringify(diagMask(bundle.text.slice(csIdx, csIdx + 560)).slice(0, 560))}`);
-
-    // Dos pasos con cookies: shell -> /api/stream en el mismo host.
-    const code = new URL(vh.url).pathname.replace('/', '');
     const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
-    const jar = cookieHeader(shell.setCookies);
-    diagPush(`DIAG20 vidhigh shellCookies=${JSON.stringify(shell.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
-    const api = await diagRaw(`https://vidhigh-player.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url, cookie: jar });
-    try {
-      const j = JSON.parse(api.text);
-      diagPush(`DIAG20 vidhigh apiConCookie: status=${api.status} rootKeys=${JSON.stringify(Object.keys(j))} dataKeys=${j.data ? JSON.stringify(Object.keys(j.data)) : '-'}`);
-    } catch { diagPush(`DIAG20 vidhigh apiConCookie: status=${api.status} noJson len=${api.text.length}`); }
+    const bodyIdx = shell.text.indexOf('<body');
+    diagPush(`DIAG21 vidhigh body=${JSON.stringify(diagMask(shell.text.slice(bodyIdx)).slice(0, 850))}`);
+    const code = new URL(vh.url).pathname.replace('/', '');
+    const bare = code.startsWith('e') ? code.slice(1) : code;
+    apiCheck('vidhigh s=bare', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(bare)}`, { referer: vh.url })).text);
+    apiCheck('vidhigh s=code refPaginax', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: pageUrl })).text);
+    apiCheck('vidhigh s=code secFetch', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url, extra: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'sec-fetch-site': 'same-origin' } })).text);
+  }
+
+  if (sw) {
+    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
+    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
+    const bodyIdx = shell.text.indexOf('<body');
+    diagPush(`DIAG21 vibuxer body=${JSON.stringify(diagMask(shell.text.slice(bodyIdx)).slice(0, 850))}`);
+    const code = new URL(vib).pathname.split('/').filter(Boolean).pop() || '';
+    apiCheck('vibuxer s=code refPaginax', (await diagRaw(`https://filesunny-play.com/api/stream?s=${encodeURIComponent(code)}`, { referer: pageUrl })).text);
+    apiCheck('vibuxer s=tphd refPaginax', (await diagRaw(`https://filesunny-play.com/api/stream?s=tphd`, { referer: pageUrl })).text);
   }
 } catch (error) {
-  diagPush(`DIAG20 error: ${error?.message || error}`);
+  diagPush(`DIAG21 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
