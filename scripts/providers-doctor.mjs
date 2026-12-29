@@ -303,13 +303,12 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v27: origen de pv (shell/bundle) y segunda llamada con token --
+// --- Diagnóstico Embed69 v28: polling largo con Accept-Language es --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
-const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 async function diagRaw(url, { referer } = {}) {
@@ -317,7 +316,12 @@ async function diagRaw(url, { referer } = {}) {
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const res = await fetch(url, {
-      headers: { 'user-agent': UA, ...(referer ? { referer } : {}), accept: 'application/json,text/html,*/*' },
+      headers: {
+        'user-agent': UA,
+        ...(referer ? { referer } : {}),
+        accept: 'application/json,text/html,*/*',
+        'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
+      },
       redirect: 'follow',
       signal: ctrl.signal,
     });
@@ -334,49 +338,31 @@ function apiCheck(label, text) {
     const j = JSON.parse(text);
     const d = j.data || {};
     const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    diagPush(`DIAG27 ${label}: len=${text.length} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
-    return j;
-  } catch { diagPush(`DIAG27 ${label}: noJson len=${text.length}`); return null; }
+    diagPush(`DIAG28 ${label}: len=${text.length} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
+    return streamKeys != null;
+  } catch { diagPush(`DIAG28 ${label}: noJson len=${text.length}`); return false; }
 }
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
 
-  const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
-  const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-  const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
-  const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
-  const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
-
+  const pg = await e69page.fetchEmbed69Page('https://pelispedia.mov/vidurl/tt7841954/', { timeoutMs: 12000 }).catch(() => null);
+  const raw = pg?.ok ? e69.extractEmbed69Payload(pg.text) : null;
+  const tasks = e69.collectEmbed69Embeds(Array.isArray(raw) ? raw : Object.values(raw || {}), pg ? e69.deriveEmbed69Key(pg.text, Date.now() + 8000) : null);
+  const vh = tasks?.find((t) => diagHostOf(t.url).includes('vidhigh'));
+  diagPush(`DIAG28 peli-estreno tasks=${tasks?.length ?? 'sin-pagina'} vidhigh=${vh ? 'si' : 'no'}`);
   if (vh) {
-    // A) pv en el shell (loader).
-    const shell = await diagRaw(vh.url, { referer: pageUrl });
-    const shellPv = [...shell.text.matchAll(/pv/g)].slice(0, 3).map((m) => m.index);
-    diagPush(`DIAG27 shell pvHits=${shellPv.length}`);
-    shellPv.forEach((pi, i) => diagPush(`DIAG27 shell pv#${i}=${JSON.stringify(diagMask(shell.text.slice(Math.max(0, pi - 110), pi + 160)).slice(0, 270))}`));
-
-    // B) pv en el bundle: primeras apariciones con contexto.
-    const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
-    const pvHits = [...bundle.text.matchAll(/"pv"|'pv'|\bpv\b/g)].slice(0, 5).map((m) => m.index);
-    pvHits.forEach((pi, i) => diagPush(`DIAG27 bundle pv#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, pi - 130), pi + 150)).slice(0, 280))}`));
-
-    // C) Segunda llamada usando como pv los valores primitivos de la primera respuesta.
     const code = new URL(vh.url).pathname.split('/').filter(Boolean).pop() || '';
-    const first = apiCheck('call1', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url })).text);
-    const data = first?.data || {};
-    const candidates = [];
-    for (const [k, v] of Object.entries(data)) {
-      if (typeof v === 'string' && v.length >= 4 && v.length <= 80) candidates.push([k, v]);
-      if (typeof v === 'number') candidates.push([k, String(v)]);
-    }
-    diagPush(`DIAG27 call1 candidatos=${JSON.stringify(candidates.map(([k]) => k).slice(0, 12))}`);
-    for (const [k, v] of candidates.slice(0, 4)) {
-      apiCheck(`call2 pv=valorDe(${k})`, (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}&pv=${encodeURIComponent(v)}`, { referer: vh.url })).text);
+    for (let i = 0; i < 4; i += 1) {
+      const r = await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url });
+      const has = apiCheck(`poll#${i}`, r.text);
+      if (has) break;
+      if (i < 3) await new Promise((res) => setTimeout(res, 25000));
     }
   }
 } catch (error) {
-  diagPush(`DIAG27 error: ${error?.message || error}`);
+  diagPush(`DIAG28 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
