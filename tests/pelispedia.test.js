@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash } from 'node:crypto';
 import {
-  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, pelispediaIdentityOkay, resolvePelisPedia,
+  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, pelispediaIdentityOkay, pelispediaTitleScore, resolvePelisPedia,
 } from '../src/pelispedia.js';
 import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
@@ -215,4 +215,25 @@ test('PelisPedia .mov real: año solo en <title>/enlace (sin span.year) y títul
   assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
   assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.get('s') === 'Fight Club'), 'busca por el título primario');
   assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
+});
+
+test('parsePelisPediaSearch: plantilla .mov real (h1 de página, menús <li>, tarjetas div) sin sangrado', () => {
+  const source = '<html><head><title>Estas Buscando: fight club - PelisPedia</title></head><body>'
+    + '<header><ul><li><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha">Destacada</a></li>'
+    + '<li><a href="https://pelispedia.mov/peliculas/populares">Populares</a></li></ul></header>'
+    + '<h1>Resultados de Busqueda</h1><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden rounded"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="Ver El club de la pelea (1999) online en HD - Pelicula completa"></div>'
+    + '<h3>El club de la lucha</h3><span class="year">1999</span></a></div>'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-duelo-final" class="block h-full">'
+    + '<div class="relative overflow-hidden rounded"><img src="https://image.tmdb.org/t/p/w200/y.jpg" alt="El duelo final"></div>'
+    + '<h3>El duelo final</h3><span class="year">2021</span></a></div>'
+    + '</div><footer><ul><li><a href="https://pelispedia.mov/year/2026">2026</a> (c) PelisPedia</li></ul></footer></body></html>';
+  const cards = parsePelisPediaSearch(source, 'https://pelispedia.mov', 'movie');
+  const fight = cards.find((c) => c.url.includes('el-club-de-la-lucha'));
+  assert.ok(fight, JSON.stringify(cards));
+  assert.match(fight.title, /club de la lucha/i);
+  assert.equal(fight.year, '1999');
+  assert.ok(cards.every((c) => !/Resultados de Busqueda/.test(c.title)), 'ninguna tarjeta hereda el <h1> de la página');
+  assert.equal(pelispediaTitleScore(fight.title, 'Fight Club'), 0.5);
 });

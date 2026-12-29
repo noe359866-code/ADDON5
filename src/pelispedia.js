@@ -490,41 +490,57 @@ function allPelisPediaOptions(html, base, deadlineAt) {
   });
 }
 
-function cardBlocks(source) {
-  const blocks = [...String(source || '').matchAll(/<(article|li)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((match) => match[0]);
-  return blocks.length ? blocks : [String(source || '')];
-}
 
-/** Tarjetas de /?s=; sólo fichas de la sección pedida, nunca episodios. */
+
+/** Tarjetas de búsqueda; sólo fichas de la sección pedida, nunca episodios. */
 export function parsePelisPediaSearch(html, base = PELISPEDIA_DEFAULT_BASE, kind = 'movie') {
   const source = String(html || '');
-  const blocks = cardBlocks(source);
   const out = [];
-  const seen = new Set();
+  const byUrl = new Map();
   const sections = kind === 'series' ? ['serie', 'series', 'anime', 'animes'] : ['pelicula', 'peliculas'];
-  for (const block of blocks) {
-    for (const anchor of block.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
-      const href = absoluteUrl(attr(anchor[0], 'href'), base);
-      if (!href || !sameSite(href.href, base) || seen.has(href.href)) continue;
-      const path = pathKind(href.pathname);
-      if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
-      const context = blocks.length === 1 && source.length > block.length + 1000
-        ? source.slice(Math.max(0, anchor.index - 500), anchor.index + anchor[0].length + 500)
-        : block;
-      // En la plantilla nueva las tarjetas son <div class="movie-card"> sin
-      // <article>/<li>: el título sale del contexto del ancla (encabezado o
-      // alt del póster), no de la página entera.
-      const titleHeading = context.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
-        || context.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
-      const anchorImgAlt = anchor[0].match(/<img\b[^>]*\balt=["']([^"']+)["']/i)?.[1] || '';
-      const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
-      const title = cleanTitle(titleHeading || anchorImgAlt || anchorText || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
-      if (!title) continue;
-      const year = yearFrom(context) || yearIn(href.pathname) || (context === block ? yearIn(context) : '');
-      seen.add(href.href);
-      out.push({ url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context });
-      if (out.length >= 20) return out;
+  // Ancla-céntrico: la plantilla nueva usa <div class="movie-card"> sin
+  // <article>/<li> envolventes, así que trocear por bloques perdía las
+  // tarjetas reales (y solo quedaban anclas sueltas de menús, con el <h1>
+  // de la página como título y el año del pie ©). El contexto de cada
+  // ancla se acota entre el ancla anterior y la siguiente: nada de la
+  // tarjeta vecina ni del pie entra en título/año.
+  const anchors = [...source.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)];
+  // Misma ficha enlazada desde menú y tarjeta: manda la fuente más fiable
+  // (encabezado propio > alt del póster > encabezado vecino > texto > slug).
+  const rankOf = (title, rank) => (/[a-z]/i.test(title) && !/^\d{4}$/.test(title) ? rank : 0);
+  for (let i = 0; i < anchors.length; i += 1) {
+    const anchor = anchors[i];
+    const href = absoluteUrl(attr(anchor[0], 'href'), base);
+    if (!href || !sameSite(href.href, base)) continue;
+    const path = pathKind(href.pathname);
+    if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
+    const prevEnd = i > 0 ? anchors[i - 1].index + anchors[i - 1][0].length : 0;
+    const nextStart = i < anchors.length - 1 ? anchors[i + 1].index : source.length;
+    const winStart = Math.max(prevEnd, anchor.index - 600);
+    const winEnd = Math.min(nextStart, anchor.index + anchor[0].length + 600);
+    const context = source.slice(winStart, winEnd);
+    const innerHeading = anchor[0].match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
+      || anchor[0].match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
+    const anchorImgAlt = anchor[0].match(/<img\b[^>]*\balt=["']([^"']+)["']/i)?.[1] || '';
+    const windowHeading = context.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
+      || context.match(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/i)?.[1] || '';
+    const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
+    const titleRank = innerHeading ? 4 : anchorImgAlt ? 3 : windowHeading ? 2 : anchorText ? 1 : 0;
+    const title = cleanTitle(innerHeading || anchorImgAlt || windowHeading || anchorText
+      || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
+    if (!title) continue;
+    const year = yearFrom(anchor[0]) || yearIn(anchor[0]) || yearFrom(context) || yearIn(href.pathname);
+    const card = { url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context };
+    const previous = byUrl.get(href.href);
+    const rank = rankOf(title, titleRank);
+    if (!previous || rank > (previous._rank || 0) || (rank === previous._rank && title.length > previous.title.length)) {
+      byUrl.set(href.href, { ...(previous ? { ...card, year: card.year || previous.year } : card), _rank: rank });
     }
+    if (byUrl.size >= 20 && !previous) break;
+  }
+  for (const { _rank, ...card } of byUrl.values()) {
+    out.push(card);
+    if (out.length >= 20) break;
   }
   return out;
 }
