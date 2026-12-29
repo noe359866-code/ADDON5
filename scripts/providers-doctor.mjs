@@ -303,13 +303,12 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v17: JSON completo vibuxer, consumo de data vidhigh, VM sobre main.js --
+// --- Diagnóstico Embed69 v18: decodificar d(483)/d(484) del bundle vidhigh --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
-const diagPathOf = (url) => { try { return new URL(url).pathname; } catch { return '?'; } };
 const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -335,6 +334,17 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
   }
 }
 
+function extractStringArray(text) {
+  // Busca la lista de strings entre comillas más larga del bundle.
+  let best = null;
+  for (const m of text.matchAll(/\[((?:'[^'\\]*(?:\\.[^'\\]*)*'\s*,\s*){20,}'[^'\\]*(?:\\.[^'\\]*)*')\]/g)) {
+    const body = m[1];
+    const strings = [...body.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((x) => x[1].replace(/\\'/g, "'").replace(/\\\\/g, '\\'));
+    if (!best || strings.length > best.length) best = strings;
+  }
+  return best;
+}
+
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
@@ -343,83 +353,45 @@ try {
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
   const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
   const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
-  const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
+  const sw = tasks.find((t) => t.url.includes('hglink.to'));
 
-  // Vibuxer: JSON completo de /api/stream?s=tphd (enmascarado, en 2 líneas).
-  if (sw) {
-    const api = await diagRaw('https://filesunny-play.com/api/stream?s=tphd', { referer: 'https://filesunny-play.com/tphd' });
-    diagPush(`DIAG17 vibuxer apiFull[0:700]=${JSON.stringify(diagMask(api.text.slice(0, 700)).slice(0, 700))}`);
-    diagPush(`DIAG17 vibuxer apiFull[700:1400]=${JSON.stringify(diagMask(api.text.slice(700)).slice(0, 700))}`);
-
-    // Ejecutar main.js de hglink en VM con DOM falso para capturar la navegación.
-    try {
-      const vm = await import('node:vm');
-      const mj = await diagRaw(new URL('/main.js?v=1.1.9', sw.url).href, { referer: sw.url });
-      const captured = [];
-      const locObj = { href: sw.url, pathname: new URL(sw.url).pathname, search: '', hash: '', origin: new URL(sw.url).origin, protocol: 'https:', hostname: new URL(sw.url).hostname };
-      Object.defineProperty(locObj, 'href', {
-        get() { return this._href || sw.url; },
-        set(v) { captured.push(`href=${v}`); this._href = v; },
-      });
-      locObj.assign = (u) => captured.push(`assign=${u}`);
-      locObj.replace = (u) => captured.push(`replace=${u}`);
-      locObj.reload = () => captured.push('reload');
-      const elStub = () => new Proxy({}, {
-        get: () => elStub(),
-        set: () => true,
-      });
-      const storageMap = new Map();
-      const sandbox = {
-        console: { log: () => {}, warn: () => {}, error: () => {} },
-        setTimeout: (fn) => { try { if (typeof fn === 'function') fn(); } catch { /* noop */ } return 1; },
-        clearTimeout: () => {},
-        setInterval: () => 1,
-        clearInterval: () => {},
-        requestAnimationFrame: (fn) => { try { fn(); } catch { /* noop */ } return 1; },
-        localStorage: { getItem: (k) => storageMap.get(k) ?? null, setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) },
-        sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-        navigator: { userAgent: UA, language: 'es-ES', languages: ['es-ES', 'es'] },
-        document: {
-          createElement: (tag) => { const el = elStub(); captured.push(`createElement:${tag}`); return el; },
-          getElementById: () => elStub(),
-          querySelector: () => elStub(),
-          querySelectorAll: () => [],
-          head: { appendChild: (el) => captured.push('head.appendChild') },
-          body: { appendChild: (el) => captured.push('body.appendChild') },
-          documentElement: elStub(),
-          referrer: pageUrl,
-          title: '',
-        },
-        history: { pushState: () => {}, replaceState: () => {} },
-        fetch: async (u) => { captured.push(`fetch=${typeof u === 'string' ? u : (u?.url || '?')}`); return { ok: true, status: 200, text: async () => '', json: async () => ({}) }; },
-        XMLHttpRequest: function () { this.open = (m, u) => captured.push(`xhr=${u}`); this.send = () => {}; },
-        URL, URLSearchParams, encodeURIComponent, decodeURIComponent, encodeURI, decodeURI, JSON, Math, Date, Promise, Array, Object, String, Number, Boolean, RegExp, Error, Map, Set, parseInt, parseFloat, isNaN, atob: (s) => Buffer.from(s, 'base64').toString('binary'), btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
-      };
-      sandbox.window = sandbox;
-      sandbox.self = sandbox;
-      sandbox.location = locObj;
-      sandbox.globalThis = sandbox;
-      vm.createContext(sandbox);
-      vm.runInContext(mj.text, sandbox, { timeout: 4000 });
-      const navs = captured.filter((c) => /href=|assign=|replace=|fetch=|xhr=/.test(c));
-      diagPush(`DIAG17 hglink VM navigations=${navs.length}`);
-      for (const n of navs.slice(0, 6)) diagPush(`DIAG17 hglink nav=${JSON.stringify(diagMask(n).slice(0, 220))}`);
-    } catch (vmError) {
-      diagPush(`DIAG17 hglink VM error=${JSON.stringify(diagMask(vmError?.message || vmError).slice(0, 160))}`);
-    }
-  }
-
-  // VidHigh: consumo inmediato de data y llamantes de Wn.
+  // VidHigh: calibrar el decoder d(N) con /api/stream?s= y leer los campos de Xn.
   if (vh) {
     const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
-    const sIdx = bundle.text.indexOf('/api/stream');
-    if (sIdx >= 0) diagPush(`DIAG17 vidhigh dataUse=${JSON.stringify(diagMask(bundle.text.slice(sIdx + 90, sIdx + 620)).slice(0, 530))}`);
-    const wnCallers = [...bundle.text.matchAll(/Wn\(/g)].slice(0, 3).map((m) => m.index);
-    wnCallers.forEach((wi, i) => diagPush(`DIAG17 vidhigh Wn#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, wi - 140), wi + 200)).slice(0, 340))}`));
+    const arr = extractStringArray(bundle.text);
+    diagPush(`DIAG18 vidhigh arrayLen=${arr ? arr.length : 0}`);
+    if (arr) {
+      const at = arr.findIndex((v) => v.includes('/api/stream'));
+      diagPush(`DIAG18 vidhigh apiStreamEn=${at} valor=${JSON.stringify(diagMask(arr[at] || '').slice(0, 120))}`);
+      // d(473) debería ser el prefijo '/api/stream?s=' según el contexto fetch#4.
+      const offset = at >= 0 ? 473 - at : null;
+      diagPush(`DIAG18 vidhigh offset=${offset}`);
+      if (offset !== null) {
+        for (const n of [407, 483, 484, 439, 437, 442, 473]) {
+          diagPush(`DIAG18 vidhigh d(${n})=${JSON.stringify(diagMask(arr[n - offset] || '').slice(0, 80))}`);
+        }
+      }
+    }
+    const xnIdx = bundle.text.search(/function Xn\(|const Xn\s*=|Xn\s*=\s*(?:async\s*)?\(/);
+    diagPush(`DIAG18 vidhigh XnIdx=${xnIdx}`);
+    if (xnIdx >= 0) diagPush(`DIAG18 vidhigh XnCtx=${JSON.stringify(diagMask(bundle.text.slice(xnIdx, xnIdx + 600)).slice(0, 600))}`);
+  }
+
+  // Vibuxer: contexto legible de thumbnails/Xn en su bundle.
+  if (sw) {
+    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
+    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
+    const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
+    if (idxSrc) {
+      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
+      const thIdx = bundle.text.indexOf('thumbnails');
+      diagPush(`DIAG18 vibuxer thumbnailsIdx=${thIdx}`);
+      if (thIdx >= 0) diagPush(`DIAG18 vibuxer thumbCtx=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, thIdx - 700), thIdx + 200)).slice(-900))}`);
+    }
   }
 } catch (error) {
-  diagPush(`DIAG17 error: ${error?.message || error}`);
+  diagPush(`DIAG18 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
