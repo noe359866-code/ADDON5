@@ -1,5 +1,5 @@
-// Tests de los proveedores latinos y embeds nuevos (Cuevana, HomeCine,
-// Cuevana3, VidSrc, 2Embed, Unlimplay) y de sus piezas compartidas
+// Tests de los proveedores latinos y embeds nuevos (Cuevana,
+// Cuevana3, VidSrc, 2Embed) y de sus piezas compartidas
 // (titleinfo, parsePrefixedId). Todas las respuestas son fixtures locales:
 // certifican parseo y cableado, no la disponibilidad real de los sitios.
 import test from 'node:test';
@@ -8,7 +8,6 @@ import { resolveStreams, EXTRA_PROVIDERS } from '../src/resolve.js';
 import { parseServers, parseCuevanaTarget } from '../src/cuevana.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
-import { resolveUnlimplay } from '../src/unlimplay.js';
 import { resolveVimeus, vimeusEmbedUrl, parseVimeusData, vimeusSpanishEmbeds, isStremioCompatibleUrl } from '../src/vimeus.js';
 import { createHash, createCipheriv } from 'node:crypto';
 
@@ -97,7 +96,7 @@ test('parsePrefixedId: prefijo propio, alias tmdb:, tt pelado y slugs', () => {
   assert.equal(parseCuevanaTarget('https://cuevana3z.pro/serie/game-of-thrones-2011', 'series').slug, 'serie/game-of-thrones-2011');
   assert.equal(parsePrefixedId('vidsrc:550', 'movie', 'vidsrc').tmdbId, '550');
   assert.equal(parsePrefixedId('tmdb:550', 'movie', 'vidsrc').tmdbId, '550');
-  assert.equal(parsePrefixedId('tt0137523', 'movie', 'homecine').imdbId, 'tt0137523');
+  assert.equal(parsePrefixedId('tt0137523', 'movie', 'cuevana').imdbId, 'tt0137523');
   assert.equal(parsePrefixedId('el-club-de-la-pelea', 'movie', 'cuevana'), null);
   assert.equal(parsePrefixedId('cuevana:el-club-de-la-pelea', 'movie', 'cuevana').slug, 'el-club-de-la-pelea');
   assert.equal(parsePrefixedId('https://cuevana3k.pro/pelicula/x', 'movie', 'cuevana'), null);
@@ -118,8 +117,8 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
   assert.equal(await getTitleInfoByTmdb('550', 'movie', { fetchImpl }), null);
 });
 
-test('EXTRA_PROVIDERS registra los latinos, VidSrc y Unlimplay', () => {
-  for (const name of ['cuevana', 'homecine', 'vidsrc', 'unlimplay', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
+test('EXTRA_PROVIDERS registra los latinos y VidSrc', () => {
+  for (const name of ['cuevana', 'vidsrc', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -299,37 +298,6 @@ test('Cuevana serie: resuelve la página del episodio S01E01', async () => {
   assert.match(mine[0].title, /S01E01/);
 });
 
-/* --------------------------------- HomeCine ------------------------------- */
-
-test('HomeCine: oldtitle → pestañas Latino/Castellano con Fastream y FileMoon', async () => {
-  const master = 'https://s40.fastream.to/hls9/hc1/master.m3u8?tok=7';
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www3.homecine.to/': '<a oldtitle="Fight Club" href="https://www3.homecine.to/pelicula/fight-club-1999">Fight Club</a>',
-    'www3.homecine.to/pelicula/fight-club-1999': `
-      <div class="player_nav"><div class="les-content">
-        <a href="#tab1">HD 1080p - Latino</a><a href="#tab2">HD 720p - Castellano</a>
-      </div></div>
-      <div id="tab1"><div class="movieplay"><iframe src="https://s40.fastream.to/e/hc1"></iframe></div></div>
-      <div id="tab2"><div class="movieplay"><iframe src="//filemoon.sx/e/fm9"></iframe></div></div>`,
-    's40.fastream.to/embed-hc1': packEval(`file:"${master}";`, [master, 'file']),
-    's40.fastream.to/hls9/hc1/master.m3u8': MASTER,
-    'filemoon.sx/d/fm9': packEval('file:"https://cdnfm.example/hc9.mp4";', ['https://cdnfm.example/hc9.mp4', 'file']),
-  });
-
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['homecine'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('HomeCine'));
-
-  const hls = mine.find((s) => s.url === 'https://s40.fastream.to/hls9/hc1/high.m3u8');
-  assert.ok(hls, JSON.stringify(mine));
-  assert.equal(hls.name, 'HomeCine · 1080p · HLS · Latino');
-  assert.match(hls.title, /Latino · Fastream/);
-
-  const mp4 = mine.find((s) => s.url === 'https://cdnfm.example/hc9.mp4');
-  assert.ok(mp4, JSON.stringify(mine));
-  assert.match(mp4.title, /Castellano · FileMoon/);
-});
-
 /* --------------------------------- Cuevana -------------------------------- */
 
 /* ---------------------------------- VidSrc -------------------------------- */
@@ -368,13 +336,6 @@ test('VidSrc sin cadena RCP: sin directo no entrega el embed (prohibido)', async
 });
 
 /* -------------------------------- filmmakers ------------------------------ */
-
-test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
-  const noNet = async () => { throw new Error('sin red'); };
-  // Con la red muerta el extractor no sale y no se cae al embed externo.
-  assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet }), []);
-  assert.deepEqual(await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet }), []);
-});
 
 /* --------------------- PoseidonHD, PelisPlus, LaMovie -------------------- */
 

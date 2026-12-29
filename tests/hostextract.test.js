@@ -77,7 +77,7 @@ test('Fastream: desempaqueta el embed y resuelve la mejor variante', async () =>
     's40.fastream.to/embed-abc123': packEval(`file:"${master}";`, [master, 'file']),
     's40.fastream.to/hls9/abc/master.m3u8': MASTER,
   });
-  const out = await extractHostStream('https://s40.fastream.to/e/abc123', 'https://www3.homecine.to/peli', { fetchImpl });
+  const out = await extractHostStream('https://s40.fastream.to/e/abc123', 'https://cuevana3m.pro/peli', { fetchImpl });
   assert.equal(out.label, 'Fastream');
   assert.equal(out.url, 'https://s40.fastream.to/hls9/abc/high.m3u8');
   assert.equal(out.height, 1080);
@@ -233,7 +233,7 @@ test('Nupload: prefijo por dígitos ofuscados + sesión sesz', async () => {
     'nupload.my/e/nu1': `<script>var q=""; q.forEach(function(){}); var q=[${values.join(',')}]; var sesz="tok1";</script>`,
     'cdnnu.example/v.mp4': 'ok',
   });
-  const out = await extractHostStream('https://nupload.my/e/nu1', 'https://seriesflixhd.casa/pelicula/x', { fetchImpl });
+  const out = await extractHostStream('https://nupload.my/e/nu1', 'https://lamovie.org/pelicula/x', { fetchImpl });
   assert.equal(out.label, 'Nupload');
   assert.equal(out.url, 'https://cdnnu.example/v.mp4?s=tok1');
 });

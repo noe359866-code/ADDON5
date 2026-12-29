@@ -12,12 +12,10 @@ import { resolveKaizoku } from './kaizoku.js';
 import { resolveFrameXTV } from './framextv.js';
 import { resolveMapple } from './mapple.js';
 import { resolveCineSrc } from './cinesrc.js';
-import { resolveUnlimplay } from './unlimplay.js';
 import { resolveMoanaTV } from './moanatv.js';
 import { resolveBikiniflix } from './bikiniflix.js';
 import { resolveMovieNerds } from './movienerds.js';
 import { resolveVixsrc } from './vixsrc.js';
-import { resolveVidprime } from './vidprime.js';
 import { resolvePoseidonHD } from './poseidonhd.js';
 import { resolveLaMovie } from './lamovie.js';
 import { resolvePelispanda } from './pelispanda.js';
@@ -29,13 +27,11 @@ import { resolveEntrePeliculas, resolveMegaDede } from './embed69.js';
 import { resolveCineCalidad } from './cinecalidad.js';
 import { resolveHackstore } from './hackstore.js';
 import { resolveVimeus } from './vimeus.js';
-import { resolveSeriesMetro } from './seriesmetro.js';
 import { resolveVestroiakr } from './vestroiakr.js';
 import { resolveBajeczki24 } from './bajeczki24.js';
 import { resolveArchiveOrg } from './archiveorg.js';
 import { resolveFanPelis } from './fanpelis.js';
 import { resolveFlixLatam } from './flixlatam.js';
-import { resolvePrimeSrc } from './primesrc.js';
 import { resolvePelis182 } from './pelis182.js';
 import { resolveSevenMovies } from './sevenmovies.js';
 import { resolveMovy } from './movy.js';
@@ -47,13 +43,11 @@ import { resolveOfficialMovieBox } from './officialmoviebox.js';
 import { resolveCuevana } from './cuevana.js';
 import { resolvePelisJuanita } from './pelisjuanita.js';
 import { resolvePelisPedia } from './pelispedia.js';
-import { resolveHomeCine } from './homecine.js';
 import { resolveVidSrc } from './vidsrc.js';
 import { resolveNetmirror } from './netmirror.js';
-import { resolveCine24h, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix } from './latinowp.js';
+import { resolveCine24h } from './latinowp.js';
 import { resolveCdapl } from './cdapl.js';
 import { resolveVidfast } from './vidfast.js';
-import { resolveSuperembed } from './superembed.js';
 import { resolveCandlestream } from './candlestream.js';
 import { resolveHdhub4u, resolveFourKhdHub } from './hdhub4u.js';
 
@@ -71,7 +65,6 @@ export const PROVIDER_REGISTRY = {
   cuevana: resolveCuevana,
   pelisjuanita: resolvePelisJuanita,
   pelispedia: resolvePelisPedia,
-  homecine: resolveHomeCine,
   vidsrc: resolveVidSrc,
   cinejoy: resolveCinejoy,
   cinemaos: resolveCinemaOsExtra,
@@ -81,12 +74,10 @@ export const PROVIDER_REGISTRY = {
   framextv: resolveFrameXTV,
   mapple: resolveMapple,
   cinesrc: resolveCineSrc,
-  unlimplay: resolveUnlimplay,
   moanatv: resolveMoanaTV,
   bikiniflix: resolveBikiniflix,
   movienerds: resolveMovieNerds,
   vixsrc: resolveVixsrc,
-  vidprime: resolveVidprime,
   poseidonhd: resolvePoseidonHD,
   lamovie: resolveLaMovie,
   pelispanda: resolvePelispanda,
@@ -100,16 +91,12 @@ export const PROVIDER_REGISTRY = {
   pelis182: resolvePelis182,
   hackstore: resolveHackstore,
   vimeus: resolveVimeus,
-  seriesmetro: resolveSeriesMetro,
   vestroiakr: resolveVestroiakr,
   bajeczki24: resolveBajeczki24,
   archiveorg: resolveArchiveOrg,
   // FanPelis sigue opt-in (su API de fichas no está verificada en vivo).
   fanpelis: resolveFanPelis,
   flixlatam: resolveFlixLatam,
-  // PrimeSrc queda opt-in: la API publica metadatos en inglés, pero la
-  // reproducción directa todavía depende de los hosts y de su validación.
-  primesrc: resolvePrimeSrc,
   // NetMirror espeja el reproductor de netmirror.ltd / netmirror.film por
   // TMDb (MP4/HLS directos con Referer); opt-in como sus hermanos H5.
   netmirror: resolveNetmirror,
@@ -117,9 +104,6 @@ export const PROVIDER_REGISTRY = {
   // máster HLS. Opt-in: depende de un worker público de terceros
   // (VIDFAST_WORKER_URL lo sobreescribe) y de que el sitio no bloquee la IP.
   vidfast: resolveVidfast,
-  // SuperEmbed (inglés): API JSON seapi.link → página del hoster → directo.
-  // Opt-in: las páginas intermedias a veces exigen captcha.
-  superembed: resolveSuperembed,
   // CandleStream (inglés): vía HDHub del propio sitio
   // (/api/hdhub-streams), verificada en vivo el 2026-12-29 (TMDB 550).
   candlestream: resolveCandlestream,
@@ -133,10 +117,10 @@ export const PROVIDER_REGISTRY = {
   cdapl: resolveCdapl,
   // Familia «WordPress latino + servidores» (src/latinowp.js): un motor, un
   // perfil por sitio. Opt-in hasta tener reproducción verificada en vivo.
+  // PelisForte, SeriesFlix y PelisFlix se retiraron el 2026-12-29: el doctor
+  // los midió bloqueados o muertos desde IP de datacenter (403 / sin
+  // respuesta / 404) con cero streams en película y serie.
   cine24h: resolveCine24h,
-  pelisforte: resolvePelisForte,
-  seriesflix: resolveSeriesFlix,
-  pelisflix: resolvePelisFlix,
 };
 
 // Alias histórico: muchos adaptadores y scripts importan este nombre.
@@ -156,10 +140,10 @@ export const PRIMARY_PROVIDER_IDS = ['4movie', 'cinemaos', 'svstream', 'cyneva',
 // Lista base de activación automática. STREAM_PROVIDERS puede sustituirla;
 // los condicionales de abajo solo entran con activación explícita.
 export const DEFAULT_PROVIDER_IDS = [
-  'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana', 'homecine',
+  'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana',
   'vidsrc', 'cinejoy', 'svstream', 'cyneva', 'kaizoku', 'framextv', 'mapple',
-  'cinesrc', 'unlimplay', 'moanatv', 'bikiniflix', 'movienerds', 'vixsrc',
-  'vidprime', 'candlestream', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
+  'cinesrc', 'moanatv', 'bikiniflix', 'movienerds', 'vixsrc',
+  'candlestream', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
   'cinecalidad', 'pelis182', 'hackstore', 'vimeus', 'pelispanda', 'hdplay4u',
   'moviemaster', 'pelisplushd', 'repelis24',
   // FlixLatam y PelisPedia se activaron por defecto a petición del usuario:
@@ -173,16 +157,15 @@ export const DEFAULT_PROVIDER_IDS = [
 
 // Proveedores implementados pero apagados por defecto. El selector de la web
 // puede activarlos explícitamente; nunca se habilitan automáticamente para
-// otras configuraciones. SeriesMetro queda aquí porque la evidencia en vivo
-// cubrió la cadena Latino, pero no una verificación independiente del audio.
+// otras configuraciones.
 export const CONDITIONAL_PROVIDERS = [
-  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl', 'seriesmetro',
-  'primesrc', 'pelisjuanita', 'vidfast', 'superembed', 'hdhub4u', '4khdhub',
+  'vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl',
+  'pelisjuanita', 'vidfast', 'hdhub4u', '4khdhub',
   'netnaija', 'm2box', 'officialmoviebox', 'netmirror',
   // Latinos/castellanos de la familia WordPress (rutas portadas de los
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
   // en vivo desde este repositorio, así que se activan a propósito.
-  'cine24h', 'pelisforte', 'seriesflix', 'pelisflix',
+  'cine24h',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */

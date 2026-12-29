@@ -29,6 +29,22 @@ test('ningún proveedor condicional se activa implicitamente por defecto', () =>
   }
 });
 
+test('los proveedores retirados por bloqueo/muerte (2026-12-29) no vuelven', () => {
+  // Doctor en vivo: 403/444/sin respuesta/timeout desde datacenter y cero
+  // streams en película y serie. Ni registro, ni listas, ni manifiesto, ni UI.
+  const gone = ['homecine', 'pelisforte', 'seriesflix', 'pelisflix', 'primesrc',
+    'superembed', 'unlimplay', 'seriesmetro', 'vidprime'];
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  const ui = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  for (const name of gone) {
+    assert.equal(PROVIDER_REGISTRY[name], undefined, `${name} fuera del registro`);
+    assert.equal(DEFAULT_PROVIDER_IDS.includes(name), false, `${name} fuera de defaults`);
+    assert.equal(CONDITIONAL_PROVIDERS.includes(name), false, `${name} fuera de condicionales`);
+    assert.ok(!manifest.idPrefixes.includes(`${name}:`), `${name}: fuera del manifiesto`);
+    assert.ok(!ui.includes(`id: '${name}'`), `${name} fuera de la UI`);
+  }
+});
+
 test('el manifiesto conserva los prefijos de los proveedores condicionales', () => {
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
   for (const name of CONDITIONAL_PROVIDERS) {

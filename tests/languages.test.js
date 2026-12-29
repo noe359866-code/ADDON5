@@ -10,7 +10,6 @@ import {
   userLanguageConfig, parseUserConfigSegment, parseProvidersValue,
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
-import { resolveUnlimplay, extractFinalizePlayerEntries } from '../src/unlimplay.js';
 
 test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
   const cases = [
@@ -155,43 +154,6 @@ test('applyLanguageConfig deja traza de la ordenación y el filtro', () => {
   ], { languages: 'es,en', onlyLanguages: 'es,en' }, trace);
   assert.deepEqual(out.map((s) => s.name), ['B · Latino', 'A · English']);
   assert.ok(trace.some((line) => line.includes('preferencia es,en')), trace.join(' | '));
-});
-
-// ——— Proveedores reales: Unlimplay por categorías y Zoryva por audioLabel ———
-
-test('Unlimplay: la categoría de finalizePlayer fija el idioma de cada servidor', () => {
-  const html = '<script>finalizePlayer({ latino: { voe: "https://voe.example/e/aaa" }, '
-    + 'subtitulado: { filemoon: "https://filemoon.example/e/bbb" }, '
-    + 'castellano: { streamwish: "https://wish.example/e/ccc" } });</script>';
-  assert.deepEqual(extractFinalizePlayerEntries(html), [
-    { url: 'https://voe.example/e/aaa', language: 'es' },
-    { url: 'https://filemoon.example/e/bbb', language: 'en' },
-    { url: 'https://wish.example/e/ccc', language: 'es' },
-  ]);
-});
-
-test('Unlimplay directo: subtitulado→English y latino→Latino tras el resolver', async () => {
-  const html = '<script>const ULP_SESSION_TOKEN = "tok_ulplaysession0123456789abcdef";'
-    + 'finalizePlayer({ latino: { voe: "https://voe.example/e/aaa" }, subtitulado: { filemoon: "https://filemoon.example/e/bbb" } });</script>';
-  const fetchImpl = async (input, init) => {
-    const url = new URL(String(input));
-    if (url.pathname.startsWith('/f/embed/')) return new Response(html, { headers: { 'content-type': 'text/html' } });
-    if (url.pathname === '/f.php') {
-      const asked = JSON.parse(init.body).url;
-      const stream = asked.includes('voe') ? 'https://cdn.ulp.example/latino.m3u8' : 'https://cdn.ulp.example/subt.m3u8';
-      return new Response(JSON.stringify({ streams: [stream] }), { headers: { 'content-type': 'application/json' } });
-    }
-    throw new Error(`ruta no simulada ${url.pathname}`);
-  };
-  const direct = await resolveUnlimplay('movie', 'tt0137523', { fetchImpl });
-  const byUrl = Object.fromEntries(direct.map((s) => [s.url, s]));
-  assert.equal(byUrl['https://cdn.ulp.example/latino.m3u8'].audioLanguage, 'es');
-  assert.equal(byUrl['https://cdn.ulp.example/subt.m3u8'].audioLanguage, 'en');
-
-  const ordered = applyLanguageConfig(direct, { languages: ['en'] });
-  assert.equal(ordered[0].url, 'https://cdn.ulp.example/subt.m3u8');
-  assert.match(ordered[0].name, /English/);
-  assert.match(ordered[1].name, /Latino/);
 });
 
 // ——— Configuración por usuario (segmento {config} de la URL de Stremio) ———

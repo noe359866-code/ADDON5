@@ -2,7 +2,9 @@
 // MovieMaster y FanPelis». Causa: Cinemeta solo da el título original
 // («Fight Club») y estos catálogos indexan el localizado («El club de la
 // pelea»), así que la búsqueda en inglés no casaba nada y no había
-// reintento. MovieMaster/FanPelis funcionaban porque buscan por ID o ya
+// reintento (HomeCine se retiró después por 403 de datacenter; el patrón
+// queda cubierto por PelisPlusHD y los demás). MovieMaster/FanPelis
+// funcionaban porque buscan por ID o ya
 // reintentaban con el alias de Nuvio. Aquí los mocks solo devuelven la
 // ficha cuando la consulta es el título en español: sin el alias
 // localizado el resultado debe ser [] y con él, streams.
@@ -105,31 +107,6 @@ test('withLocalizedTitleInfo: una ficha de otra obra no contamina la búsqueda',
   });
   const info = await getTitleInfo('tt0137523', 'movie', { fetchImpl });
   assert.equal(await withLocalizedTitleInfo(info, 'movie', { fetchImpl }), info);
-});
-
-test('HomeCine: solo casa con el título en español (oldtitle localizado)', async (t) => {
-  withoutTmdbToken(t);
-  const mp4 = 'https://cdnfm.example/hc-es.mp4';
-  const { calls, fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    [NUVIO_HOST]: nuvioFight(),
-    // La ficha existe con el oldtitle en español: «Fight Club» no casa ni
-    // exacto ni por levenshtein<5, «El club de la pelea» sí.
-    'www3.homecine.to/': '<a oldtitle="El club de la pelea" href="https://www3.homecine.to/pelicula/el-club-de-la-pelea-1999">El club de la pelea</a>',
-    'www3.homecine.to/pelicula/el-club-de-la-pelea-1999': `
-      <div class="player_nav"><div class="les-content">
-        <a href="#tab1">HD 720p - Latino</a>
-      </div></div>
-      <div id="tab1"><div class="movieplay"><iframe src="https://filemoon.sx/e/fmEs"></iframe></div></div>`,
-    'filemoon.sx/d/fmEs': packEval(`file:"${mp4}";`, [mp4, 'file']),
-  });
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['homecine'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('HomeCine'));
-  assert.equal(mine.length, 1, JSON.stringify(mine));
-  assert.equal(mine[0].url, mp4);
-  assert.ok(calls.some(({ url }) => url.host === 'catalog.nuvio.tv'), 'pidió el alias localizado a Nuvio');
-  const searches = calls.filter(({ url }) => url.host === 'www3.homecine.to' && url.searchParams.get('s'));
-  assert.ok(searches.some(({ url }) => url.searchParams.get('s') === 'El club de la pelea'), JSON.stringify(searches.map(({ url }) => url.href)));
 });
 
 test('PelisPlusHD: el buscador solo devuelve la ficha con la consulta en español', async (t) => {

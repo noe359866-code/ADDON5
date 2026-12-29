@@ -150,7 +150,6 @@ const LINKS = [
   ['vidlink', 'https://vidlink.pro'],
   ['enc-dec', 'https://enc-dec.app', 'api'],
   ['movy', 'https://www.movy.sc'],
-  ['wecollege', 'https://api.wecollege.net', 'api'],
   ['oneflow', 'https://www.1flow.st'],
   ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['moviebox', 'https://movieboxonline.net'],
@@ -162,7 +161,6 @@ const LINKS = [
   // Cuevana3.eu (wv3): clon Next.js del Cuevana 3 clásico, vivo y con otra
   // plantilla (/ver-pelicula/<slug>); candidato comparado, sin proveedor aún.
   ['cuevana3eu', 'https://cuevana3.eu'],
-  ['homecine', 'https://www3.homecine.to'],
   ['vidsrc', 'https://vidsrcme.ru'],
   ['vidsrc-to', 'https://vidsrc.to'],
   ['cinejoy', 'https://cinejoy.pk'],
@@ -174,7 +172,6 @@ const LINKS = [
   ['mapple', 'https://mapple.fun'],
   ['mapple-subs', 'https://sub.wyzie.io', 'api'],
   ['cinesrc', 'https://cinesrc.st'],
-  ['unlimplay', 'https://unlimplay.com'],
   ['moanatv-api', 'https://stream.lfmx.app/api/v', 'api'],
   ['moanatv-scrapper', 'https://scrapper.rivestream.app', 'api'],
   ['vidbolt', 'https://vidbolt.pro', 'api'],
@@ -183,13 +180,10 @@ const LINKS = [
   ['movienerds', 'https://movienerds.site'],
   ['movienerds-api', 'https://api.movienerds.online', 'api'],
   ['vixsrc', 'https://vixsrc.to'],
-  ['vidprime', 'https://vidprime.top'],
   ['candlestream', 'https://candlestream.xyz'],
   ['vidfast', 'https://vidfast.vc'],
   ['vidfast-api', 'https://api.vidfast.vc/v1', 'api'],
   ['vidfast-worker', 'https://vidfast.yogeshkumarjamre1.workers.dev', 'api'],
-  ['superembed', 'https://superembed.stream'],
-  ['superembed-api', 'https://seapi.link', 'api'],
   ['hdhub4u', 'https://new19.hdhub4u.cl'],
   ['4khdhub', 'https://4khdhub.lol'],
   ['hubcloud', 'https://hubcloud.mov'],
@@ -209,9 +203,6 @@ const LINKS = [
   ['hackstore', 'https://hackstore.mx'],
   ['vimeus', 'https://vimeus.net'],
   ['cine24h', 'https://cine24h.online'],
-  ['pelisforte', 'https://www2.pelisforte.se'],
-  ['seriesflix', 'https://seriesflix.buzz'],
-  ['pelisflix', 'https://pelisflix.biz'],
   ['netmirror', 'https://netmirror.ltd'],
   ['netmirror-film', 'https://netmirror.film'],
   ['netmirror-api', 'https://netmirror.ltd/api/embed-tmdb/550', 'api'],
@@ -321,3 +312,12 @@ if (reportFile) {
   console.log(`\nInforme escrito en ${reportFile}`);
 }
 process.exit(0);
+
+
+
+
+
+
+
+
+

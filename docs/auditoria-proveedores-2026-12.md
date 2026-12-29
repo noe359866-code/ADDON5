@@ -317,3 +317,35 @@ son otra causa y no se ven afectados.
   zoryva, moanatv, cinemaos**: el 403 es de su WAF contra IP de centro de datos.
   `pelisplushd.la` devuelve la búsqueda correcta (`/search?s=`) desde una IP
   residencial, así que la URL está bien construida.
+
+## Retirada 2026-12-29: bloqueados/muertos desde datacenter (doctor en vivo)
+
+El doctor del 2026-12-29 (Fight Club `tt0137523` + GoT `tt0944947:1:1`,
+IP de runner de GitHub, parecida a la de Beamup) midió **16/63** y **18/63**
+proveedores aportando. Con ese criterio —cero streams en **ambas** pasadas y
+muro/caída dura del sitio o la API, no solo «sin fuentes»— se retiraron del
+registro, la UI, el manifiesto y el doctor:
+
+| Proveedor | Evidencia del doctor |
+|---|---|
+| homecine | fetch 403 a la raíz en ambas (227/274 ms); raíz en la propuesta de retirada de las dos pasadas |
+| pelisforte | fetch 403 a la raíz en ambas; propuesta de retirada en las dos |
+| primesrc | fetch 403 instantáneo (94/273 ms) a `primesrc.me/api/v1/s` en ambas |
+| superembed | `fetch failed` a `seapi.link` en 20–43 ms en ambas; sonda «sin respuesta» |
+| unlimplay | raíz 444 (conexión cortada) y 1 sola petición en ambas |
+| seriesflix | `fetch failed` a la raíz en ambas (dominio sin respuesta) |
+| pelisflix | fetch 404 a la raíz en ambas («roto 404»: el sitio responde, la ruta no) |
+| seriesmetro | 403 en las páginas de título de ambas, tras localizar la ficha |
+| vidprime | API vidora sin respuesta en ~8 s en ambas (8019/8015 ms) pese a raíz 200 |
+
+Se quedan aunque su raíz dé 403, porque **sí entregaron** en una pasada
+(el propio doctor los marca «bloqueados pero aportando» y no los propone):
+cinemaos (serie: 1 directo; película: >9 s en el doctor, pero su presupuesto
+de producción es 15 s y es opt-in) y sevenmovies (película: 1 directo).
+MoanaTV igual: su API `stream.lfmx.app` da 403, pero el proveedor entregó
+2/5 directos por la otra vía.
+
+Los «sin fuentes directas para este título» con raíz sana (moviebox, vidsrc,
+cinesrc, mapple, framextv, vidfast, candlestream, netmirror, 4khdhub…) **no**
+se retiraron: solo se midieron dos títulos y pueden tener catálogo/extractor
+válido para otros. Quedan bajo vigilancia del doctor.

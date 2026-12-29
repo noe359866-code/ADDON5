@@ -1,5 +1,5 @@
-// Extractores directos de CineSrc (server action de Next.js), Zoryva
-// (/api/extract) y Unlimplay (/f.php?_hlsextract=1). Fixtures locales:
+// Extractores directos de CineSrc (server action de Next.js) y Zoryva
+// (/api/extract). Fixtures locales:
 // certifican el protocolo y el mapeo a streams, no la disponibilidad real.
 // Sin directo nunca se entrega el embed externo (prohibido).
 import test from 'node:test';
@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { resolveStreams } from '../src/resolve.js';
 import { resolveCineSrc } from '../src/cinesrc.js';
-import { resolveUnlimplay, extractUlpToken, extractFinalizePlayerUrls } from '../src/unlimplay.js';
 import { resolveMoanaTV, parseMoanaUrl } from '../src/moanatv.js';
 import { resolveBikiniflix } from '../src/bikiniflix.js';
 import { resolveMovieNerds } from '../src/movienerds.js';
@@ -116,45 +115,6 @@ test('CineSrc directo pasa por el resolver con corte de proveedor', async () => 
 // ——— Zoryva: GET /api/extract con videos/servers y headers ———
 
 // ——— Unlimplay: token del embed → proveedores → /f.php?_hlsextract=1 ———
-
-const ULP_HTML = '<html><script>const ULP_SESSION_TOKEN = "tok_ulplaysession0123456789abcdef";'
-  + 'finalizePlayer({ latino: { voe: "https://voe.example/e/abc123", filemoon: "https://filemoon.example/e/xyz789" } });'
-  + '</script></html>';
-
-test('Unlimplay: extrae el token y los proveedores del embed', () => {
-  assert.equal(extractUlpToken(ULP_HTML), 'tok_ulplaysession0123456789abcdef');
-  const urls = extractFinalizePlayerUrls(ULP_HTML);
-  assert.deepEqual(urls, ['https://voe.example/e/abc123', 'https://filemoon.example/e/xyz789']);
-});
-
-test('Unlimplay directo: /f.php?_hlsextract=1 devuelve el HLS con el token', async () => {
-  const extracts = [];
-  const { fetchImpl } = mock({
-    'unlimplay.com/f/embed/movie/tt0137523': () => textResponse(ULP_HTML),
-    'unlimplay.com/f.php': (url, init) => {
-      extracts.push({ token: init.headers['X-ULP-Token'], body: JSON.parse(init.body) });
-      return json({ streams: ['https://cdn.ulp.example/movie/master.m3u8', 'https://cdn.ulp.example/movie/film.mp4'] });
-    },
-  });
-
-  const streams = await resolveUnlimplay('movie', 'tt0137523', { fetchImpl });
-  assert.equal(streams.length, 2);
-  assert.ok(streams.every((s) => !s.externalUrl));
-  assert.ok(extracts.length >= 1);
-  assert.equal(extracts[0].token, 'tok_ulplaysession0123456789abcdef');
-  assert.match(extracts[0].body.url, /voe\.example|filemoon\.example/);
-  const byUrl = Object.fromEntries(streams.map((s) => [s.url, s]));
-  assert.equal(byUrl['https://cdn.ulp.example/movie/master.m3u8'].name, 'Unlimplay · HLS');
-  assert.equal(byUrl['https://cdn.ulp.example/movie/film.mp4'].name, 'Unlimplay · MP4');
-});
-
-test('Unlimplay: embed sin token no entrega nada (ni el embed externo)', async () => {
-  const { fetchImpl } = mock({
-    'unlimplay.com/f/embed/movie/tt0137523': () => textResponse('<html>sin reproductor</html>'),
-  });
-  assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl }), []);
-});
-
 
 // ——— MoanaTV: lista de tokens → fuentes por servidor (+ Levi/Rivestream) ———
 
