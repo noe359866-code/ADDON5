@@ -312,48 +312,71 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico v32 (temporal): rutas de reproducción de sitios nuevos ---
+// --- Diagnóstico v33 (temporal): endpoints de los sitios nuevos ---
 const diagLines = [];
 if (rawId === 'tt0137523') {
   try {
     const { fetchText } = await import('../src/http.js');
-    const scanPage = async (label, url) => {
-      const res = await fetchText(url, { timeoutMs: 15000 }).catch(() => null);
-      const text = res?.text || '';
-      diagLines.push(`DIAG32 ${label} status=${res?.status} len=${text.length} final=${String(res?.url || '').slice(0, 90)}`);
-      const frames = [...text.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]);
-      for (const f of frames.slice(0, 4)) diagLines.push(`DIAG32 ${label} iframe=${f.slice(0, 130)}`);
-      const m3u8 = [...text.matchAll(/https?:\/\/[^"'\s]+\.m3u8[^"'\s]*/gi)].map((m) => m[0]);
-      diagLines.push(`DIAG32 ${label} m3u8enHtml=${m3u8.length}${m3u8[0] ? ' primero=' + m3u8[0].slice(0, 110) : ''}`);
-      const player = text.match(/href\s*=\s*["']([^"']*\/player\/v2\/[^"']+)["']/i)?.[1] || '';
-      if (player) diagLines.push(`DIAG32 ${label} playerLink=${player.slice(0, 160)}`);
-      const scripts = [...text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]);
-      const seenApi = new Set();
-      diagLines.push(`DIAG32 ${label} scripts=${scripts.length}`);
-      for (const src of scripts.slice(0, 7)) {
-        const abs = (() => { try { return new URL(src, url).href; } catch { return ''; } })();
-        if (!abs) continue;
-        const js = await fetchText(abs, { timeoutMs: 15000 }).catch(() => null);
-        const body = js?.text || '';
-        const hits = new Set([
-          ...[...body.matchAll(/\/api\/[a-z0-9/_-]+/gi)].map((m) => m[0]),
-          ...[...body.matchAll(/https?:\/\/[a-z0-9.-]+\/[a-z0-9/_-]*(?:api|stream|player|watch|embed)[a-z0-9/_-]*/gi)].map((m) => m[0].slice(0, 110)),
-        ]);
-        for (const h of hits) { if (!seenApi.has(h) && seenApi.size < 22) { seenApi.add(h); diagLines.push(`DIAG32 ${label} api=${h}`); } }
-        if (seenApi.size >= 22) break;
-      }
-      return { text, player };
+    const stripQ = (t) => String(t || '').replace(/\?[^"'\s]*/g, '?…').replace(/\s+/g, ' ');
+    const ctxOf = (label, text, needle) => {
+      const i = text.indexOf(needle);
+      if (i < 0) { diagLines.push(`DIAG33 ${label} ctxSin:${needle}`); return; }
+      diagLines.push(`DIAG33 ${label} ctx[${needle}]=${stripQ(text.slice(Math.max(0, i - 120), i + 300))}`.slice(0, 520));
     };
-    await scanPage('wolftv', 'https://wolftv.st/watch/play/movie/550');
-    await scanPage('movigato', 'https://movigato.lol/watch/movie/550');
-    const candle = await scanPage('candle', 'https://candlestream.xyz/watch/movie/550');
-    if (candle.player) await scanPage('candlePlayer', new URL(candle.player.split('&amp;').join('&'), 'https://candlestream.xyz/watch/movie/550').href);
-    await scanPage('zxcstream', 'https://zxcstream.com/watch/movie/550');
+    const getText = async (url, headers) => {
+      try {
+        const res = await fetchText(url, { timeoutMs: 15000, headers });
+        return { status: res?.status, text: res?.text || '', err: '' };
+      } catch (e) { return { status: 0, text: '', err: String(e?.message || e).slice(0, 110) }; }
+    };
+    const scriptsOf = (html, base) => [...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)]
+      .map((m) => { try { return new URL(m[1], base).href; } catch { return ''; } }).filter(Boolean);
+    const bundleBodies = async (html, base, max) => {
+      const out = [];
+      for (const src of scriptsOf(html, base).slice(0, max)) {
+        const r = await getText(src);
+        if (r.text) out.push(r.text);
+      }
+      return out;
+    };
+    // wolftv: reintento con cabeceras de navegador y captura de error
+    const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' };
+    for (const [wl, wu] of [['wolftvWatch', 'https://wolftv.st/watch/play/movie/550'], ['wolftvHome', 'https://wolftv.st/']]) {
+      const r = await getText(wu, UA);
+      diagLines.push(`DIAG33 ${wl} status=${r.status} len=${r.text.length}${r.err ? ' err=' + r.err : ''} head=${stripQ(r.text.slice(0, 160))}`.slice(0, 420));
+    }
+    // movigato: candidatos de API de título
+    for (const mu of ['https://movigato.lol/api/title/movie/550', 'https://movigato.lol/api/title/550']) {
+      const r = await getText(mu, { ...UA, Accept: 'application/json,*/*' });
+      const m3u8 = [...r.text.matchAll(/https?:\/\/[^"'\s]+\.m3u8[^"'\s]*/gi)].slice(0, 2).map((m) => stripQ(m[0]).slice(0, 110));
+      diagLines.push(`DIAG33 movigatoApi ${mu.split('.lol')[1]} status=${r.status} len=${r.text.length} m3u8=${JSON.stringify(m3u8)} body=${stripQ(r.text.slice(0, 520))}`.slice(0, 900));
+      if (r.status === 200) break;
+    }
+    // candle: contexto de parámetros en bundles + sonda a candle-servers
+    const candleHtml = (await getText('https://candlestream.xyz/watch/movie/550', UA)).text;
+    const candleBundles = await bundleBodies(candleHtml, 'https://candlestream.xyz/watch/movie/550', 6);
+    diagLines.push(`DIAG33 candle bundles=${candleBundles.length}`);
+    for (const needle of ['candle-servers', 'player-source', 'candle-source']) {
+      for (const b of candleBundles) { if (b.includes(needle)) { ctxOf('candle', b, needle); break; } }
+    }
+    const cs = await getText('https://candlestream.xyz/api/candle-servers', { ...UA, Accept: 'application/json,*/*' });
+    diagLines.push(`DIAG33 candleServers status=${cs.status} len=${cs.text.length} body=${stripQ(cs.text.slice(0, 420))}`.slice(0, 760));
+    // zxcstream: TODOS los scripts (máx 25) buscando /api/ y contextos
+    const zHtml = (await getText('https://zxcstream.com/watch/movie/550', UA)).text;
+    diagLines.push(`DIAG33 zxc htmlLen=${zHtml.length} nextData=${zHtml.includes('__NEXT_DATA__')} selfNext=${zHtml.includes('self.__next_f')}`);
+    ctxOf('zxc', zHtml, 'vidstuck'); ctxOf('zxc', zHtml, 'Orion');
+    const zBundles = await bundleBodies(zHtml, 'https://zxcstream.com/watch/movie/550', 25);
+    const seenApi = new Set();
+    for (const b of zBundles) {
+      for (const m of b.matchAll(/\/api\/[a-z0-9/_-]+/gi)) { if (!seenApi.has(m[0])) seenApi.add(m[0]); }
+    }
+    diagLines.push(`DIAG33 zxc bundles=${zBundles.length} apis=${[...seenApi].slice(0, 25).join(',')}`.slice(0, 700));
+    for (const b of zBundles) { if (b.includes('vidstuck')) { ctxOf('zxcBundle', b, 'vidstuck'); break; } }
   } catch (err) {
-    diagLines.push(`DIAG32 error ${String(err?.message || err).slice(0, 140)}`);
+    diagLines.push(`DIAG33 error ${String(err?.message || err).slice(0, 140)}`);
   }
 }
-if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v32 (temporal):', ...diagLines);
+if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v33 (temporal):', ...diagLines);
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
