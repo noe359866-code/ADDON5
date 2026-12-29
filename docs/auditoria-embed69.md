@@ -138,8 +138,13 @@ iframe `/vidurl/<imdb>/` del propio origen, sin etiquetas de idioma cerca
 (el idioma está dentro del payload `vidurl`: secciones LAT/SUB).
 
 - `findDetail` prueba primero `/search?s=` y cae a `/?s=` (la `.is` clásica).
-- `parsePelisPediaSearch` saca título/año del contexto de la tarjeta
-  (encabezado o `alt` del póster) para las tarjetas sin `<article>/<li>`.
+- `parsePelisPediaSearch` es ancla-céntrico (la plantilla no usa
+  `<article>`/`<li>` envolventes): título del encabezado propio/`alt` del
+  póster y año de la propia tarjeta, con el contexto acotado entre anclas
+  vecinas para que el `<h1>` de la página ni el año del pie contaminen.
+- `yearFrom` prueba cada fuente por separado (span, `<h1>`, `<title>`,
+  enlace `/year/<n>`, texto «Año: <n>»): un titular sin año ya no tapa el
+  año del `<title>` («Ver El club de la pelea (1999)…»).
 - El marco `/vidurl/` del propio sitio se acepta como contenedor Embed69 aun
   sin idioma declarado; las etiquetas las ponen las tasks de su payload.
 - Las fichas de serie se titulan en español («Juego de tronos») con slug en
