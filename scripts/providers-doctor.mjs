@@ -303,8 +303,9 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// Ficha FIJA (la del buscador ES) y <li> de servidor verbatim completos.
+// --- Diagnóstico de estructura: clasificación de payloads --------------------
+// Por servidor: pestaña, nombre y clase del payload en data-server
+// (bare / query / b64ext / token / h), sin volcar valores sensibles.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -315,55 +316,76 @@ async function diagFetch(url) {
       },
       redirect: 'follow',
     });
-    return { status: res.status, finalUrl: res.url, text: await res.text() };
+    return { status: res.status, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
+    return { status: 0, text: '', error: error?.name || 'error' };
   }
+}
+
+const DIAG_KEY = 'a45f04ce-2394-47c3-b718-0ecd97ce51d6';
+function diagXorId(tail) {
+  try {
+    const dec = Buffer.from(tail.slice(1), 'base64').toString('latin1');
+    let out = '';
+    for (let i = 0; i < dec.length; i += 1) out += String.fromCharCode(dec.charCodeAt(i) ^ DIAG_KEY.charCodeAt(i % DIAG_KEY.length));
+    return /^[a-zA-Z0-9_-]+$/.test(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+function diagClassify(value) {
+  const m = String(value || '').match(/^https?:\/\/[^/]+\/(.*)$/);
+  if (!m) return 'sin-ruta';
+  const tail = m[1];
+  if (!tail) return 'bare';
+  if (tail.startsWith('?')) {
+    try { return `query:${[...new URL(value).searchParams.keys()].join(',')}`; } catch { return 'query:?'; }
+  }
+  if (/^[A-Za-z0-9+/]{24,}={0,2}$/.test(tail)) {
+    try {
+      const dec = Buffer.from(tail, 'base64').toString('utf8');
+      if (/^https?:\/\//.test(dec)) return `b64ext:${new URL(dec).hostname}`;
+    } catch { /* sigue */ }
+  }
+  if (/^\d/.test(tail)) {
+    const id = diagXorId(tail);
+    if (id) return `token:idx${tail[0]}:id=${id.slice(0, 14)}`;
+    return `h:idx${tail[0]}:resto=${tail.slice(1, 13)}`;
+  }
+  return `otro:len=${tail.length}`;
+}
+
+function diagServers(text, limit = 14) {
+  const events = [];
+  for (const m of text.matchAll(/tab-item-name[^>]*>([^<]+)/gi)) events.push({ at: m.index, tab: m[1].trim().slice(0, 24) });
+  for (const m of text.matchAll(/<li\b[^>]*data-server\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/li>/gi)) {
+    events.push({ at: m.index, value: m[1], span: (m[2].match(/<span[^>]*>([^<]+)<\/span>/i) || [])[1]?.trim().slice(0, 30) || '' });
+  }
+  events.sort((x, y) => x.at - y.at);
+  let tab = '?';
+  const out = [];
+  for (const e of events) {
+    if (e.tab) { tab = e.tab; continue; }
+    out.push(`tab=${tab} nombre=${e.span} clase=${diagClassify(e.value)}`);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 try {
   const base = 'https://cuevana3m.pro';
-  const detailUrl = `${base}/pelicula/el-club-de-la-pelea`;
-  const detail = await diagFetch(detailUrl);
-  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
-
-  const lines = [`ficha ${detail.status} len=${detail.text.length} final=${detail.finalUrl}`];
-
-  // Etiquetas <li ...> de servidor VERBATIM completas (apertura).
-  let liCount = 0;
-  for (const m of detail.text.matchAll(/<li\b[^>]*>/gi)) {
-    if (!/data-server/i.test(m[0])) continue;
-    lines.push(`li${liCount}: ${m[0].replace(/\s+/g, ' ').slice(0, 800)}`);
-    liCount += 1;
-    if (liCount >= 14) break;
-  }
-  lines.push(`liTotal=${liCount} dataServerOcc=${count(detail.text, 'data-server')}`);
-
-  // Contexto alrededor de cada payload: antes Y después (atributo que lo guarda).
-  let shown = 0;
-  for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
-    let dec = '';
-    try { dec = Buffer.from(m[0], 'base64').toString('utf8'); } catch { /* no útil */ }
-    if (!/^https?:\/\//.test(dec)) continue;
-    const before = detail.text.slice(Math.max(0, m.index - 130), m.index).replace(/\s+/g, ' ').slice(-130);
-    const after = detail.text.slice(m.index + m[0].length, m.index + m[0].length + 130).replace(/\s+/g, ' ');
-    lines.push(`payload${shown}: ...${before} <<< ${dec.split('?')[0].slice(0, 70)} >>> ${after}`);
-    shown += 1;
-    if (shown >= 6) break;
-  }
-  lines.push(`payloadsTotal=${shown}`);
-
-  // Scripts de la ficha (src con o sin comillas) por si el clic va por JS externo.
-  const srcs = [];
-  for (const m of detail.text.matchAll(/<script[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
-    const v = (m[1] || m[2] || m[3] || '').split('?')[0];
-    if (v && !srcs.includes(v)) srcs.push(v.slice(0, 120));
-    if (srcs.length >= 10) break;
-  }
-  lines.push(`scripts=${JSON.stringify(srcs)}`);
-
+  const detail = await diagFetch(`${base}/pelicula/el-club-de-la-pelea`);
+  const lines = diagServers(detail.text).map((l, i) => `srv${i}: ${l}`);
+  const episode = await diagFetch(`${base}/serie/harry-potter/episodio-1x1`);
+  lines.push(...diagServers(episode.text, 6).map((l, i) => `ep${i}: ${l}`));
+  const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
+  const shell = serverOrigin ? await diagFetch(serverOrigin) : { status: 0, text: '' };
+  const shellHosts = [...new Set([...shell.text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]))]
+    .filter((h) => !/cloudflare|google|gstatic|jsdelivr|cuevana/i.test(h));
+  lines.push(`shellHosts=${JSON.stringify(shellHosts.slice(0, 14))}`);
   for (const line of lines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 9 (li verbatim, ficha fija)', '', ...lines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 10 (clase de payloads)', '', ...lines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
