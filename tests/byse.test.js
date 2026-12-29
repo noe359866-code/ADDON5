@@ -220,3 +220,15 @@ test('si el reto se rechaza no se inventan fuentes', async () => {
   assert.deepEqual(await extractByse(`${EMBED_HOST}/e/${CODE}`, 'https://site.example/x/', { fetchImpl: broken, trace, bysePowBudgetMs: 5000 }), []);
   assert.ok(trace.some((line) => /captcha sin resolver/.test(line)));
 });
+
+test('dos soluciones PoW byse en paralelo no se contaminan (buffers por intento)', async () => {
+  const secuencialA = await solveBysePow('nonce-A', 14, { algorithm: 'byse' });
+  const secuencialB = await solveBysePow('nonce-B', 14, { algorithm: 'byse' });
+  assert.ok(secuencialA && secuencialB);
+  const [parA, parB] = await Promise.all([
+    solveBysePow('nonce-A', 14, { algorithm: 'byse' }),
+    solveBysePow('nonce-B', 14, { algorithm: 'byse' }),
+  ]);
+  assert.equal(parA, secuencialA);
+  assert.equal(parB, secuencialB);
+});

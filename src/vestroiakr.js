@@ -17,8 +17,8 @@
 //   3. El HTML se parsea a enlaces de reproductor con su «odcinek N» /
 //      «sezon K» más cercano.
 //   4. Cada embed se lleva a directo: Byse con `extractByse` y el resto con
-//      `extractHostStream` (FileMoon y compañía). Veev no tiene extractor
-//      público verificado, así que se ignora (nunca se devuelve el embed).
+//      `extractHostStream` (FileMoon, Veev y compañía). Sin medio directo
+//      verificado no se devuelve el embed pelado.
 import { fetchText, USER_AGENT } from './http.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { byseEmbedUrl, extractByse, isByseHost } from './byse.js';
@@ -128,7 +128,7 @@ export function vestroiakrScore(candidate, wanted) {
   if (a === b) score += 25;
   if (wanted?.year && candidate?.year) score += String(wanted.year) === String(candidate.year) ? 20 : -35;
   // Secuelas y remakes: «… 2» solo casa con «… 2».
-  const sequel = (text) => Number(text.match(/\b(?:parte|part|czesc|czesc)?\s*(\d)$/)?.[1] || 0);
+  const sequel = (text) => Number(text.match(/\b(?:parte|part|czesc)?\s*(\d)$/)?.[1] || 0);
   if (sequel(a) !== sequel(b)) score -= 30;
   return score;
 }

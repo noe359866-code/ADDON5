@@ -25,11 +25,19 @@ const INDEX_TTL_MS = 6 * 60 * 60_000;
 const PAGE_URL = /^https?:\/\/(?:www\.)?bajeczki24\.pl\/.+/i;
 const SECTIONS = new Set(['filmy', 'seriale', 'bajki']);
 
-// Índice por proceso: el sitemap son decenas de miles de rutas (~1,4 MB); se
-// guarda solo el pathname para no repetir la descarga en cada título.
-let indexPath = [];
-let indexExpires = 0;
-let indexInflight = null;
+// Índice por proceso y base: el sitemap son decenas de miles de rutas
+// (~1,4 MB); se guarda solo el pathname para no repetir la descarga en cada
+// título. La caché se usa TAMBIÉN con fetchImpl presente: en el add-on
+// resolveStreams inyecta siempre su healthFetch, y condicionar la caché a
+// que falte el fetchImpl la dejaba muerta en producción (descarga completa
+// por título). Los tests aíslan con resetBajeczki24Index().
+const indexCache = new Map();
+const indexInflight = new Map();
+
+export function resetBajeczki24Index() {
+  indexCache.clear();
+  indexInflight.clear();
+}
 
 // El índice NO se aborta cuando el proveedor agota su presupuesto: si el
 // primer título llega con el proceso frío, la descarga del sitemap (una vez
@@ -48,21 +56,20 @@ export function bajeczki24Slug(value) {
   return normalizeName(value).replace(/ /g, '-');
 }
 
-/** Rutas del sitemap (pathnames) con caché en proceso. */
+/** Rutas del sitemap (pathnames) con caché en proceso por base. */
 export async function bajeczki24Index(opts = {}) {
-  if (opts.fetchImpl) return fetchIndex(opts); // pruebas: sin caché compartida
-  if (indexPath.length && indexExpires > Date.now()) return indexPath;
-  if (indexInflight) return indexInflight;
+  const base = bajeczki24Base(opts);
+  const hit = indexCache.get(base);
+  if (hit && hit.expires > Date.now()) return hit.paths;
+  const pending = indexInflight.get(base);
+  if (pending) return pending;
   const work = fetchIndex({ ...opts, signal: idleSignal(), deadlineAt: Date.now() + INDEX_TIMEOUT_MS, trace: undefined })
     .then((paths) => {
-      if (paths.length) {
-        indexPath = paths;
-        indexExpires = Date.now() + INDEX_TTL_MS;
-      }
+      if (paths.length) indexCache.set(base, { paths, expires: Date.now() + INDEX_TTL_MS });
       return paths;
     })
-    .finally(() => { if (indexInflight === work) indexInflight = null; });
-  indexInflight = work;
+    .finally(() => { if (indexInflight.get(base) === work) indexInflight.delete(base); });
+  indexInflight.set(base, work);
   return work;
 }
 
