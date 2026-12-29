@@ -138,7 +138,18 @@ npm start          # http://localhost:7000
 ```
 
 En Stremio, instala `https://<tu-dominio>/manifest.json`. `render.yaml` sigue
-preparado para Render con health check en `/health`. Los enlaces de reproducción
+preparado para Render con health check en `/health`.
+
+El despliegue es automático tras cada push a `main` con las pruebas en verde:
+Beamup se publica desde su workflow y el job **Desplegar en Render** de CI
+dispara el deploy hook del servicio. Para activarlo una sola vez: en Render,
+servicio → **Settings → Deploy Hook**, copia la URL y guárdala como secreto
+`RENDER_DEPLOY_HOOK` en Settings → Secrets and variables → Actions. Sin ese
+secreto el job no toca nada (queda el auto-deploy del panel de Render si lo
+tienes activado). Ojo: si GitHub no arranca los workflows (p. ej. por un
+problema de facturación de la cuenta), no se despliega nada hasta resolverlo;
+al recuperarse, re-ejecuta **Desplegar en Beamup** desde la pestaña Actions
+para publicar lo que falte. Los enlaces de reproducción
 se resuelven al consultar el add-on; no se almacenan videos en este repositorio.
 
 Con Docker (Fly.io, Railway, Cloud Run…): `docker build -f Dockerfile.example -t raptor .`

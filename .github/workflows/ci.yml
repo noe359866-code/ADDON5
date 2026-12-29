@@ -37,3 +37,27 @@ jobs:
 
       - name: Manifiesto válido
         run: node -e "const m=JSON.parse(require('fs').readFileSync('manifest.json','utf8')); if(!m.resources.includes('stream')) throw new Error('sin recurso stream'); if(m.catalogs.length) throw new Error('el add-on no debe tener catálogos'); console.log('manifest ok:', m.id)"
+
+  deploy-render:
+    name: Desplegar en Render
+    needs: verify
+    # Solo con pushes a main (en PRs no hay nada que desplegar) y tras pasar
+    # las pruebas. Beamup ya se despliega solo desde su workflow; esto cubre
+    # Render sin depender del interruptor de auto-deploy del panel: basta un
+    # deploy hook en el secreto RENDER_DEPLOY_HOOK (Render → servicio →
+    # Settings → Deploy Hook). Sin el secreto, el job termina en verde sin
+    # tocar nada (quedan el auto-deploy del panel, si está activado, o el
+    # despliegue manual).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Disparar el deploy hook de Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::notice::Sin RENDER_DEPLOY_HOOK: Render no se redespliega desde CI. Crea el hook en Render (servicio → Settings → Deploy Hook) y guárdalo como secreto RENDER_DEPLOY_HOOK para que cada push a main lo redespliegue solo. Beamup sí se despliega desde su workflow."
+            exit 0
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK" -o /dev/null -w 'deploy hook de Render: HTTP %{http_code}\n'
