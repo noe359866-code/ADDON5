@@ -80,7 +80,11 @@ async function fetchPageUrl(name, year, wantSeries, opts) {
     const isSeries = anchor.href.includes('/serie/');
     if (!isSeries && !anchor.href.includes('/pelicula/')) continue;
     const titleMatch = anchor.inner.match(/item-detail[^>]*>[\s\S]*?<p[^>]*>([^<]+)/i);
-    const title = titleMatch ? plain(titleMatch[1]) : anchor.text;
+    // Respaldo: tarjetas solo con miniatura (el título va en el «alt»).
+    const altMatch = anchor.inner.match(/\balt\s*=\s*["']([^"']+)["']/i);
+    const title = (titleMatch ? plain(titleMatch[1]) : '')
+      || (altMatch ? plain(altMatch[1]).replace(/^pel[ií]cula\s+/i, '') : '')
+      || anchor.text;
     const yearMatch = anchor.inner.match(/class="[^"]*year[^"]*"[^>]*>([^<]*)/i);
     const yearText = yearMatch ? plain(yearMatch[1]) : (anchor.text.match(/\d{4}/)?.[0] || '');
     candidates.push({ href: anchor.href, title, year: yearText, isSeries });

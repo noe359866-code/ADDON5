@@ -182,6 +182,27 @@ test('Cuevana3K: el dominio nuevo cuevana3m.pro también resuelve el token Hyper
   assert.ok(mine.some((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8'), JSON.stringify(mine));
 });
 
+test('Cuevana3K: tarjeta solo con miniatura (título en el alt) también casa', async () => {
+  const token = hyperToken('2', 'fmTokenAlt');
+  const master = 'https://cdnfm.example/hls/m/master.m3u8';
+  const { fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'cuevana3k.pro/explorar': `<a class="movie-item" href="https://cuevana3m.pro/pelicula/fight-club"><img alt="película Fight Club"><span class="year">1999</span></a>`,
+    'cuevana3m.pro/pelicula/fight-club': `
+      <ul class="tabs-video">
+        <li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
+          <li data-server="https://cuevana3m.pro/?token=${token}">Hyper</li>
+        </ul></li>
+      </ul>`,
+    'filemoon.sx/d/fmTokenAlt': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnfm.example/hls/m/master.m3u8': MASTER,
+  });
+
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana3k'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Cuevana3K'));
+  assert.ok(mine.some((s) => s.url === 'https://cdnfm.example/hls/m/high.m3u8'), JSON.stringify(mine));
+});
+
 test('Cuevana3K serie: resuelve la página del episodio S01E01', async () => {
   const { fetchImpl } = mock({
     'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
