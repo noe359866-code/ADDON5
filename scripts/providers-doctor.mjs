@@ -303,16 +303,17 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v21: bodies de los shells y variantes de s= para data.stream --
+// --- Diagnóstico Embed69 v22: pv en las URLs de task, origen de t.slug --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
 const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
+const diagParams = (url) => { try { return [...new URL(url).searchParams.keys()].join(',') || '-'; } catch { return '?'; } };
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, cookie, follow = false, extra = {} } = {}) {
+async function diagRaw(url, { referer, cookie, follow = false } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
@@ -322,7 +323,6 @@ async function diagRaw(url, { referer, cookie, follow = false, extra = {} } = {}
         ...(referer ? { referer } : {}),
         ...(cookie ? { cookie } : {}),
         accept: 'text/html,application/xhtml+xml,application/json,*/*',
-        ...extra,
       },
       redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
@@ -340,8 +340,8 @@ function apiCheck(label, text) {
     const j = JSON.parse(text);
     const d = j.data || {};
     const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    diagPush(`DIAG21 ${label}: dataKeys=${JSON.stringify(Object.keys(d).slice(0, 16))} stream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
-  } catch { diagPush(`DIAG21 ${label}: noJson len=${text.length}`); }
+    diagPush(`DIAG22 ${label}: dataKeys=${JSON.stringify(Object.keys(d).slice(0, 16))} stream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
+  } catch { diagPush(`DIAG22 ${label}: noJson len=${text.length}`); }
 }
 
 try {
@@ -356,27 +356,36 @@ try {
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
   if (vh) {
-    const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
-    const bodyIdx = shell.text.indexOf('<body');
-    diagPush(`DIAG21 vidhigh body=${JSON.stringify(diagMask(shell.text.slice(bodyIdx)).slice(0, 850))}`);
-    const code = new URL(vh.url).pathname.replace('/', '');
-    const bare = code.startsWith('e') ? code.slice(1) : code;
-    apiCheck('vidhigh s=bare', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(bare)}`, { referer: vh.url })).text);
-    apiCheck('vidhigh s=code refPaginax', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: pageUrl })).text);
-    apiCheck('vidhigh s=code secFetch', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url, extra: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'sec-fetch-site': 'same-origin' } })).text);
+    diagPush(`DIAG22 vidhigh taskParams=${diagParams(vh.url)}`);
+    const vUrl = new URL(vh.url);
+    const pop = vUrl.pathname.split('/').filter(Boolean).pop() || '';
+    const pv = vUrl.searchParams.get('pv');
+    if (pv) {
+      apiCheck('vidhigh con pv real', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(pop)}&pv=${encodeURIComponent(pv)}`, { referer: vh.url })).text);
+    } else {
+      diagPush('DIAG22 vidhigh sin pv en la URL de task');
+    }
+    const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
+    const slugHits = [...bundle.text.matchAll(/slug/g)].slice(0, 3).map((m) => m.index);
+    slugHits.forEach((si, i) => diagPush(`DIAG22 vidhigh slug#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 180), si + 160)).slice(0, 340))}`));
   }
 
   if (sw) {
+    diagPush(`DIAG22 hglink taskParams=${diagParams(sw.url)}`);
     const vib = sw.url.replace('hglink.to', 'vibuxer.com');
+    diagPush(`DIAG22 vibuxer urlParams=${diagParams(vib)}`);
     const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
-    const bodyIdx = shell.text.indexOf('<body');
-    diagPush(`DIAG21 vibuxer body=${JSON.stringify(diagMask(shell.text.slice(bodyIdx)).slice(0, 850))}`);
-    const code = new URL(vib).pathname.split('/').filter(Boolean).pop() || '';
-    apiCheck('vibuxer s=code refPaginax', (await diagRaw(`https://filesunny-play.com/api/stream?s=${encodeURIComponent(code)}`, { referer: pageUrl })).text);
-    apiCheck('vibuxer s=tphd refPaginax', (await diagRaw(`https://filesunny-play.com/api/stream?s=tphd`, { referer: pageUrl })).text);
+    const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
+    if (idxSrc) {
+      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
+      const slugHits = [...bundle.text.matchAll(/slug/g)].slice(0, 3).map((m) => m.index);
+      slugHits.forEach((si, i) => diagPush(`DIAG22 vibuxer slug#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 180), si + 160)).slice(0, 340))}`));
+      const pvHits = [...bundle.text.matchAll(/\$o\(/g)].slice(0, 2).map((m) => m.index);
+      pvHits.forEach((si, i) => diagPush(`DIAG22 vibuxer pvCall#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 160), si + 160)).slice(0, 320))}`));
+    }
   }
 } catch (error) {
-  diagPush(`DIAG21 error: ${error?.message || error}`);
+  diagPush(`DIAG22 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
