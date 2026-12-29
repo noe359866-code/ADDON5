@@ -29,6 +29,7 @@ async function get(url, init = {}) {
 }
 
 const out = [];
+let printed = 0;
 const log = (...parts) => { out.push(parts.join(' ')); };
 
 // ── 1) Docchi ───────────────────────────────────────────────────────────────
@@ -164,7 +165,7 @@ async function probeAnimeHeaven() {
     log(`- referencias gate.php: ${hrefs.join(' | ') || 'ninguna'}`, '');
     return;
   }
-  const animeId = link.substringAfter('anime.php?');
+  const animeId = link.includes('anime.php?') ? link.split('anime.php?')[1] : '';
   const gateRes = await get(`https://animeheaven.me/gate.php?key=${gate}&anime=${animeId}`, {
     headers: { Cookie: `key=${gate}`, Referer: `https://animeheaven.me/anime.php?${animeId}` },
   });
@@ -204,14 +205,16 @@ async function probeSubDub() {
   log('');
 }
 
-await probeDocchi();
-await probeTioAnime();
-await probeAnimeAv1();
-await probeLatanime();
-await probeAnimeHeaven();
-await probeSubDub();
+for (const probe of [probeDocchi, probeTioAnime, probeAnimeAv1, probeLatanime, probeAnimeHeaven, probeSubDub]) {
+  try {
+    await probe();
+  } catch (error) {
+    log(`- ERROR en ${probe.name}: ${String(error?.message || error).slice(0, 200)}`, '');
+  }
+  console.log(out.slice(printed).join('\n'));
+  printed = out.length;
+}
 
 const report = out.join('\n');
-console.log(report);
 const { writeFileSync } = await import('node:fs');
 writeFileSync(process.env.REPORTE_FILE || 'reporte-anime3.md', report);
