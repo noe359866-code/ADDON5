@@ -303,25 +303,20 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v25: claves del payload (¿pv?) y variantes de headers --
+// --- Diagnóstico Embed69 v26: ¿ids muertos o IP filtrada? (estreno reciente y rail /f/) --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
-const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, extra = {} } = {}) {
+async function diagRaw(url, { referer } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const res = await fetch(url, {
-      headers: {
-        'user-agent': UA,
-        ...(referer ? { referer } : {}),
-        ...extra,
-      },
+      headers: { 'user-agent': UA, ...(referer ? { referer } : {}), accept: 'application/json,text/html,*/*' },
       redirect: 'follow',
       signal: ctrl.signal,
     });
@@ -333,56 +328,47 @@ async function diagRaw(url, { referer, extra = {} } = {}) {
   }
 }
 
-function apiCheck(label, text) {
+async function apiCheck(label, url, referer) {
+  const r = await diagRaw(url, { referer });
   try {
-    const j = JSON.parse(text);
+    const j = JSON.parse(r.text);
     const d = j.data || {};
     const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    diagPush(`DIAG25 ${label}: len=${text.length} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
-  } catch { diagPush(`DIAG25 ${label}: noJson len=${text.length}`); }
+    const hlsHost = streamKeys && d.stream.hls ? diagHostOf(d.stream.hls) : '-';
+    diagPush(`DIAG26 ${label}: status=${r.status} len=${r.text.length} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'} hlsHost=${hlsHost}`);
+  } catch { diagPush(`DIAG26 ${label}: status=${r.status} noJson len=${r.text.length}`); }
 }
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
 
-  const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
-  const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-  if (page?.ok) {
-    const raw = e69.extractEmbed69Payload(page.text);
-    const items = Array.isArray(raw) ? raw : Object.values(raw || {});
-    const key = e69.deriveEmbed69Key(page.text, Date.now() + 8000);
-    const tasks = e69.collectEmbed69Embeds(items, key);
-    const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
-    const shape = (o, depth = 0) => {
-      if (Array.isArray(o)) return `arr(${o.length})`;
-      if (o && typeof o === 'object') return `{${Object.keys(o).slice(0, 14).join(',')}}`;
-      if (typeof o === 'string') return `str(len${o.length})`;
-      return typeof o;
-    };
-    diagPush(`DIAG25 itemKeys=${JSON.stringify(items.map((it) => Object.keys(it || {})))}`);
-    for (const it of items) {
-      const embeds = Array.isArray(it?.sortedEmbeds) ? it.sortedEmbeds : [];
-      diagPush(`DIAG25 lang=${it?.video_language} embedsShape=${JSON.stringify(embeds.slice(0, 3).map((e) => shape(e)))}`);
-      for (const e of embeds) {
-        const extras = Object.entries(e || {}).filter(([k]) => !['link', 'servername'].includes(k)).map(([k, v]) => `${k}:${shape(v)}`);
-        if (extras.length) diagPush(`DIAG25 embedExtra(${e?.servername})=${JSON.stringify(extras)}`);
+  const tasksOf = async (pageUrl) => {
+    const pg = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
+    if (!pg?.ok) return null;
+    const raw = e69.extractEmbed69Payload(pg.text);
+    return e69.collectEmbed69Embeds(Array.isArray(raw) ? raw : Object.values(raw || {}), e69.deriveEmbed69Key(pg.text, Date.now() + 8000));
+  };
+
+  const probePage = async (label, pageUrl) => {
+    const tasks = await tasksOf(pageUrl);
+    diagPush(`DIAG26 ${label}: tasks=${tasks?.length ?? 'sin-pagina'}`);
+    if (!tasks) return;
+    for (const t of tasks) {
+      const host = diagHostOf(t.url);
+      if (host.includes('vidhigh')) {
+        const code = new URL(t.url).pathname.split('/').filter(Boolean).pop() || '';
+        await apiCheck(`${label} vidhigh(codeLen${code.length})`, `https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, t.url);
+      } else if (host.includes('voe') || host.includes('hglink')) {
+        diagPush(`DIAG26 ${label} ${t.server}/${host}: (no probado en v26)`);
       }
     }
-    const pvIdxs = [...page.text.matchAll(/pv/g)].slice(0, 3).map((m) => m.index);
-    pvIdxs.forEach((pi, i) => diagPush(`DIAG25 pagePv#${i}=${JSON.stringify(diagMask(page.text.slice(Math.max(0, pi - 90), pi + 140)).slice(0, 230))}`));
+  };
 
-    if (vh) {
-      const code = new URL(vh.url).pathname.split('/').filter(Boolean).pop() || '';
-      const base = `https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`;
-      apiCheck('xhr', (await diagRaw(base, { referer: vh.url, extra: { 'x-requested-with': 'XMLHttpRequest', accept: 'application/json' } })).text);
-      apiCheck('acceptJsonSolo', (await diagRaw(base, { referer: vh.url, extra: { accept: 'application/json' } })).text);
-    }
-  } else {
-    diagPush('DIAG25 vidurl sin respuesta');
-  }
+  await probePage('peli-estreno', 'https://pelispedia.mov/vidurl/tt7841954/');
+  await probePage('embed69-f', 'https://embed69.org/f/tt0137523/');
 } catch (error) {
-  diagPush(`DIAG25 error: ${error?.message || error}`);
+  diagPush(`DIAG26 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
