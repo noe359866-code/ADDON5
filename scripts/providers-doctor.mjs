@@ -146,6 +146,8 @@ const LINKS = [
   ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['moviebox', 'https://movieboxonline.net'],
   ['moviebox-api', 'https://h5-api.aoneroom.com', 'api'],
+  // Cuevana3K se mudó de cuevana3k.pro a cuevana3m.pro (2026-12); el
+  // proveedor acepta ambos dominios en URLs propias y en el token Hyper.
   ['cuevana3k', 'https://cuevana3m.pro'],
   ['homecine', 'https://www3.homecine.to'],
   ['vidsrc', 'https://vidsrcme.ru'],
@@ -196,6 +198,8 @@ const LINKS = [
   ['pelisforte', 'https://www2.pelisforte.se'],
   ['seriesflix', 'https://seriesflix.buzz'],
   ['pelisflix', 'https://pelisflix.biz'],
+  // cuevana2.run expiró y quedó aparcado; .biz es el espejo conocido
+  // (sin respuesta desde IPs de centro de datos en la pasada 2026-12-28).
   ['cuevana2', 'https://cuevana2.biz'],
   ['netmirror', 'https://netmirror.ltd'],
   ['netmirror-film', 'https://netmirror.film'],
