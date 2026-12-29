@@ -1,0 +1,32 @@
+name: Sonda temporal de anime 3
+
+# Tercera pasada: cadena de Docchi con un anime con episodios, hosts de
+# tioanime/animeav1/latanime por sus selectores reales, AnimeHeaven (en) y
+# SubDubAnime (hi) de punta a punta.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'arena/5cf92886-addon5'
+    paths:
+      - 'scripts/probe-anime3-tmp.mjs'
+      - '.github/workflows/probe-anime3-tmp.yml'
+
+jobs:
+  sonda3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPORTE_FILE: reporte-anime3.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sonda de cadenas
+        run: |
+          set -o pipefail
+          node scripts/probe-anime3-tmp.mjs 2>&1 | tee reporte-anime3.md
+      - name: Anotar reporte en el check run
+        if: always()
+        run: node scripts/annotate.mjs
