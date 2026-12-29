@@ -8,7 +8,7 @@ import { resolveFrameXTV } from '../src/framextv.js';
 import { resolveKaizoku } from '../src/kaizoku.js';
 import { resolveMapple } from '../src/mapple.js';
 import { resolveVidSrc } from '../src/vidsrc.js';
-import { resolveCuevana3K } from '../src/cuevana3k.js';
+import { resolveCuevana } from '../src/cuevana.js';
 import { resolveHomeCine } from '../src/homecine.js';
 import { extractCyneva } from '../src/cyneva.js';
 import { resolveVixsrc, parseVixsrcEmbed, buildVixsrcMasterUrl } from '../src/vixsrc.js';
@@ -39,12 +39,12 @@ test('extractores directos devuelven [] sin red (nunca el embed externo)', async
   assert.deepEqual(await resolveVimeus('movie', 'tt0137523', { fetchImpl: sinRed }), []);
 });
 
-test('Cuevana3K con solo servidor externo (?v=): no lo entrega', async () => {
+test('Cuevana con solo servidor externo (?v=): no lo entrega', async () => {
   const vParam = Buffer.from('https://vidlink.pro/movie/550', 'utf8').toString('base64');
   const html = `<ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
     <li data-server="https://cuevana3k.pro/?v=${vParam}">VidLink</li></ul></li></ul>`;
   const fetchImpl = async () => new Response(html, { headers: { 'content-type': 'text/html' } });
-  const out = await resolveCuevana3K('movie', 'https://cuevana3k.pro/pelicula/test-film', { fetchImpl });
+  const out = await resolveCuevana('movie', 'https://cuevana3k.pro/pelicula/test-film', { fetchImpl });
   assert.deepEqual(out, []);
 });
 

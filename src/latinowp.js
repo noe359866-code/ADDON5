@@ -67,15 +67,6 @@ export const LATINOWP_SITES = {
     extract: 'optns',
     defaultLang: 'Latino',
   },
-  // Next.js: los servidores viven en el JSON embebido, no en el HTML.
-  cuevana2: {
-    label: 'Cuevana2',
-    brand: 'Cuevana2',
-    bases: ['https://www.cuevana2.run', 'https://cuevana2.biz'],
-    search: '/search?q=',
-    extract: 'next',
-    defaultLang: 'Latino',
-  },
 };
 
 /** Dominios (o bases) de un sitio, con override por entorno `SITIO_BASE`. */
@@ -267,7 +258,7 @@ function collectNextEmbeds(node, hint, out, depth = 0) {
   }
 }
 
-/** Servidores del JSON de una ficha Next.js (Cuevana2). */
+/** Servidores escondidos en el JSON de una ficha (respaldo genérico). */
 export function nextJsonEmbeds(html) {
   const out = [];
   const seen = new Set();
@@ -283,7 +274,6 @@ const EXTRACTORS = {
   cine24h: cine24hEmbeds,
   pelisforte: pelisforteEmbeds,
   optns: optnsBxEmbeds,
-  next: nextJsonEmbeds,
 };
 
 /** Embeds de una ficha según el perfil del sitio (con respaldo genérico). */
@@ -498,4 +488,3 @@ export const resolveCine24h = latinowpProvider('cine24h');
 export const resolvePelisForte = latinowpProvider('pelisforte');
 export const resolveSeriesFlix = latinowpProvider('seriesflix');
 export const resolvePelisFlix = latinowpProvider('pelisflix');
-export const resolveCuevana2 = latinowpProvider('cuevana2');

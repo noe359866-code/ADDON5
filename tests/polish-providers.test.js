@@ -9,7 +9,7 @@ import { resolveStreams } from '../src/resolve.js';
 import {
   parseVestroiakrPost, pickVestroiakrEmbeds, pickVestroiakrPost, isVestroiakrEmbed, vestroiakrScore, vestroiakrSearch, resolveVestroiakr,
 } from '../src/vestroiakr.js';
-import { bajeczki24Candidates, bajeczki24Slug, matchBajeczki24Path, resolveBajeczki24 } from '../src/bajeczki24.js';
+import { bajeczki24Candidates, bajeczki24Slug, matchBajeczki24Path, resetBajeczki24Index, resolveBajeczki24 } from '../src/bajeczki24.js';
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const html = (value) => new Response(value, { status: 200, headers: { 'content-type': 'text/html' } });
@@ -212,6 +212,7 @@ const SITEMAP_0 = `<?xml version="1.0" encoding="UTF-8"?><urlset>
 const PAGE_KEVIN = `<html><body><h1>Kevin sam w domu</h1><iframe src="https://bysewihe.com/e/do3q5bsgnfpr"></iframe></body></html>`;
 
 function bajeczkiMock(pages = {}) {
+  resetBajeczki24Index(); // el índice se cachea por proceso: cada mock parte de frío
   const calls = [];
   const byse = byseHandler(calls);
   const fetchImpl = async (input, init) => {
@@ -293,4 +294,13 @@ test('los dos proveedores están registrados y corren aislados por resolveStream
   });
   assert.equal(streams.length, 1);
   assert.match(streams[0].name, /Vestroia/);
+});
+
+test('Bajeczki24: el sitemap se descarga una sola vez por proceso (caché por base)', async () => {
+  const mock = bajeczkiMock();
+  const first = await resolveBajeczki24('movie', 'tt0099785', { fetchImpl: mock.fetchImpl });
+  const second = await resolveBajeczki24('movie', 'tt0099785', { fetchImpl: mock.fetchImpl });
+  assert.equal(first.length, 1);
+  assert.equal(second.length, 1);
+  assert.equal(mock.calls.filter((c) => c.url === `${BAJECZKI}/sitemap-index.xml`).length, 1);
 });

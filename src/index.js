@@ -20,7 +20,7 @@ import { Readable } from 'node:stream';
 import { normalizeHaloMode } from './presentation.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import manifest from '../manifest.json' with { type: 'json' };
-import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './resolve.js';
+import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, PROVIDER_ALIASES } from './resolve.js';
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { serveKaizokuHls } from './kaizoku-hls.js';
@@ -526,8 +526,12 @@ export function createApp(options = {}) {
       // primarios) y es estricta: también descarta el primario si no se pidió. Sin
       // selección válida manda la lista del servidor (extras + primario).
       const queryProviders = parseProvidersValue(req.query?.providers || '');
-      const wantedProviders = queryProviders.length ? queryProviders
+      const wantedRaw = queryProviders.length ? queryProviders
         : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
+      // Nombres legados de configuraciones guardadas (cuevana3k → cuevana).
+      const wantedProviders = Array.isArray(wantedRaw)
+        ? wantedRaw.map((name) => PROVIDER_ALIASES[name] || name)
+        : wantedRaw;
       if (Array.isArray(wantedProviders) && wantedProviders.length) {
         const availableProviders = [...providerList, ...CONDITIONAL_PROVIDERS.filter((name) => !providerList.includes(name))];
         const universe = [...availableProviders, ...PRIMARY_PROVIDER_IDS];

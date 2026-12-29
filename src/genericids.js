@@ -3,7 +3,7 @@
 // `:temporada:episodio` que Stremio añade a las series. Las URLs de sitio se
 // parsean en cada proveedor (cada uno con su propio patrón).
 
-const TMDB_PREFIX = /^(?:tmdb|4movie|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox3k|homecine|vidsrc|vidlink|unlimplay|cinejoy|kaizoku|framextv|mapple|moanatv|bikiniflix|movienerds|vixsrc|vidprime|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|netmirror):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,10})$/i;
+const TMDB_PREFIX = /^(?:tmdb|4movie|cinemaos|svstream|cyneva|movy|cinesrc|1flow|oneflow|sevenmovies|7movies|moviebox3k|homecine|vidsrc|vidlink|unlimplay|cinejoy|kaizoku|framextv|mapple|moanatv|bikiniflix|movienerds|vixsrc|vidprime|candlestream|poseidonhd|lamovie|pelispanda|hdplay4u|moviemaster|pelisplushd|repelis24|entrepeliculas|megadede|cinecalidad|pelis182|hackstore|vimeus|netmirror|vidfast|superembed|hdhub4u|4khdhub):(?:(?:movie|tv|series|show|tmdb):)?(\d{1,10})$/i;
 const SITE_TMDB_URL = /^https?:\/\/(?:www\.)?4movie\.in\/(?:movie|tv|embed(?:\/(?:movie|tv))?)\/(\d{1,10})(?:[/?#]|$)/i;
 
 /**
@@ -31,7 +31,7 @@ export function parseGenericId(rawId, type) {
 }
 
 /**
- * Variante para proveedores extra con prefijo propio («cuevana3k:tt…»,
+ * Variante para proveedores extra con prefijo propio («cuevana:tt…»,
  * «vidsrc:550», «2embed:tt…:1:2»): quita el prefijo si está, acepta IMDb o
  * TMDb numérico (también vía los alias de parseGenericId) y, solo cuando
  * venía con el prefijo, un slug propio sin espacios ni «:» (un slug pelado

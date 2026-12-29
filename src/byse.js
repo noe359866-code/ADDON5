@@ -106,12 +106,13 @@ function mul(value, factor) {
   return Math.imul(value, factor) >>> 0;
 }
 
-// Buffers reutilizados: el reto son ~65 000 hashes y cada allocación se nota
-// (una versión con Buffer.from/new Uint32Array por intento tardaba 4,8 s con
-// 16 bits; con buffers fijos baja a ~1,5 s).
-const powTable = new Uint32Array(BLOCKS);
-const powState = new Uint32Array(4);
-const powWords = new Uint32Array(8);
+// Buffers por solución: se crean una vez por intento y se reutilizan en sus
+// ~65 000 hashes. NUNCA de módulo: solveBysePow cede el hilo cada 2048
+// intentos, y dos proveedores (Vestroia + Bajeczki24) resolviendo a la vez
+// compartirían estado y se devolverían soluciones falsas el uno al otro.
+function freshPowBuffers() {
+  return { state: new Uint32Array(4), table: new Uint32Array(BLOCKS), words: new Uint32Array(8) };
+}
 
 function mixInto(state) {
   state[0] = (state[0] + state[1]) >>> 0;
@@ -125,9 +126,8 @@ function mixInto(state) {
 }
 
 /** Hash propio del bundle `pow-*.js` de Byse (no es SHA-256). */
-function byseDigest(input) {
-  const state = powState;
-  const table = powTable;
+function byseDigest(input, buffers = freshPowBuffers()) {
+  const { state, table } = buffers;
   state[0] = 1779033703; state[1] = 3144134277; state[2] = 1013904242; state[3] = 2773480762;
   for (let i = 0; i < input.length; i += 1) {
     state[0] = (state[0] + (input.charCodeAt(i) & 255)) >>> 0;
@@ -149,7 +149,7 @@ function byseDigest(input) {
       mixInto(state);
     }
   }
-  const words = powWords;
+  const { words } = buffers;
   const width = BLOCKS / 8;
   for (let i = 0; i < 8; i += 1) {
     mixInto(state);
@@ -185,10 +185,7 @@ function sha256LeadingZeroBits(input) {
   return total;
 }
 
-const POW_HASHES = {
-  byse: (input) => zeroBits(byseDigest(input)),
-  sha256: sha256LeadingZeroBits,
-};
+
 
 /**
  * Solución del reto: el contador cuyo hash tiene `difficulty` bits a cero.
@@ -196,7 +193,8 @@ const POW_HASHES = {
  * event loop varios segundos dejaría sin responder a los demás clientes.
  */
 export async function solveBysePow(nonce, difficulty, { budgetMs = POW_DEFAULT_BUDGET, signal, algorithm = 'byse' } = {}) {
-  const leading = POW_HASHES[algorithm] || POW_HASHES.byse;
+  const buffers = algorithm === 'sha256' ? null : freshPowBuffers();
+  const leading = buffers ? (input) => zeroBits(byseDigest(input, buffers)) : sha256LeadingZeroBits;
   const prefix = `${nonce}:`;
   const startedAt = Date.now();
   const bits = Math.max(0, Number(difficulty) || 0);

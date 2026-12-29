@@ -8,7 +8,7 @@ import {
   resolveHlsMaster,
   extractHostStream,
 } from '../src/hostextract.js';
-import { decodeHyperToken as decodeCuevana3KToken } from '../src/cuevana3k.js';
+import { decodeHyperToken as decodeCuevana3KToken } from '../src/cuevana.js';
 
 function html(body, status = 200) {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });

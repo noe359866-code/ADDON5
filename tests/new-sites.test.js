@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCuevanaS3, parseCuevanaS3Target } from '../src/cuevanas3.js';
 import { resolvePelisJuanita, parsePelisJuanitaTarget } from '../src/pelisjuanita.js';
 import { CONDITIONAL_PROVIDERS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
@@ -39,40 +38,14 @@ function cinemeta(name, year, tmdb) {
   return json({ meta: { name, releaseInfo: String(year), moviedb_id: String(tmdb) } });
 }
 
-test('CuevanaS3 y PelisJuanita son condicionales y sus IDs/URLs se enrutan', () => {
-  assert.equal(EXTRA_PROVIDERS.cuevanas3, resolveCuevanaS3);
+test('PelisJuanita es condicional y sus IDs/URLs se enrutan', () => {
   assert.equal(EXTRA_PROVIDERS.pelisjuanita, resolvePelisJuanita);
-  assert.ok(CONDITIONAL_PROVIDERS.includes('cuevanas3'));
   assert.ok(CONDITIONAL_PROVIDERS.includes('pelisjuanita'));
-  assert.equal(parseTarget('movie', 'cuevanas3:tt0137523').site, 'cuevanas3');
-  assert.equal(parseTarget('movie', 'https://cuevanas3.pro/peliculas/clayface-2026').slug, 'clayface-2026');
   assert.equal(parseTarget('series', 'pelisjuanita:tt0903747:1:1').episode, 1);
   assert.equal(parseTarget('series', 'https://pelisjuanita.org/serie/breaking-bad-2008/1x2').episode, 2);
-  assert.equal(parseCuevanaS3Target('https://cuevana3k.pro/peliculas/clayface-2026', 'movie'), null);
   assert.equal(parsePelisJuanitaTarget('https://pelisjuanita.im/pelicula/clayface-2026', 'movie'), null);
 });
 
-test('CuevanaS3: wp-api busca, filtra dual y no entrega player.php/VideoApp', async () => {
-  const { calls, fetchImpl } = mock({
-    'cuevanas3.pro/wp-api/v1/search': () => json({ data: { posts: [
-      { _id: 75180, title: 'Clayface (2026)', original_title: 'Clayface', slug: 'clayface-2026', type: 'movies', release_date: '2026-10-19' },
-    ] } }),
-    'cuevanas3.pro/wp-api/v1/player': () => json({ data: { embeds: [
-      { url: 'https://hlswish.com/e/csLat', lang: 'latino - inglés', language: 'Latino - Inglés', quality: 'Dual 1080p' },
-      { url: 'https://cuevanas3.pro/player.php?t=abc&server=vimeos', lang: 'latino - inglés' },
-      { url: 'https://videoapp.mov/e/movie/1400940', lang: 'latino - inglés' },
-      { url: 'https://hlswish.com/e/csSub', lang: 'subtitulado' },
-    ] } }),
-    'hlswish.com/e/csLat': () => player('https://cdncs.example/hls/master.m3u8'),
-    'cdncs.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
-    'cdncs.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
-  });
-  const streams = await resolveCuevanaS3('movie', 'cuevanas3:clayface-2026', { fetchImpl });
-  assert.equal(streams.length, 1, JSON.stringify(streams));
-  assert.equal(streams[0].url, 'https://cdncs.example/hls/high.m3u8');
-  assert.match(streams[0].name, /CuevanaS3/);
-  assert.ok(!calls.some(({ url }) => /player\.php|videoapp|csSub/.test(url.href)));
-});
 
 test('PelisJuanita: search → content → player_url extrae HLS', async () => {
   const { calls, fetchImpl } = mock({
@@ -95,39 +68,6 @@ test('PelisJuanita: search → content → player_url extrae HLS', async () => {
   assert.ok(calls.some(({ url }) => url.pathname === '/api/rest/v1/content/movie/clayface-2026'));
 });
 
-test('CuevanaS3: slug y URL de serie usan /single y episodio exacto; sólo HLS/MP4', async () => {
-  const movie = mock({
-    'cuevanas3.pro/wp-api/v1/single/movies': () => json({ data: {
-      _id: 75180, title: 'Clayface (2026)', slug: 'clayface-2026', type: 'movies', release_date: '2026-10-19',
-    } }),
-    'cuevanas3.pro/wp-api/v1/player': () => json({ data: { embeds: [
-      { url: 'https://cdncs.example/movie.mp4', lang: 'latino', quality: '1080p' },
-      { url: 'https://cdncs.example/movie.mkv', lang: 'latino', quality: '1080p' },
-    ] } }),
-  });
-  const movieStreams = await resolveCuevanaS3('movie', 'https://cuevanas3.pro/peliculas/clayface-2026', { fetchImpl: movie.fetchImpl });
-  assert.deepEqual(movieStreams.map((stream) => stream.url), ['https://cdncs.example/movie.mp4']);
-  assert.ok(movie.calls.some(({ url }) => url.pathname === '/wp-api/v1/single/movies'));
-  assert.ok(!movie.calls.some(({ url }) => url.pathname === '/wp-api/v1/search'));
-
-  const series = mock({
-    'cuevanas3.pro/wp-api/v1/single/tvshows': () => json({ data: {
-      _id: 51, title: 'Breaking Bad (2008)', slug: 'breaking-bad-2008', type: 'tvshows', release_date: '2008-01-20',
-    } }),
-    'cuevanas3.pro/wp-api/v1/single/episodes/list': () => json({ data: { posts: [
-      { _id: 520, season_number: 1, episode_number: 1 },
-      { _id: 522, season_number: 1, episode_number: 2 },
-    ] } }),
-    'cuevanas3.pro/wp-api/v1/player': (url) => json({ data: { embeds: url.searchParams.get('postId') === '522'
-      ? [{ url: 'https://cdncs.example/episode.m3u8', lang: 'latino', quality: '720p' }]
-      : [{ url: 'https://cdncs.example/wrong.m3u8', lang: 'latino' }] } }),
-  });
-  const seriesStreams = await resolveCuevanaS3('series', 'https://cuevanas3.pro/serie/breaking-bad-2008/1x2', { fetchImpl: series.fetchImpl });
-  assert.deepEqual(seriesStreams.map((stream) => stream.url), ['https://cdncs.example/episode.m3u8']);
-  assert.match(seriesStreams[0].title, /S01E02/);
-  assert.ok(series.calls.some(({ url }) => url.searchParams.get('postId') === '522'));
-  assert.ok(!series.calls.some(({ url }) => url.searchParams.get('postId') === '520'));
-});
 
 test('PelisJuanita: un player_url directo se entrega sin convertirlo en embed', async () => {
   const { calls, fetchImpl } = mock({

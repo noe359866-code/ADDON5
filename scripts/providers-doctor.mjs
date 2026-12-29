@@ -7,6 +7,15 @@
 //   npm run doctor -- tt0944947:1:1     → episodio
 //   npm run doctor -- tt0137523 movy    → solo ese proveedor
 //
+// Nota (familia Embed69, 2026-12-28): el API sunny de VidHigh/StreamWish
+// retiene data.stream a IPs de datacenter, así que entrepeliculas/megadede/
+// flixlatam/pelispedia pueden dar 0 aquí aun con la cadena correcta hasta
+// la extracción; ver docs/auditoria-embed69.md §6.
+// La cadena llega hasta /api/stream (pelispedia: búsqueda en /search?s=,
+// identidad por slug/año y año de ficha desde <title>/enlace /year/);
+// el 0 esperado aquí es la retención del API, no un
+// fallo de la cadena. Los espejos VidHigh solo se insisten tras error.
+//
 // Habla con las webs reales: necesita salida a internet. No forma parte de
 // las pruebas (`npm test`), que nunca tocan la red.
 import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, providerIdHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
@@ -146,7 +155,13 @@ const LINKS = [
   ['vidzee', 'https://player.vidzee.wtf', 'api'],
   ['moviebox', 'https://movieboxonline.net'],
   ['moviebox-api', 'https://h5-api.aoneroom.com', 'api'],
-  ['cuevana3k', 'https://cuevana3k.pro'],
+  // Cuevana unificado: la familia rota por letras (cuevana3a.pro–cuevana3z.pro)
+  // y todos redirigen al vigente (cuevana3m.pro en 2026-12); CuevanaS3 y
+  // Cuevana2 se retiraron. Se sondea el dominio vigente.
+  ['cuevana', 'https://cuevana3m.pro'],
+  // Cuevana3.eu (wv3): clon Next.js del Cuevana 3 clásico, vivo y con otra
+  // plantilla (/ver-pelicula/<slug>); candidato comparado, sin proveedor aún.
+  ['cuevana3eu', 'https://cuevana3.eu'],
   ['homecine', 'https://www3.homecine.to'],
   ['vidsrc', 'https://vidsrcme.ru'],
   ['vidsrc-to', 'https://vidsrc.to'],
@@ -169,7 +184,16 @@ const LINKS = [
   ['movienerds-api', 'https://api.movienerds.online', 'api'],
   ['vixsrc', 'https://vixsrc.to'],
   ['vidprime', 'https://vidprime.top'],
-  ['vidora', 'https://vidora.stream'],
+  ['candlestream', 'https://candlestream.xyz'],
+  ['vidfast', 'https://vidfast.vc'],
+  ['vidfast-api', 'https://api.vidfast.vc/v1', 'api'],
+  ['vidfast-worker', 'https://vidfast.yogeshkumarjamre1.workers.dev', 'api'],
+  ['superembed', 'https://superembed.stream'],
+  ['superembed-api', 'https://seapi.link', 'api'],
+  ['hdhub4u', 'https://new19.hdhub4u.cl'],
+  ['4khdhub', 'https://4khdhub.lol'],
+  ['hubcloud', 'https://hubcloud.mov'],
+  ['gamerxyt', 'https://gamerxyt.com'],
   ['poseidonhd', 'https://www.poseidonhd2.co'],
   ['lamovie', 'https://lamovie.org'],
   ['pelispanda', 'https://pelispanda.org'],
@@ -188,7 +212,6 @@ const LINKS = [
   ['pelisforte', 'https://www2.pelisforte.se'],
   ['seriesflix', 'https://seriesflix.buzz'],
   ['pelisflix', 'https://pelisflix.biz'],
-  ['cuevana2', 'https://www.cuevana2.run'],
   ['netmirror', 'https://netmirror.ltd'],
   ['netmirror-film', 'https://netmirror.film'],
   ['netmirror-api', 'https://netmirror.ltd/api/embed-tmdb/550', 'api'],

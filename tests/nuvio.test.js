@@ -185,3 +185,26 @@ test('localizedTitleAliases usa Nuvio solo si MovieMaster no da un alias', async
   assert.ok(calls.some(({ url }) => url.host === 'demo.moviemaster.lat'));
   assert.ok(calls.some(({ url }) => url.host === 'nuvio.test'));
 });
+
+test('getTitleInfo: la variante localizada no reutiliza la caché primaria', async (t) => {
+  withoutTmdbToken(t);
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    calls.push(url.href);
+    if (url.host === 'v3-cinemeta.strem.io') {
+      return json({ meta: { id: 'tt0944947', name: 'Game of Thrones', moviedb_id: '1399', releaseInfo: '2011' } });
+    }
+    if (url.host === 'nuvio.test') {
+      return json(nuvioResponse({ id: 'tt0944947', type: 'series', name: 'Juego de tronos', tmdb: '1399', year: '2011' }));
+    }
+    return json({ error: true }, 404);
+  };
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const primary = await getTitleInfo('tt0944947', 'series', { nuvioBase: BASE });
+  const localized = await getTitleInfo('tt0944947', 'series', { nuvioBase: BASE, nuvioFallback: true });
+  assert.deepEqual(primary.names, ['Game of Thrones']);
+  assert.ok(localized.names.includes('Juego de tronos'), `localizado: ${localized.names}`);
+  assert.ok(calls.some((href) => href.includes('catalog') || href.includes('nuvio.test')));
+});

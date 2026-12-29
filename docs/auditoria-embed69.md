@@ -96,6 +96,64 @@ pipeline y no en cada proveedor.
 - Solo se entregan medios directos verificados: nunca iframes, embeds ni enlaces
   de descarga.
 
+### 6. Los embeds pasaron a shells JS («sunny»): VidHigh y StreamWish nueva generación
+
+Diagnóstico del Doctor (2026-12-28) sobre Fight Club y un estreno reciente: la
+cadena `vidurl → payload → tasks` llega bien hasta los enlaces descifrados
+(`vidhigh-player.com`, `voe.sx`, `hglink.to`), pero esos embeds ya no son
+páginas con `links={hls4:…}`, `file:` ni P.A.C.K.E.R.: son shells JS mínimos
+sin ningún marcador de medio, así que los extractores legados devolvían `[]`.
+
+Del bundle del reproductor salió el contrato nuevo: la app pide
+`GET /api/stream?s=<último segmento del path>[&pv=<pv>]` al origen que sirve
+la página, y las fuentes vienen en `data.stream` (`hls`, `tiktok`,
+`tiktok_alt`, `direct`, `prefer`) con el orden de preferencia de su función
+`Cs` (`prefer === 'hls'` pone HLS primero; si no, `tiktok` va primero).
+
+- **VidHigh** (`src/hostextract.js`): extractor nuevo que pide `/api/stream`
+  a `vidhigh-player/stream/embed.com` con `s` = último segmento del embed.
+- **StreamWish**: primero el extractor legado (sigue sirviendo shells
+  clásicos) y, si no encuentra medio, la vía sunny siguiendo la redirección
+  al host del shell (`vibuxer.com → filesunny-play.com/tphd`) y el salto JS
+  de `hglink.to` a vibuxer.
+- **VOE**: desde IPs de datacenter sirve un intersticial de captcha
+  («Confirm you're human») tras un stub de `localStorage`; se mantiene el
+  extractor legado como best-effort para contextos residenciales.
+
+**Límite de red (importante):** desde IPs de datacenter (el Doctor de GitHub
+Actions y el egress del sandbox) `/api/stream` devuelve la configuración del
+player **sin** `data.stream` — respuesta por defecto de ~571 bytes, idéntica
+para películas distintas, sin importar título, polling, `Referer`, cookies ni
+`pv`. Es retención anti-bot del propio API: el Doctor seguirá reportando 0 en
+esta familia aunque el código sea correcto, y la verificación real solo puede
+hacerse desde una IP residencial (el player sí carga en navegador). La lógica
+queda certificada con fixtures (`tests/sunny-embed.test.js`).
+
+### 7. PelisPedia `.mov` estrenó plantilla (corregido)
+
+La base `.mov` cambió de tema: `/?s=` devuelve la home, las fichas llevan
+sufijo aleatorio (`/pelicula/<slug>-<rand6>`) y la búsqueda vive en
+`/search?s=<query>` con tarjetas `div.movie-card`. La ficha incrusta un único
+iframe `/vidurl/<imdb>/` del propio origen, sin etiquetas de idioma cerca
+(el idioma está dentro del payload `vidurl`: secciones LAT/SUB).
+
+- `findDetail` prueba primero `/search?s=` y cae a `/?s=` (la `.is` clásica).
+- `parsePelisPediaSearch` es ancla-céntrico (la plantilla no usa
+  `<article>`/`<li>` envolventes): título del encabezado propio/`alt` del
+  póster y año de la propia tarjeta, con el contexto acotado entre anclas
+  vecinas para que el `<h1>` de la página ni el año del pie contaminen.
+- `yearFrom` prueba cada fuente por separado (span, `<h1>`, `<title>`,
+  enlace `/year/<n>`, texto «Año: <n>»): un titular sin año ya no tapa el
+  año del `<title>` («Ver El club de la pelea (1999)…»).
+- El marco `/vidurl/` del propio sitio se acepta como contenedor Embed69 aun
+  sin idioma declarado; las etiquetas las ponen las tasks de su payload.
+- Las fichas de serie se titulan en español («Juego de tronos») con slug en
+  inglés (`/serie/game-of-thrones`): la identidad acepta slug exacto del
+  título primario con el año exacto, y el filtro de tarjetas deja pasar las
+  candidatas con año exacto aunque el título no puntúe. El reintento con
+  nombres localizados (Nuvio) solo corre tras un fallo de búsqueda y
+  `getTitleInfo` cachea la variante localizada aparte de la primaria.
+
 ## Variables de entorno
 
 | Variable | Por defecto | Uso |

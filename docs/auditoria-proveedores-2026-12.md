@@ -221,6 +221,56 @@ proveedor se aparta 6 h
 (`providersOut`) y el contador `providerRetired`, así que un dominio caído se ve
 en la primera petición en lugar de repetirse título a título.
 
+**VidFast** (`vidfast.vc`) y **SuperEmbed** (`superembed.stream`). Añadidos el
+2026-12-28 como **condicionales** (opt-in) tras el barrido de inglés de
+`docs/candidatos-multilenguaje-2026-12.md`; todavía no tienen una pasada en
+vivo del doctor que los promocione a la lista base.
+
+- **VidFast**: página del título (IMDb o TMDb) → token «en» → worker público
+  de descifrado (`route-config`/`generate`/`decrypt`, sobreescribible con
+  `VIDFAST_WORKER_URL`) → POST cifrado de servidores → POST por servidor →
+  máster HLS/MP4 directo con `Referer`/`Origin` del sitio y subtítulos de
+  `tracks`. Riesgos conocidos: el worker es de terceros y el endpoint de
+  servidores puede responder 404 a IPs de centro de datos (visto en proyectos
+  públicos equivalentes).
+- **SuperEmbed**: API JSON `seapi.link?type=…&id=…` → resultados con
+  `exact_match=1` → página de reproducción → iframe/`atob` del hoster →
+  `hostextract` a directo. Límite de la API: 10 peticiones/10 s por IP; las
+  páginas intermedias a veces exigen captcha (sin directo se devuelve []).
+
+**HDHub4u** (`new19.hdhub4u.cl`) y **4KHDHub** (`4khdhub.lol`). Añadidos el
+2026-12-28 como **condicionales** (opt-in), compartiendo el resolutor de la
+cadena HubCloud (`src/hubcloud.js`, portado de dos implementaciones públicas
+mantenidas, NexPlay y StreamHub, y simplificado a lo que el add-on entrega):
+
+- Búsqueda: HDHub4u primero en su Typesense real vía Pingora
+  (`search.pingora.fyi`, el de su `search.html`; su `?s=` redirige a la
+  portada de cara al bot) con el `?s=` de WordPress de respaldo; 4KHDHub por
+  `?s=`. La ficha se casa con el título/año de Cinemeta/TMDb y se rechaza
+  cualquier otra temporada o año (`scoreHubPost`); los dominios rotan
+  (listas de espejos + `HDHUB4U_BASE`/`FOURKHDHUB_BASE`).
+- Puente → directo: `linksdrive` (vcloud/fastdl), token greenmotors
+  (`s('o',…)` → base64×2 → rot13 → base64 → JSON → base64), `hblinks`,
+  `hubdrive`/`hubcdn` → hubcloud (`/drive`, `/box` con `?t=`) → gamerxyt
+  (`hubcloud.php`, `<a id=download>` o `var url=`) → página de espejos:
+  FSL (Cloudflare R2), FSL v2 (FastDL…), PixelDrain (`api/file/<id>`, se
+  descarta el token de demostración) y «Server 10Gbps» (Google CDN vía
+  pixel.hubcloud/gpdl, desenvuelto siguiendo la redirección o su
+  `dl.php?link=`). Solo se entrega medio directo (HLS/MP4/MKV/WEBM/M4V):
+  jamás un puente ni la página de descarga, sin `Referer` de gamerxyt hacia
+  los CDN (puede provocar 403 en R2/workers.dev) y con el presupuesto de
+  tiempo del proveedor cortando la cadena. Riesgo conocido: depende de
+  hosts de terceros con dominios rotativos; el doctor ahora sondea también
+  `hubcloud.mov` y `gamerxyt.com`.
+
+En la misma pasada se quitó de `LINKS` del doctor el dominio muerto
+`vidora.stream` (quedaba del retirado `vidspark`) y se añadieron los hosts de
+ambos proveedores (`vidfast.vc`, `api.vidfast.vc`, el worker y
+`superembed.stream`/`seapi.link`) para que la próxima corrida de CI los mida
+como el resto. Los inactivos MaxVOD/Ghostflix/Youplex se quedan como están:
+sin adaptador, con la guarda `DISABLED_SOURCE` y el caso de verificación
+«retirado sin red» en `scripts/verify-streams.mjs`.
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a

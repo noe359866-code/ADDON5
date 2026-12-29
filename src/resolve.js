@@ -13,20 +13,23 @@ import { parseCdaplTarget } from './cdapl.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
 import { parsePrimeSrcTarget } from './primesrc.js';
+import { parseVidfastId } from './vidfast.js';
+import { parseSuperembedId } from './superembed.js';
+import { parseHdhub4uTarget, parseFourKhdHubTarget } from './hdhub4u.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
 import { parseNetmirrorTarget } from './netmirror.js';
 import { parseM2BoxTarget } from './m2box.js';
 import { parseOfficialMovieBoxTarget } from './officialmoviebox.js';
-import { parseCuevanaS3Target } from './cuevanas3.js';
+import { parseCuevanaTarget } from './cuevana.js';
 import { parsePelisJuanitaTarget } from './pelisjuanita.js';
 import { parsePelisPediaTarget } from './pelispedia.js';
 import { providerRequestContext } from './http.js';
-import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS } from './provider-registry.js';
+import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, PROVIDER_ALIASES } from './provider-registry.js';
 import { finalizeStreamPipeline } from './stream-pipeline.js';
 
 // Alias públicos históricamente consumidos por index.js, el doctor y las pruebas.
-export { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS };
+export { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, PROVIDER_ALIASES };
 
 // Estos hosts son infraestructura de metadatos, no el sitio del proveedor.
 // Un 403 aquí no debe retirar a LaMovie/Pelispanda ni a otro extractor que
@@ -117,10 +120,6 @@ export function providerIdHints() {
       note: 'mismo tema que SeriesFlix; con IMDb/TMDb busca por título, con `pelisflix:<slug>` o URL de ficha va directo',
     },
     {
-      provider: 'cuevana2',
-      note: 'Next.js: los servidores y su audio están en el JSON de la ficha; acepta IMDb/TMDb, `cuevana2:<slug>` y la URL de su ficha',
-    },
-    {
       provider: 'pelisforte',
       note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
     },
@@ -159,7 +158,7 @@ export function providerIdHints() {
 // provider-registry.js; aquí solo se consumen para orquestar la resolución.
 
 // Proveedores retirados o no verificados: nunca se convierten en slugs de GnulaHD.
-const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site)(?:[/?#]|$))/i;
+const DISABLED_SOURCE = /^(?:(?:flystream|streamlyfun|streamly|videoapp|vimeos|ghostflix|youplex|cuevanas3|cuevana2):|(?:[a-z0-9-]+\.)*(?:flystream\.net|streamlyfun\.nl|videoapp\.zip|vimeos\.net|ghostflix\.st|youplex\.site|cuevanas3\.pro|cuevana2\.(?:run|biz|io))(?:[/?#]|$))/i;
 
 function decodeId(raw) {
   let id = String(raw ?? '');
@@ -224,11 +223,13 @@ export function parseTarget(type, rawId) {
     const parsed = parseNetmirrorTarget(id, type);
     return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };
   }
-  const cuevanaS3Own = /^cuevanas3:/i.test(id)
-    || /^(?:https?:\/\/|(?:www\.)?cuevanas3\.pro\/)/i.test(id);
-  if (cuevanaS3Own) {
-    const parsed = parseCuevanaS3Target(id, type);
-    if (parsed) return { site: 'cuevanas3', ...parsed };
+  // Cuevana unificado: prefijo propio (alias legado cuevana3k:) o URL de una
+  // ficha en cualquier letra de la serie cuevana3[a-z].pro.
+  const cuevanaOwn = /^cuevana3k?:/i.test(id)
+    || /^(?:https?:\/\/)?(?:www\.)?cuevana3[a-z]\.pro\//i.test(id);
+  if (cuevanaOwn) {
+    const parsed = parseCuevanaTarget(id, type);
+    if (parsed) return { site: 'cuevana', ...parsed };
   }
   const pelisJuanitaOwn = /^pelisjuanita:/i.test(id)
     || /^(?:https?:\/\/|(?:www\.)?pelisjuanita\.org\/)/i.test(id);
@@ -260,6 +261,33 @@ export function parseTarget(type, rawId) {
     const parsed = parsePrimeSrcTarget(id, type);
     if (parsed) return { site: 'primesrc', ...parsed };
     return { site: 'unsupported', kind: type };
+  }
+  // VidFast y SuperEmbed (inglés, opt-in): su prefijo propio se reconoce como
+  // el de PrimeSrc; el adaptador pide IMDb/TMDb genérico o su alias.
+  const vidfastOwn = /^vidfast:/i.test(id);
+  if (vidfastOwn) {
+    const parsed = parseVidfastId(id, type);
+    return parsed && !parsed.slug ? { site: 'vidfast', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  const superembedOwn = /^superembed:/i.test(id);
+  if (superembedOwn) {
+    const parsed = parseSuperembedId(id, type);
+    return parsed && !parsed.slug ? { site: 'superembed', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  // HDHub4u/4KHDHub (inglés, opt-in): prefijo propio con IMDb/TMDb/slug o URL
+  // de la ficha en cualquier espejo de los dos sitios.
+  if (/^hdhub4u:/i.test(id)) {
+    const parsed = parseHdhub4uTarget(id, type);
+    return parsed ? { site: 'hdhub4u', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  if (/^4khdhub:/i.test(id)) {
+    const parsed = parseFourKhdHubTarget(id, type);
+    return parsed ? { site: '4khdhub', ...parsed } : { site: 'unsupported', kind: type };
+  }
+  if (/^(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9-]+\.)?(?:hdhub4u|4khdhub)\.[a-z]+\//i.test(id)) {
+    const is4k = /4khdhub/i.test(id);
+    const parsed = is4k ? parseFourKhdHubTarget(id, type) : parseHdhub4uTarget(id, type);
+    return parsed ? { site: is4k ? '4khdhub' : 'hdhub4u', ...parsed } : { site: 'unsupported', kind: type };
   }
   if (DISABLED_SOURCE.test(id)) return { site: 'unsupported', kind: type };
   // Prefijo en minúsculas («TMDB:278», «4Movie:550», «TT0133093:1:2»): varios

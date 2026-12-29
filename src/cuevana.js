@@ -1,14 +1,21 @@
-// Cuevana3K (cuevana3k.pro) — portado de latam_scrapper (TMaldonado460).
+// Cuevana (familia cuevana3[a-z].pro) — proveedor único de Cuevana.
+//
+// Unifica lo que eran Cuevana3K, CuevanaS3 y Cuevana2: solo la familia «.pro»
+// por letras tiene estructura verificada y dominios que redirigen al vigente.
+// CuevanaS3 (wp-api → player.php/VideoApp) nunca verificó su cadena y
+// Cuevana2 no tiene dominio vivo conocido (verificado el 2026-12-28).
 //
 // La búsqueda (/explorar?s=…) se resuelve por título (TMDB ES/Cinemeta vía
-// titleinfo). Las pestañas de reproductor (.tabs-video) traen servidores:
-//  - ?token=… «Servidor Hyper»: XOR con clave fija hacia un clon FileMoon /
-//    dood.li — se decodifica y se extrae el medio directo.
-//  - ?v=<base64>: página de reproductor (vsembed/vidlink/videasy) que se
-//    sirve como enlace externo, igual que en el addon de referencia.
+// titleinfo). Las pestañas de reproductor traen servidores (la shell del
+// subdominio del reproductor acepta ?token=, ?v= y ?h=, en ese orden):
+//  - ?h=<dígito+id>: «Servidor Hyper» de la plantilla actual; el dígito
+//    elige host (lplaygo/morencius/vidhigh-play/vibuxer) y el resto va en claro.
+//  - ?token=…: XOR con clave fija hacia un clon FileMoon/dood; en el apex
+//    manda el mapa clásico y en el subdominio del reproductor, el de la shell.
+//  - ?v=<base64>: página de reproductor externo (vsembed/vidlink/videasy);
+//    no se entrega como stream.
 //  - URL directa de host: se extrae con hostextract.
-// Si un embed no se puede extraer se sirve su URL como externa (precedente:
-// CineSrc en este mismo addon).
+// Solo se entrega el medio directo con audio Latino/Castellano declarado.
 import { fetchText } from './http.js';
 import { extractHostStream, hostLabelOf, b64Decode } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
@@ -17,12 +24,43 @@ import { normalizeLanguage } from './languages.js';
 import { cappedTimeoutMs, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
 import { scanAnchors } from './htmlscan.js';
 
-const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3k\.pro(?:[/?#]|$)/i;
+// La familia rota por letras (cuevana3a.pro … cuevana3z.pro): todos los
+// dominios redirigen al vigente (hoy cuevana3m.pro; verificado 2026-12-28),
+// así que se acepta la serie completa en URLs propias y en servidores Hyper.
+const SITE_RE = /^https?:\/\/(?:www\.)?cuevana3[a-z]\.pro(?:[/?#]|$)/i;
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
 
-export function cuevana3kBase(opts = {}) {
-  return String(opts.cuevana3kBase || process.env.CUEVANA3K_BASE || 'https://cuevana3k.pro').replace(/\/+$/, '');
+export function cuevanaBase(opts = {}) {
+  return String(
+    opts.cuevanaBase || opts.cuevana3kBase || process.env.CUEVANA_BASE || process.env.CUEVANA3K_BASE || 'https://cuevana3k.pro',
+  ).replace(/\/+$/, '');
+}
+
+/**
+ * ID propio («cuevana:tt…», con alias legado «cuevana3k:»), IMDb/TMDb
+ * genérico, slug o URL de una ficha en cualquier letra de la serie.
+ */
+export function parseCuevanaTarget(raw, type) {
+  const value = String(raw ?? '').trim();
+  if (SITE_RE.test(value)) {
+    const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    let pathname = '';
+    try { pathname = new URL(url).pathname; } catch { return null; }
+    const slug = pathname.replace(/^\/+/, '');
+    if (!slug || /^(?:explorar|peliculas|series|episodios|favoritos)(?:\/|$)/i.test(slug)) return null;
+    return {
+      slug,
+      kind: /\/serie\//i.test(pathname) ? 'series' : (type === 'series' ? 'series' : 'movie'),
+      url,
+      prefixed: false,
+    };
+  }
+  // Una URL de otro sitio no es un objetivo Cuevana (parsePrefixedId
+  // extraería su número como si fuera un TMDb): sólo IDs con prefijo/slug.
+  if (/^https?:\/\//i.test(value)) return null;
+  const normalized = value.replace(/^cuevana3k:/i, 'cuevana:');
+  return parsePrefixedId(normalized, type, 'cuevana');
 }
 
 const HYPER_SERVERS = {
@@ -33,10 +71,19 @@ const HYPER_SERVERS = {
 };
 const HYPER_KEY = 'a45f04ce-2394-47c3-b718-0ecd97ce51d6';
 
-/** Token «Hyper» de Cuevana3K → URL del embed (clon FileMoon/Dood) o null. */
-export function decodeHyperToken(token) {
+// Mapa de la shell del reproductor actual (subdominio tipo
+// tungtungsahur.cuevana3m.pro): las ramas ?token= y ?h= comparten hosts.
+const SHELL_SERVERS = {
+  0: 'https://lplaygo.com/e/',
+  1: 'https://morencius.com/v/',
+  2: 'https://vidhigh-play.com/',
+  3: 'https://vibuxer.com/e/',
+};
+
+/** Token «Hyper» de Cuevana → URL del embed (clon FileMoon/Dood) o null. */
+export function decodeHyperToken(token, servers = HYPER_SERVERS) {
   const value = String(token || '');
-  const prefix = HYPER_SERVERS[value[0]];
+  const prefix = servers[value[0]];
   if (!prefix) return null;
   try {
     const decoded = b64Decode(value.slice(1));
@@ -51,8 +98,17 @@ export function decodeHyperToken(token) {
   }
 }
 
+/** Payload «h» de la shell: dígito + identificador en claro → embed o null. */
+export function decodeH(h) {
+  const value = String(h || '');
+  const base = SHELL_SERVERS[value[0]];
+  const rest = value.slice(1);
+  if (!base || !rest || /[\s\u0000-\u001f\u007f]/.test(rest)) return null;
+  return base + rest;
+}
+
 function timeoutOf(opts) {
-  return opts.cuevana3kTimeoutMs || 6000;
+  return opts.cuevanaTimeoutMs || opts.cuevana3kTimeoutMs || 6000;
 }
 
 async function getPage(url, opts) {
@@ -68,7 +124,7 @@ async function getPage(url, opts) {
 }
 
 async function fetchPageUrl(name, year, wantSeries, opts) {
-  const base = cuevana3kBase(opts);
+  const base = cuevanaBase(opts);
   const page = await getPage(`${base}/explorar?s=${encodeURIComponent(name)}`, opts);
   if (!page) return null;
 
@@ -78,7 +134,11 @@ async function fetchPageUrl(name, year, wantSeries, opts) {
     const isSeries = anchor.href.includes('/serie/');
     if (!isSeries && !anchor.href.includes('/pelicula/')) continue;
     const titleMatch = anchor.inner.match(/item-detail[^>]*>[\s\S]*?<p[^>]*>([^<]+)/i);
-    const title = titleMatch ? plain(titleMatch[1]) : anchor.text;
+    // Respaldo: tarjetas solo con miniatura (el título va en el «alt»).
+    const altMatch = anchor.inner.match(/\balt\s*=\s*["']([^"']+)["']/i);
+    const title = (titleMatch ? plain(titleMatch[1]) : '')
+      || (altMatch ? plain(altMatch[1]).replace(/^pel[ií]cula\s+/i, '') : '')
+      || anchor.text;
     const yearMatch = anchor.inner.match(/class="[^"]*year[^"]*"[^>]*>([^<]*)/i);
     const yearText = yearMatch ? plain(yearMatch[1]) : (anchor.text.match(/\d{4}/)?.[0] || '');
     candidates.push({ href: anchor.href, title, year: yearText, isSeries });
@@ -102,7 +162,7 @@ async function fetchEpisodeUrl(pageUrl, season, episode, opts) {
   const base = pageUrl.replace(/\/+$/, '');
   const direct = `${base}/episodio-${season}x${episode}`;
   const directPage = await getPage(direct, opts);
-  if (directPage && directPage.html.includes('tabs-video')) return direct;
+  if (directPage && /data-server\s*=/i.test(directPage.html)) return direct;
 
   const seasonPage = await getPage(`${base}/temporada-${season}`, opts);
   if (!seasonPage) return null;
@@ -146,8 +206,11 @@ export function parseServers(html, pageUrl) {
       continue;
     }
 
-    if (serverUrl.hostname.endsWith('cuevana3k.pro') && serverUrl.searchParams.has('token')) {
-      const decoded = decodeHyperToken(serverUrl.searchParams.get('token') ?? '');
+    if (/(?:^|\.)cuevana3[a-z]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('token')) {
+      // Apex clásico (cuevana3k.pro): mapa Hyper histórico. Subdominio del
+      // reproductor (tungtungsahur.…): el mapa de la shell actual.
+      const apex = /^cuevana3[a-z]\.pro$/i.test(serverUrl.hostname);
+      const decoded = decodeHyperToken(serverUrl.searchParams.get('token') ?? '', apex ? HYPER_SERVERS : SHELL_SERVERS);
       if (decoded) servers.push({ url: decoded, lang, external: false });
       continue;
     }
@@ -158,6 +221,11 @@ export function parseServers(html, pageUrl) {
       }
       continue;
     }
+    if (/(?:^|\.)cuevana3[a-z]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('h')) {
+      const decoded = decodeH(serverUrl.searchParams.get('h') ?? '');
+      if (decoded) servers.push({ url: decoded, lang, external: false });
+      continue;
+    }
     servers.push({ url: serverUrl.href, lang, external: false });
   }
   return servers;
@@ -165,7 +233,7 @@ export function parseServers(html, pageUrl) {
 
 function directStream(lang, extracted, kind, season, episode) {
   const stream = {
-    name: streamDisplayName(['Cuevana3K', formatOf(extracted.url)]),
+    name: streamDisplayName(['Cuevana', formatOf(extracted.url)]),
     title: [lang, extracted.label, kind === 'series' && season != null && episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : '']
       .filter(Boolean)
       .join(' · '),
@@ -180,32 +248,30 @@ function directStream(lang, extracted, kind, season, episode) {
   return stream;
 }
 
-export async function resolveCuevana3K(type, rawId, opts = {}) {
+export async function resolveCuevana(type, rawId, opts = {}) {
   const deadlineAt = providerDeadlineAt(opts, 10000);
   const scoped = { ...opts, deadlineAt };
   const raw = String(rawId ?? '').trim();
-  const base = cuevana3kBase(opts);
+  const base = cuevanaBase(opts);
   let pageUrl = null;
   let kind = type === 'series' ? 'series' : 'movie';
   let season;
   let episode;
 
-  const siteMatch = raw.match(SITE_RE);
-  if (siteMatch) {
-    pageUrl = raw;
-    kind = /\/serie\//i.test(raw) ? 'series' : kind;
+  const parsed = parseCuevanaTarget(raw, type);
+  if (!parsed) return [];
+  kind = parsed.kind;
+  season = parsed.season;
+  episode = parsed.episode;
+  if (parsed.url) {
+    pageUrl = parsed.url;
   } else {
-    const parsed = parsePrefixedId(raw, type, 'cuevana3k');
-    if (!parsed) return [];
-    kind = parsed.kind;
-    season = parsed.season;
-    episode = parsed.episode;
 
     if (parsed.slug) {
       pageUrl = `${base}/${parsed.slug.replace(/^\/+/, '')}`;
     } else {
       let info = null;
-      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, scoped);
+      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: scoped.nuvioFallback !== false });
       else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped);
       if (!info) return [];
 
@@ -231,7 +297,9 @@ export async function resolveCuevana3K(type, rawId, opts = {}) {
   }
 
   const page = await getPage(pageUrl, scoped);
-  if (!page || !page.html.includes('tabs-video')) return [];
+  if (!page) return [];
+  // Sin corte por clase: si la plantilla renombra «tabs-video», que decida
+  // parseServers (exige pestaña de audio Latino/Castellano por servidor).
   const servers = parseServers(page.html, page.url);
   if (!servers.length) return [];
 

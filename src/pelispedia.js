@@ -52,9 +52,10 @@ export function pelispediaBase(opts = {}) {
 }
 
 /**
- * Bases que puede probar el proveedor. Sin configuración se conservan `.is`
- * y se añade `.mov`; una base concreta (o PELISPEDIA_BASES) limita la resolución
- * a las bases elegidas, útil para despliegues y para las pruebas aisladas.
+ * Bases que puede probar el proveedor. Sin configuración se prueban `.mov`
+ * (vivo; `.is` da 403 a IPs de centro de datos) y después `.is`; una base
+ * concreta (o PELISPEDIA_BASES) limita la resolución a las bases elegidas,
+ * útil para despliegues y para las pruebas aisladas.
  */
 export function pelispediaBases(opts = {}) {
   const configured = opts.pelispediaBases || process.env.PELISPEDIA_BASES;
@@ -67,7 +68,9 @@ export function pelispediaBases(opts = {}) {
   const explicit = opts.pelispediaBase || opts.pelispediaBaseUrl || process.env.PELISPEDIA_BASE;
   if (explicit) return [pelispediaBase(opts)];
   const mov = opts.pelispediaMovBase || process.env.PELISPEDIA_MOV_BASE || PELISPEDIA_MOV_DEFAULT_BASE;
-  return [PELISPEDIA_DEFAULT_BASE, pelispediaBase({ ...opts, pelispediaBase: mov })];
+  // .mov primero: .is responde 403 a IPs de centro de datos (doctor) y .mov
+  // está vivo con la misma estructura.
+  return [pelispediaBase({ ...opts, pelispediaBase: mov }), PELISPEDIA_DEFAULT_BASE];
 }
 
 function decodeHtml(value) {
@@ -218,10 +221,21 @@ function yearIn(value) {
 
 function yearFrom(value) {
   const text = String(value || '');
-  const dated = text.match(/<span\b[^>]*class=["'][^"']*(?:year|date)[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1]
-    || text.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1]
-    || text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
-  return yearIn(dated);
+  // Cada fuente se prueba por separado: un <h1> sin año («El club de la
+  // pelea») no debe tapar el «(1999)» del <title> ni el enlace /year/1999,
+  // o la ficha queda sin año y la identidad no puede usarlo como evidencia.
+  const sources = [
+    text.match(/<span\b[^>]*class=["'][^"']*(?:year|date)[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)?.[1] || '',
+    text.match(/<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i)?.[1] || '',
+    text.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '',
+    text.match(/href=["'][^"']*\/year\/(?:19|20)\d{2}["']/i)?.[0] || '',
+    text.match(/\bAño\s*:?\s*(?:19|20)\d{2}/i)?.[0] || '',
+  ];
+  for (const source of sources) {
+    const year = yearIn(source);
+    if (year) return year;
+  }
+  return '';
 }
 
 function infoFromSlug(slug) {
@@ -243,7 +257,10 @@ function pageIdentity(html, kind = 'movie') {
     || source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
   const mainArticle = source.match(/<article\b[^>]*class=["'][^"']*\bsingle\b[^"']*["'][^>]*>([\s\S]*?)<\/article>/i)?.[1]
     || source.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] || '';
-  const year = yearIn(heading) || yearFrom(kind === 'series-page' ? mainArticle : (mainArticle || source));
+  const pageTitle = source.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
+  const year = yearIn(heading)
+    || yearFrom(kind === 'series-page' ? mainArticle : (mainArticle || source))
+    || yearIn(pageTitle);
   return { title: cleanTitle(heading), year };
 }
 
@@ -285,7 +302,23 @@ function tmdbIdOf(value) {
 export function pelispediaIdentityOkay(candidate, info, kind = 'movie') {
   if (!candidate?.title || !info?.names?.length) return false;
   const best = Math.max(0, ...info.names.map((name) => pelispediaTitleScore(candidate.title, name)));
-  if (best < 0.75) return false;
+  if (best < 0.75) {
+    // Localizaciones distintas del mismo título («El club de la lucha» frente
+    // a «Fight Club») comparten palabra distintiva pero no llegan a 0.75: con
+    // el año exacto y la mitad de las palabras coincidentes se acepta.
+    const exactYear = info.year && candidate.year && Number(info.year) === Number(candidate.year);
+    if (!(best >= 0.5 && exactYear)) {
+      // El slug de la ficha es el del título primario («/serie/game-of-thrones»)
+      // aunque el titular visible esté localizado («Juego de tronos»): con el
+      // año exacto, esa coincidencia identifica la obra sin nombres locales.
+      const slug = candidateSlug(candidate.url || candidate.sourceUrl);
+      const slugHit = Boolean(exactYear && slug && info.names.some((name) => {
+        const wanted = slugify(name).toLowerCase();
+        return wanted && (slug === wanted || slug === `${wanted}-${info.year}`);
+      }));
+      if (!slugHit) return false;
+    }
+  }
   if (!yearsCompatible(candidate.year, info.year, kind)) return false;
   // Sin año no se puede distinguir una película homónima. Para la ficha de
   // serie se hereda el año del episodio; para una película se exige evidencia.
@@ -422,7 +455,11 @@ function parsePelisPediaEmbedFrames(html, base) {
     const url = absoluteUrl(attr(tag, 'data-src') || attr(tag, 'src'), base);
     if (!url || !isEmbed69Container(url) || isDownloadUrl(url.href) || isAdUrl(url.href) || seen.has(url.href)) continue;
     const lang = languageNear(source, match.index);
-    if (!lang) continue;
+    // En la plantilla nueva el iframe `/vidurl/` del propio sitio no declara
+    // idioma cerca: el idioma vive dentro de esa página (payload LAT/SUB),
+    // así que se acepta sin etiqueta y lo pone el extractor Embed69. Los
+    // marcos de terceros sí siguen exigiendo idioma declarado.
+    if (!lang && !sameSite(url.href, base)) continue;
     seen.add(url.href);
     out.push({ id: 'embed69', option: 'embed69', url: url.href, label: 'Embed69', lang });
   }
@@ -447,43 +484,63 @@ function allPelisPediaOptions(html, base, deadlineAt) {
   ];
   const seen = new Set();
   return options.filter((option) => {
-    if (!option?.url || !option.lang || seen.has(option.url)) return false;
+    if (!option?.url || (!option.lang && option.id !== 'embed69') || seen.has(option.url)) return false;
     seen.add(option.url);
     return true;
   });
 }
 
-function cardBlocks(source) {
-  const blocks = [...String(source || '').matchAll(/<(article|li)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((match) => match[0]);
-  return blocks.length ? blocks : [String(source || '')];
-}
 
-/** Tarjetas de /?s=; sólo fichas de la sección pedida, nunca episodios. */
+
+/** Tarjetas de búsqueda; sólo fichas de la sección pedida, nunca episodios. */
 export function parsePelisPediaSearch(html, base = PELISPEDIA_DEFAULT_BASE, kind = 'movie') {
   const source = String(html || '');
-  const blocks = cardBlocks(source);
   const out = [];
-  const seen = new Set();
+  const byUrl = new Map();
   const sections = kind === 'series' ? ['serie', 'series', 'anime', 'animes'] : ['pelicula', 'peliculas'];
-  for (const block of blocks) {
-    for (const anchor of block.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
-      const href = absoluteUrl(attr(anchor[0], 'href'), base);
-      if (!href || !sameSite(href.href, base) || seen.has(href.href)) continue;
-      const path = pathKind(href.pathname);
-      if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
-      const titleHeading = block.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
-        || block.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
-      const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
-      const title = cleanTitle(titleHeading || anchorText || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
-      if (!title) continue;
-      const context = blocks.length === 1 && source.length > block.length + 1000
-        ? source.slice(Math.max(0, anchor.index - 500), anchor.index + anchor[0].length + 500)
-        : block;
-      const year = yearFrom(context) || yearIn(href.pathname);
-      seen.add(href.href);
-      out.push({ url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context });
-      if (out.length >= 20) return out;
+  // Ancla-céntrico: la plantilla nueva usa <div class="movie-card"> sin
+  // <article>/<li> envolventes, así que trocear por bloques perdía las
+  // tarjetas reales (y solo quedaban anclas sueltas de menús, con el <h1>
+  // de la página como título y el año del pie ©). El contexto de cada
+  // ancla se acota entre el ancla anterior y la siguiente: nada de la
+  // tarjeta vecina ni del pie entra en título/año.
+  const anchors = [...source.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)];
+  // Misma ficha enlazada desde menú y tarjeta: manda la fuente más fiable
+  // (encabezado propio > alt del póster > encabezado vecino > texto > slug).
+  const rankOf = (title, rank) => (/[a-z]/i.test(title) && !/^\d{4}$/.test(title) ? rank : 0);
+  for (let i = 0; i < anchors.length; i += 1) {
+    const anchor = anchors[i];
+    const href = absoluteUrl(attr(anchor[0], 'href'), base);
+    if (!href || !sameSite(href.href, base)) continue;
+    const path = pathKind(href.pathname);
+    if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
+    const prevEnd = i > 0 ? anchors[i - 1].index + anchors[i - 1][0].length : 0;
+    const nextStart = i < anchors.length - 1 ? anchors[i + 1].index : source.length;
+    const winStart = Math.max(prevEnd, anchor.index - 600);
+    const winEnd = Math.min(nextStart, anchor.index + anchor[0].length + 600);
+    const context = source.slice(winStart, winEnd);
+    const innerHeading = anchor[0].match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
+      || anchor[0].match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
+    const anchorImgAlt = anchor[0].match(/<img\b[^>]*\balt=["']([^"']+)["']/i)?.[1] || '';
+    const windowHeading = context.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
+      || context.match(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/i)?.[1] || '';
+    const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
+    const titleRank = innerHeading ? 4 : anchorImgAlt ? 3 : windowHeading ? 2 : anchorText ? 1 : 0;
+    const title = cleanTitle(innerHeading || anchorImgAlt || windowHeading || anchorText
+      || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
+    if (!title) continue;
+    const year = yearFrom(anchor[0]) || yearIn(anchor[0]) || yearFrom(context) || yearIn(href.pathname);
+    const card = { url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context };
+    const previous = byUrl.get(href.href);
+    const rank = rankOf(title, titleRank);
+    if (!previous || rank > (previous._rank || 0) || (rank === previous._rank && title.length > previous.title.length)) {
+      byUrl.set(href.href, { ...(previous ? { ...card, year: card.year || previous.year } : card), _rank: rank });
     }
+    if (byUrl.size >= 20 && !previous) break;
+  }
+  for (const { _rank, ...card } of byUrl.values()) {
+    out.push(card);
+    if (out.length >= 20) break;
   }
   return out;
 }
@@ -552,6 +609,16 @@ function uniqueNames(values) {
     out.push(name);
   }
   return out;
+}
+
+function candidateSlug(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    return new URL(raw).pathname.split('/').filter(Boolean).pop()?.toLowerCase() || '';
+  } catch {
+    return raw.split(/[?#]/)[0].split('/').filter(Boolean).pop()?.toLowerCase() || '';
+  }
 }
 
 function slugify(value) {
@@ -636,16 +703,34 @@ async function findDetail(info, kind, parsed, scoped, seen) {
   const queries = titleSearchVariants(uniqueNames(info.names)).slice(0, MAX_SEARCHES);
   for (const query of queries) {
     if (leftMs(scoped.deadlineAt) <= 0) break;
-    const search = await requestSitePage(`${base}/?s=${encodeURIComponent(query)}`, scoped, `${base}/`);
-    if (!search) continue;
-    const cards = parsePelisPediaSearch(search.text, base, kind)
-      .map((card) => ({ ...card, score: candidateScore(card, info) }))
-      .filter((card) => card.score >= 0.35)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_CANDIDATES);
-    for (const card of cards) {
-      const detail = await tryCandidate(card);
-      if (detail) return detail;
+    // La plantilla nueva (.mov) busca en `/search?s=` (la raíz `/?s=` devuelve
+    // la home); la clásica (.is) sigue en `/?s=`. Se prueba la nueva primero
+    // y se cae a la clásica cuando no devuelve tarjetas.
+    const searchUrls = [
+      `${base}/search?s=${encodeURIComponent(query)}`,
+      `${base}/?s=${encodeURIComponent(query)}`,
+    ];
+    for (const searchUrl of searchUrls) {
+      if (leftMs(scoped.deadlineAt) <= 0) break;
+      const search = await requestSitePage(searchUrl, scoped, `${base}/`);
+      if (!search) continue;
+      const cards = parsePelisPediaSearch(search.text, base, kind)
+        .map((card) => ({
+          ...card,
+          score: candidateScore(card, info),
+          exactYear: Boolean(info.year && card.year && Number(info.year) === Number(card.year)),
+        }))
+        // Una tarjeta localizada («Juego de tronos») puede puntuar 0 contra
+        // los nombres primarios: con el año exacto se prueba igual y la
+        // identidad decide (slug + año). El resto se descarta sin coste.
+        .filter((card) => card.score >= 0.35 || card.exactYear)
+        .sort((a, b) => (b.score + (b.exactYear ? 0.4 : 0)) - (a.score + (a.exactYear ? 0.4 : 0)))
+        .slice(0, MAX_CANDIDATES);
+      for (const card of cards) {
+        const detail = await tryCandidate(card);
+        if (detail) return detail;
+      }
+      if (cards.length) break;
     }
   }
 
@@ -873,7 +958,7 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
 
 async function extractOptions(target, parsed, scoped) {
   const options = (target.options || allPelisPediaOptions(target.page.text, pelispediaBase(scoped), scoped.deadlineAt))
-    .filter((option) => option.lang)
+    .filter((option) => option.lang || option.id === 'embed69')
     .sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3))
     .slice(0, MAX_OPTIONS);
   if (!options.length || leftMs(scoped.deadlineAt) <= 0) return [];
@@ -895,6 +980,47 @@ async function extractOptions(target, parsed, scoped) {
   return streams;
 }
 
+/**
+ * Título/año para buscar, una sola vez por resolución (no por base): primero
+ * Cinemeta/TMDb; el fallback localizado de Nuvio es lento y solo se pide si
+ * el primario no dio ningún nombre. Antes se pedía siempre con
+ * `nuvioFallback: true` dentro de cada base y consumía el presupuesto del
+ * proveedor antes de llegar al sitio (visto en el doctor 2026-12-28).
+ */
+async function pelispediaTitleInfo(parsed, kind, scoped, localized = false) {
+  let info = parsed.slug ? infoFromSlug(parsed.slug) : null;
+  const primary = parsed.imdbId
+    ? () => getTitleInfo(parsed.imdbId, kind, scoped)
+    : parsed.tmdbId ? () => getTitleInfoByTmdb(parsed.tmdbId, kind, scoped) : null;
+  if (!primary) return info;
+  if (localized) {
+    // Solo tras un fallo de búsqueda: nombres localizados (Nuvio) para que
+    // las tarjetas en español superen la identidad sin pagar el coste en
+    // el camino feliz (antes se pedía siempre y quemaba el presupuesto).
+    const fetched = await (parsed.imdbId
+      ? getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true })
+      : getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true })).catch(() => null);
+    if (!fetched) return info;
+    return {
+      ...(info || {}), ...fetched,
+      names: uniqueNames([...(info?.names || []), ...(fetched.names || [])]),
+      year: fetched.year || info?.year,
+    };
+  }
+  let fetched = await primary().catch(() => null);
+  if (!fetched?.names?.length && leftMs(scoped.deadlineAt) > 0) {
+    fetched = await (parsed.imdbId
+      ? getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true })
+      : getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true })).catch(() => null);
+  }
+  if (!fetched) return info;
+  return {
+    ...(info || {}), ...fetched,
+    names: uniqueNames([...(info?.names || []), ...(fetched.names || [])]),
+    year: fetched.year || info?.year,
+  };
+}
+
 /** Resuelve una base concreta de PelisPedia y entrega sólo HLS/MP4 directos. */
 async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
   const scoped = { ...opts, deadlineAt: providerDeadlineAt(opts, 10000) };
@@ -906,23 +1032,7 @@ async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
     if (kind === 'series' && (parsed.season == null || parsed.episode == null)) return [];
     if (parsed.url && isDownloadUrl(parsed.url)) return [];
 
-    let info;
-    if (parsed.slug) info = infoFromSlug(parsed.slug);
-    if (parsed.imdbId) {
-      const fetched = await getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true }).catch(() => null);
-      info = {
-        ...(info || {}), ...(fetched || {}),
-        names: uniqueNames([...(info?.names || []), ...(fetched?.names || [])]),
-        year: fetched?.year || info?.year,
-      };
-    } else if (parsed.tmdbId) {
-      const fetched = await getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true }).catch(() => null);
-      info = {
-        ...(info || {}), ...(fetched || {}),
-        names: uniqueNames([...(info?.names || []), ...(fetched?.names || [])]),
-        year: fetched?.year || info?.year,
-      };
-    }
+    let info = opts._pelispediaInfo || await pelispediaTitleInfo(parsed, kind, scoped);
     if (!info?.names?.length && !parsed.slug) return [];
     if (!info?.names?.length) info = infoFromSlug(parsed.slug || '');
 
@@ -935,7 +1045,15 @@ async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
       return target ? extractOptions(target, { ...parsed, kind }, scoped) : [];
     }
 
-    const detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+    let detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+    if (!detail && !parsed.slug && leftMs(scoped.deadlineAt) > 0) {
+      const localized = await pelispediaTitleInfo(parsed, kind, scoped, true).catch(() => null);
+      const mergedNames = uniqueNames([...(info.names || []), ...(localized?.names || [])]);
+      if (localized && mergedNames.length > (info.names || []).length) {
+        info = { ...info, ...localized, names: mergedNames, year: localized.year || info.year };
+        detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+      }
+    }
     if (!detail) return [];
     const target = kind === 'series'
       ? await episodeDetail(detail, info, { ...parsed, kind }, scoped)
@@ -960,11 +1078,15 @@ export async function resolvePelisPedia(type, rawId, opts = {}) {
     })) return [];
     return resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: origin });
   }
+  // El título se resuelve una sola vez para todas las bases (antes cada
+  // base repetía Cinemeta + el fallback lento de Nuvio).
+  const kind = parsed.kind || (type === 'series' ? 'series' : 'movie');
+  const info = await pelispediaTitleInfo(parsed, kind, scoped).catch(() => null);
   const streams = [];
   const seen = new Set();
   for (const base of bases) {
     if (leftMs(scoped.deadlineAt) <= 0) break;
-    const found = await resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: base });
+    const found = await resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: base, _pelispediaInfo: info });
     for (const stream of found) {
       if (!stream?.url || seen.has(stream.url)) continue;
       seen.add(stream.url);

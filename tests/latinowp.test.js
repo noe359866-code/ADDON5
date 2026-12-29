@@ -155,8 +155,8 @@ test('latinowpBases: espejos del perfil y override por opción/entorno', () => {
 
 /* ------------------------------- Cableado -------------------------------- */
 
-test('los cinco sitios entran como condicionales y con adaptador', () => {
-  for (const name of ['cine24h', 'pelisforte', 'seriesflix', 'pelisflix', 'cuevana2']) {
+test('los cuatro sitios entran como condicionales y con adaptador', () => {
+  for (const name of ['cine24h', 'pelisforte', 'seriesflix', 'pelisflix']) {
     assert.equal(typeof PROVIDER_REGISTRY[name], 'function', name);
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
     assert.ok(CONDITIONAL_PROVIDERS.includes(name), `${name} debe ser opt-in`);
@@ -294,7 +294,7 @@ test('embeddedJsonBlobs: __NEXT_DATA__ y window.__X__ = {…}', () => {
   assert.deepEqual(embeddedJsonBlobs(bad), []);
 });
 
-test('nextJsonEmbeds (Cuevana2): audio heredado de la clave que envuelve cada servidor', () => {
+test('nextJsonEmbeds: audio heredado de la clave que envuelve cada servidor', () => {
   const payload = {
     props: {
       pageProps: {
@@ -343,22 +343,3 @@ test('SeriesFlix: episodio por IMDb → ficha de serie → enlace del episodio �
   assert.match(streams[0].title, /S01E02/);
 });
 
-test('Cuevana2: buscador propio (/search?q=) y servidor del JSON de Next.js', async () => {
-  const master = 'https://cdnfm.example/hls/c2/master.m3u8';
-  const payload = { props: { pageProps: { movie: { servers: {
-    Latino: [{ cyberlocker: 'FileMoon', result: 'https://filemoon.sx/e/c2lat' }],
-    Subtitulado: [{ cyberlocker: 'Voe', result: 'https://voe.sx/e/c2sub' }],
-  } } } } };
-  const { fetchImpl, calls } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www.cuevana2.run/search': '<a href="https://www.cuevana2.run/pelicula/fight-club-1999">Fight Club (1999)</a>',
-    'www.cuevana2.run/pelicula/fight-club-1999': `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(payload)}</script>`,
-    'filemoon.sx/d/c2lat': packEval(`file:"${master}";`, [master, 'file']),
-    'cdnfm.example/hls/c2/master.m3u8': MASTER,
-  });
-  const streams = await resolveLatinoWp('cuevana2', 'movie', 'cuevana2:tt0137523', { fetchImpl });
-  assert.equal(streams.length, 1, JSON.stringify(streams));
-  assert.match(streams[0].name, /Cuevana2/);
-  assert.equal(streams[0].audioLanguage, 'es');
-  assert.ok(calls.some((call) => call.url.pathname === '/search'), 'usó /search?q=');
-});

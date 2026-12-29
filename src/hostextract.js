@@ -551,7 +551,149 @@ async function extractStreamWish(url, referer, opts) {
     if (guarded.response) return extractStreamWishLegacy(url, referer, opts, guarded.response);
     return null;
   }
-  return extractStreamWishLegacy(url, referer, opts);
+  const legacy = await extractStreamWishLegacy(url, referer, opts);
+  if (legacy?.url) return legacy;
+  // La generación nueva (shell JS) ya no imprime `links`/`file:`: el medio
+  // llega por `/api/stream?s=<slug>` del host que sirve el shell.
+  return extractSunnyStreamWish(url, referer, opts);
+}
+
+/* ------------------------- Sunny (VidHigh/StreamWish) ------------------------ */
+// Los embeds de nueva generación son shells JS: el bundle pide el medio a
+// `/api/stream?s=<slug>&pv=<pv>` del origen que sirve la página, con
+// `s` = último segmento del path de ESA URL y `pv` = su query `pv` si la
+// trae. La respuesta trae `data.stream` ({hls,tiktok,tiktok_alt,direct,
+// prefer}) y el orden de preferencia sale del propio bundle (`Cs`).
+
+const VIDHIGH_HOSTS = ['vidhigh-player.com', 'vidhigh-stream.com', 'vidhigh-embed.com'];
+
+export function isVidHighHost(host) {
+  return /vidhigh/i.test(String(host || ''));
+}
+
+function sunnySources(data) {
+  const stream = data?.stream;
+  if (!stream || typeof stream !== 'object') return [];
+  const order = stream.prefer === 'hls'
+    ? ['hls', 'tiktok', 'tiktok_alt', 'direct']
+    : ['tiktok', 'tiktok_alt', 'hls', 'direct'];
+  return order
+    .map((key) => stream[key])
+    .filter((value) => typeof value === 'string' && /^https?:\/\//i.test(value));
+}
+
+function sunnySlug(url) {
+  try {
+    return new URL(url).pathname.split('/').filter(Boolean).pop() || '';
+  } catch {
+    return '';
+  }
+}
+
+function sunnyPv(url) {
+  try {
+    return new URL(url).searchParams.get('pv') || '';
+  } catch {
+    return '';
+  }
+}
+
+async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
+  if (!host || !slug) return null;
+  const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
+  const res = await fetchText(api, {
+    referer: pageUrl,
+    headers: { accept: 'application/json' },
+    timeoutMs: Math.min(pageTimeout(opts), 4000),
+    fetchImpl: opts.fetchImpl,
+    signal: opts.signal,
+    trace: opts.trace,
+  });
+  if (!res?.text) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+  // Config del player sin `stream` (retención anti-bot): en los espejos
+  // devuelve la misma forma, así que el llamante no debe insistir.
+  if (state && parsed?.data && typeof parsed.data === 'object') state.sawConfig = true;
+  const sources = sunnySources(parsed?.data);
+  if (!sources.length || SW_AD_RE.test(sources[0])) return null;
+  let media;
+  try {
+    media = new URL(sources[0]);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(media.protocol)) return null;
+  let best = media.href;
+  let height;
+  if (/\.m3u8(?:$|[?#])/i.test(media.href)) {
+    const resolved = await resolveHlsMaster(media.href, `https://${host}/`, opts);
+    best = resolved.url;
+    height = resolved.height;
+  }
+  return { url: best, label, height, referer: `https://${host}/` };
+}
+
+/** VidHigh: la app corre en el origen del embed y pide ahí `/api/stream`. */
+async function extractVidHigh(url, referer, opts) {
+  const slug = sunnySlug(url.href);
+  const pv = url.searchParams.get('pv') || '';
+  const hosts = [...new Set([url.hostname, ...VIDHIGH_HOSTS])];
+  for (const host of hosts) {
+    const state = {};
+    const found = await extractSunnyApi(host, slug, pv, url.href, opts, 'VidHigh', state);
+    if (found?.url) return found;
+    // El origen respondió la config sin medio: los espejos retienen igual
+    // (verificado) y cada intento quema presupuesto; solo se insiste tras
+    // un error de red/HTTP, no tras una retención limpia.
+    if (state.sawConfig) break;
+  }
+  return null;
+}
+
+/**
+ * StreamWish nueva generación: el embed redirige a un shell (`/tphd`) y el
+ * bundle pide el medio a `/api/stream` del host final. hglink.to salta a
+ * vibuxer por JS (sin redirect HTTP): se replica ese destino y el suyo.
+ */
+async function extractSunnyStreamWish(url, referer, opts) {
+  const ref = referer || url.origin;
+  const label = hostLabelOf(url.href);
+  const attempts = [];
+  const seen = new Set();
+  const add = (pageUrl) => {
+    const host = (() => { try { return new URL(pageUrl).hostname; } catch { return ''; } })();
+    const slug = sunnySlug(pageUrl);
+    const pv = sunnyPv(pageUrl);
+    const key = `${host}|${slug}|${pv}`;
+    if (!host || !slug || seen.has(key)) return;
+    seen.add(key);
+    attempts.push({ host, slug, pv, pageUrl });
+  };
+  if (url.hostname === 'hglink.to') {
+    // hglink.to no tiene /api/stream: salta por JS a vibuxer, que redirige
+    // al shell sunny. Se intenta el destino seguido; pedirle a vibuxer.com
+    // su propio /api/stream es un 403 seguro cuando hubo redirección.
+    const vibuxer = url.href.replace('hglink.to', 'vibuxer.com');
+    const followedVibuxer = await getText(vibuxer, ref, opts).catch(() => null);
+    let followedHost = '';
+    try { followedHost = followedVibuxer?.url ? new URL(followedVibuxer.url).hostname : ''; } catch { followedHost = ''; }
+    if (followedHost && followedHost !== 'vibuxer.com') add(followedVibuxer.url);
+    else add(vibuxer);
+  } else {
+    add(url.href);
+    const followed = await getText(url.href, ref, opts).catch(() => null);
+    if (followed?.url && followed.url !== url.href) add(followed.url);
+  }
+  for (const attempt of attempts) {
+    const found = await extractSunnyApi(attempt.host, attempt.slug, attempt.pv, attempt.pageUrl, opts, label);
+    if (found?.url) return found;
+  }
+  return null;
 }
 
 /* ----------------------------------- VOE --------------------------------- */
@@ -1332,6 +1474,7 @@ const HOST_EXTRACTORS = [
   { label: 'Veev', test: isVeevHost, fn: extractVeev },
   { label: 'OkRu', test: isOkRuHost, fn: extractOkRu },
   { label: 'StreamLare', test: isStreamLareHost, fn: extractStreamLare },
+  { label: 'VidHigh', test: isVidHighHost, fn: extractVidHigh },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
   { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
 ];
@@ -1347,6 +1490,7 @@ const HOST_LABELS = [
   [/vimeos/i, 'Vimeos'],
   [/goodstream|gs\.one/i, 'GoodStream'],
   [/vidhide|minochinos|dintezuvio|dramiyos/i, 'VidHide'],
+  [/vidhigh/i, 'VidHigh'],
   [/lacloud/i, 'Lacloud'],
   [/earnvids/i, 'EarnVids'],
   [/mixdrop|m1xdrop/i, 'MixDrop'],

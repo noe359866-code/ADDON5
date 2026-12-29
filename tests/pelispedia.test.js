@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash } from 'node:crypto';
 import {
-  parsePelisPediaTarget, parsePelisPediaEpisodes, pelispediaBases, resolvePelisPedia,
+  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, pelispediaIdentityOkay, pelispediaTitleScore, resolvePelisPedia,
 } from '../src/pelispedia.js';
 import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n';
 const HIGH = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
 
+function json(data) {
+  return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+}
 function html(body, status = 200, headers = {}) {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 }
@@ -44,11 +47,11 @@ function embedPage(url, language = 'LAT') {
   return html(`<script>const LINK_CHALLENGE='${challenge}';const LINK_SALT='${salt}';let dataLink=${JSON.stringify([{ video_language: language, sortedEmbeds: [{ link: encrypted, servername: 'Morencius' }] }])};</script>`);
 }
 
-test('PelisPedia conserva .is, añade .mov/anime y enruta por defecto', () => {
+test('PelisPedia prueba .mov antes que .is (403 en datacenter) y enruta por defecto', () => {
   assert.equal(EXTRA_PROVIDERS.pelispedia, resolvePelisPedia);
   assert.ok(DEFAULT_PROVIDER_IDS.includes('pelispedia'));
   assert.ok(!CONDITIONAL_PROVIDERS.includes('pelispedia'));
-  assert.deepEqual(pelispediaBases(), ['https://pelispedia.is', 'https://pelispedia.mov']);
+  assert.deepEqual(pelispediaBases(), ['https://pelispedia.mov', 'https://pelispedia.is']);
   assert.deepEqual(pelispediaBases({ pelispediaBase: 'https://pelispedia.mov' }), ['https://pelispedia.mov']);
   assert.equal(parseTarget('movie', 'https://pelispedia.is/pelicula/matrix-1999/').site, 'pelispedia');
   assert.equal(parseTarget('series', 'https://pelispedia.mov/serie/dexter-resurreccion#s2-e9').episode, 9);
@@ -139,4 +142,98 @@ test('PelisPedia no inventa idioma ni entrega un embed sin medio', async () => {
   const streams = await resolvePelisPedia('movie', 'https://pelispedia.mov/pelicula/matrix-1999', { fetchImpl });
   assert.deepEqual(streams, []);
   assert.ok(!calls.some(({ url }) => /morencius|hlswish/.test(url.href)));
+});
+
+test('parsePelisPediaSearch: tarjetas de la plantilla nueva (div.movie-card, título en alt)', () => {
+  const source = '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/matrix-1999" class="block">'
+    + '<div><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="Matrix"></div><span>1999</span></a></div>';
+  const cards = parsePelisPediaSearch(source, 'https://pelispedia.mov', 'movie');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].title, 'Matrix');
+  assert.equal(cards[0].year, '1999');
+});
+
+test('PelisPedia .mov plantilla nueva: /search?s= -> ficha -> /vidurl/ propio -> VidHigh sunny -> HLS', async () => {
+  const searchHtml = '<html><body><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="El club de la lucha"></div>'
+    + '<h3>El club de la lucha</h3><span>1999</span></a></div></div></body></html>';
+  const detail = '<html><h1>El club de la lucha</h1><span class="year">1999</span>'
+    + '<iframe title="Reproductor de video" src="/vidurl/tt0137523/" referrerpolicy="no-referrer"></iframe></html>';
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'El club de la lucha', moviedb_id: '550', releaseInfo: '1999' } }),
+    'pelispedia.mov/search': () => html(searchHtml),
+    'pelispedia.mov/pelicula/el-club-de-la-lucha': () => html(detail),
+    'pelispedia.mov/vidurl/tt0137523/': () => embedPage('https://vidhigh-player.com/eAbC123xYz9'),
+    'vidhigh-player.com/api/stream': () => json({ data: { stream: { prefer: 'hls', hls: 'https://cdnpp.example/hls/master.m3u8' } } }),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.match(streams[0].name, /PelisPedia/);
+  assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.has('s')), 'busca en /search?s=');
+  assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
+});
+
+test('pelispediaIdentityOkay: localización distinta con año exacto se acepta; con otro año, no', () => {
+  const info = { names: ['Fight Club'], year: 1999 };
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: 1999 }, info, 'movie'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: 2001 }, info, 'movie'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: '1999' }, { names: ['Fight Club'] }, 'movie'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Fight Club', year: 1999 }, info, 'movie'), true);
+  // Slug de la ficha = slugify del título primario + año exacto, aunque el
+  // titular visible no comparta ni una palabra («Juego de tronos»).
+  const gotInfo = { names: ['Game of Thrones'], year: 2011 };
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/game-of-thrones' }, gotInfo, 'series-page'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/game-of-thrones-2011' }, gotInfo, 'series-page'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011 }, gotInfo, 'series-page'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2012, url: 'https://pelispedia.mov/serie/game-of-thrones' }, gotInfo, 'series-page'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/terra-nova' }, gotInfo, 'series-page'), false);
+});
+
+test('PelisPedia .mov real: año solo en <title>/enlace (sin span.year) y título «pelea» resuelve', async () => {
+  const searchHtml = '<html><body><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="El club de la lucha"></div>'
+    + '<h3>El club de la lucha</h3><span>1999</span></a></div></div></body></html>';
+  const detail = '<html><head><title>Ver El club de la pelea (1999) Online - PelisPedia</title></head><body>'
+    + '<h1>El club de la pelea</h1><a href="https://pelispedia.mov/year/1999">Año: 1999</a>'
+    + '<iframe title="Reproductor de video" src="/vidurl/tt0137523/" referrerpolicy="no-referrer"></iframe></body></html>';
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'Fight Club', moviedb_id: '550', releaseInfo: '1999' } }),
+    'pelispedia.mov/search': () => html(searchHtml),
+    'pelispedia.mov/pelicula/el-club-de-la-lucha': () => html(detail),
+    'pelispedia.mov/vidurl/tt0137523/': () => embedPage('https://vidhigh-player.com/eAbC123xYz9'),
+    'vidhigh-player.com/api/stream': () => json({ data: { stream: { prefer: 'hls', hls: 'https://cdnpp.example/hls/master.m3u8' } } }),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.get('s') === 'Fight Club'), 'busca por el título primario');
+  assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
+});
+
+test('parsePelisPediaSearch: plantilla .mov real (h1 de página, menús <li>, tarjetas div) sin sangrado', () => {
+  const source = '<html><head><title>Estas Buscando: fight club - PelisPedia</title></head><body>'
+    + '<header><ul><li><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha">Destacada</a></li>'
+    + '<li><a href="https://pelispedia.mov/peliculas/populares">Populares</a></li></ul></header>'
+    + '<h1>Resultados de Busqueda</h1><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden rounded"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="Ver El club de la pelea (1999) online en HD - Pelicula completa"></div>'
+    + '<h3>El club de la lucha</h3><span class="year">1999</span></a></div>'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-duelo-final" class="block h-full">'
+    + '<div class="relative overflow-hidden rounded"><img src="https://image.tmdb.org/t/p/w200/y.jpg" alt="El duelo final"></div>'
+    + '<h3>El duelo final</h3><span class="year">2021</span></a></div>'
+    + '</div><footer><ul><li><a href="https://pelispedia.mov/year/2026">2026</a> (c) PelisPedia</li></ul></footer></body></html>';
+  const cards = parsePelisPediaSearch(source, 'https://pelispedia.mov', 'movie');
+  const fight = cards.find((c) => c.url.includes('el-club-de-la-lucha'));
+  assert.ok(fight, JSON.stringify(cards));
+  assert.match(fight.title, /club de la lucha/i);
+  assert.equal(fight.year, '1999');
+  assert.ok(cards.every((c) => !/Resultados de Busqueda/.test(c.title)), 'ninguna tarjeta hereda el <h1> de la página');
+  assert.equal(pelispediaTitleScore(fight.title, 'Fight Club'), 0.5);
 });
