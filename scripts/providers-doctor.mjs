@@ -304,8 +304,8 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// La shell acepta ?h=/?token=/?v=: se vuelca el mapa completo de la rama h y
-// los atributos reales de cada <li> de servidor (payload decodificado).
+// La shell acepta ?h=/?token=/?v= pero los <li> no llevan payloads visibles:
+// ventanas crudas alrededor de cada data-server y de cada payload base64.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -322,24 +322,8 @@ async function diagFetch(url) {
   }
 }
 
-function diagCtx(text, needle, before = 200, after = 500, skip = 0) {
-  const hay = text.toLowerCase();
-  let at = hay.indexOf(needle);
-  for (let i = 0; i < skip && at >= 0; i += 1) at = hay.indexOf(needle, at + needle.length);
-  if (at < 0) return '(sin coincidencia)';
-  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1500);
-}
-
-function diagSummarizeValue(value) {
-  const v = String(value || '');
-  if (/^[A-Za-z0-9+/]{24,}={0,2}$/.test(v)) {
-    try {
-      const dec = Buffer.from(v, 'base64').toString('utf8');
-      if (/^https?:\/\//.test(dec)) return `b64:${dec.split('?')[0].slice(0, 70)}`;
-    } catch { /* no decodifica */ }
-    return `b64:${v.slice(0, 30)}…(${v.length})`;
-  }
-  return v.slice(0, 80);
+function diagWindow(text, at, before, after) {
+  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1000);
 }
 
 try {
@@ -348,31 +332,37 @@ try {
   const firstMovie = (home.text.match(/href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/i) || [])[1] || '';
   const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
   const detail = await diagFetch(detailUrl);
+  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
 
-  // Cada <li> de servidor: atributos (con payloads resumidos) + textos.
-  const lis = [];
-  for (const m of detail.text.matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)) {
-    if (!/data-server/i.test(m[1])) continue;
-    const attrs = {};
-    for (const am of m[1].matchAll(/([\w-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
-      const raw = (am[2] || '').replace(/^["']|["']$/g, '');
-      attrs[am[1]] = diagSummarizeValue(raw);
-    }
-    const spans = [...m[2].matchAll(/<span[^>]*>([^<]+)<\/span>/gi)].map((x) => x[1].trim()).filter(Boolean);
-    lis.push({ attrs, spans });
-    if (lis.length >= 12) break;
+  const lines = [];
+  const hay = detail.text.toLowerCase();
+  let at = -1;
+  let occ = 0;
+  while (occ < 12) {
+    at = hay.indexOf('data-server', at + 1);
+    if (at < 0) break;
+    lines.push(`win${occ}: ${diagWindow(detail.text, at, 180, 700)}`);
+    occ += 1;
+  }
+  lines.push(`conteos: data-server=${occ} espacio-h=${count(detail.text, ' h=')} espacio-v=${count(detail.text, ' v=')} data-h=${count(detail.text, 'data-h')} data-v=${count(detail.text, 'data-v')}`);
+
+  let shown = 0;
+  for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
+    let dec = '';
+    try { dec = Buffer.from(m[0], 'base64').toString('utf8'); } catch { /* no útil */ }
+    if (!/^https?:\/\//.test(dec)) continue;
+    lines.push(`payload${shown} ctx: ...${detail.text.slice(Math.max(0, m.index - 170), m.index).replace(/\s+/g, ' ').slice(-170)} >> ${dec.split('?')[0].slice(0, 80)}`);
+    shown += 1;
+    if (shown >= 8) break;
   }
 
   const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
   const shell = serverOrigin ? await diagFetch(serverOrigin) : { status: 0, text: '' };
+  const morAt = shell.text.toLowerCase().indexOf('morencius');
+  if (morAt >= 0) lines.push(`shellTokMap: ${diagWindow(shell.text, morAt, 350, 250)}`);
 
-  const diagLines = [
-    ...lis.map((li, i) => `li${i}: ${JSON.stringify(li)}`),
-    `shellH: ${diagCtx(shell.text, "params.has('h')", 100, 1100)}`,
-    `shellTok: ${diagCtx(shell.text, "params.has('token')", 450, 900)}`,
-  ];
-  for (const line of diagLines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 7 (atributos li + ramas shell)', '', ...diagLines.map((l) => `- ${l}`));
+  for (const line of lines) console.log(`DIAG ${line}`);
+  reportLines.push('', '## Diagnóstico Cuevana 8 (ventanas data-server)', '', ...lines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
