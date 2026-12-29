@@ -311,3 +311,24 @@ test('serie: si la sugerencia ya trae episodio, no se duplica el segmento', asyn
   assert.equal(calls.some((c) => c.url.pathname.includes('/season/1/episode/2/season/')), false);
   assert.equal(calls.filter((c) => c.url.pathname === '/series/prison-break/season/1/episode/2').length, 1);
 });
+
+test('si la playlist redirige, se entrega la URL final verificada', async () => {
+  const routes = {
+    ...CINEMETA,
+    [`${SITE}/api/suggest`]: json({ titles: [{ title: 'Fight Club', url: '/movie/fight-club-1999', year: 1999, type: 'movie' }] }),
+    [`${SITE}/movie/fight-club-1999`]: PAGE_HTML,
+    [`${SITE}/api/player-pass`]: json({ ok: true, pass: 'v1.pass' }),
+    [`${API}/embed/movie/550`]: EMBED_HTML,
+    [`${API}/servers`]: json({ pendiente: false, servers: [{ id: 'ok', host: 'px1.moviemaster.lat', lang: 'LAT', mode: 'proxy', type: 'hls' }] }),
+    [`${API}/video`]: json({ type: 'hls', url: 'https://px1.moviemaster.lat/n/redir' }),
+    'px1.moviemaster.lat/n/redir': () => {
+      const res = playlist(1280, 720);
+      Object.defineProperty(res, 'url', { value: 'https://api-encrypted.moviemaster.lat/s/finalTok' });
+      return res;
+    },
+  };
+  const { fetchImpl } = mock(routes);
+  const streams = await resolveMoviemaster('movie', 'moviemaster:tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.equal(streams[0].url, 'https://api-encrypted.moviemaster.lat/s/finalTok');
+});

@@ -331,7 +331,11 @@ export async function resolveMoviemaster(type, rawId, opts = {}) {
       attempt(async () => {
         const playlist = await fetchText(candidate.url, scoped, { Accept: '*/*' }, PLAYLIST_TIMEOUT_MS);
         if (!playlist || !/#EXTM3U/i.test(playlist.text)) return null;
-        return directStream(candidate.server, { url: candidate.url, text: playlist.text }, { kind, season, episode });
+        // Se entrega la URL FINAL de la playlist verificada: si el enlace
+        // del /video redirige (proxy → almacenamiento), la sonda de
+        // validación del pipeline descarta los 3xx con redirect manual y
+        // el stream moriría pese a estar comprobado aquí.
+        return directStream(candidate.server, { url: playlist.url || candidate.url, text: playlist.text }, { kind, season, episode });
       }),
     ),
   );
