@@ -304,8 +304,8 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// La plantilla cambió: se vuelca un <li> de servidor completo, el contexto de
-// los payloads base64, la shell del reproductor y dos embeds decodificados.
+// La shell acepta ?h=/?token=/?v=: se vuelca el mapa completo de la rama h y
+// los atributos reales de cada <li> de servidor (payload decodificado).
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -330,57 +330,49 @@ function diagCtx(text, needle, before = 200, after = 500, skip = 0) {
   return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1500);
 }
 
+function diagSummarizeValue(value) {
+  const v = String(value || '');
+  if (/^[A-Za-z0-9+/]{24,}={0,2}$/.test(v)) {
+    try {
+      const dec = Buffer.from(v, 'base64').toString('utf8');
+      if (/^https?:\/\//.test(dec)) return `b64:${dec.split('?')[0].slice(0, 70)}`;
+    } catch { /* no decodifica */ }
+    return `b64:${v.slice(0, 30)}…(${v.length})`;
+  }
+  return v.slice(0, 80);
+}
+
 try {
   const base = 'https://cuevana3m.pro';
   const home = await diagFetch(`${base}/`);
   const firstMovie = (home.text.match(/href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/i) || [])[1] || '';
   const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
   const detail = await diagFetch(detailUrl);
-  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
 
-  // Primer <li> de servidor COMPLETO (apertura + contenido hasta </li>).
-  const firstLi = detail.text.match(/<li\b[^>]*data-server[^>]*>[\s\S]*?<\/li>/i)?.[0] || '(sin li)';
-  // Contexto previo de cada payload base64 (qué atributo/elemento lo guarda).
-  const payloadCtxs = [];
-  const payloadUrls = [];
-  for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
-    let dec = '';
-    try { dec = Buffer.from(m[0], 'base64').toString('utf8'); } catch { /* no útil */ }
-    if (/^https?:\/\//.test(dec)) {
-      payloadUrls.push(dec.split('?')[0]);
-      payloadCtxs.push(detail.text.slice(Math.max(0, m.index - 320), m.index).replace(/\s+/g, ' ').slice(-320));
+  // Cada <li> de servidor: atributos (con payloads resumidos) + textos.
+  const lis = [];
+  for (const m of detail.text.matchAll(/<li\b([^>]*)>([\s\S]*?)<\/li>/gi)) {
+    if (!/data-server/i.test(m[1])) continue;
+    const attrs = {};
+    for (const am of m[1].matchAll(/([\w-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
+      const raw = (am[2] || '').replace(/^["']|["']$/g, '');
+      attrs[am[1]] = diagSummarizeValue(raw);
     }
-    if (payloadUrls.length >= 4) break;
+    const spans = [...m[2].matchAll(/<span[^>]*>([^<]+)<\/span>/gi)].map((x) => x[1].trim()).filter(Boolean);
+    lis.push({ attrs, spans });
+    if (lis.length >= 12) break;
   }
 
-  // Shell del reproductor: dónde decodifica y qué carga.
   const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
   const shell = serverOrigin ? await diagFetch(serverOrigin) : { status: 0, text: '' };
-  const shellCtx = diagCtx(shell.text, 'atob', 300, 700);
-
-  // Dos embeds decodificados: ¿traen HLS extraíble (packed, m3u8, JSON)?
-  const embedPrints = [];
-  for (const url of payloadUrls.slice(0, 2)) {
-    const r = await diagFetch(url);
-    const packed = count(r.text, 'eval(function(p,a,c,k,e,d)');
-    const ctx = diagCtx(r.text, '.m3u8', 300, 200);
-    embedPrints.push(`${url.split('?')[0]} -> ${r.status} len=${r.text.length} m3u8=${count(r.text, 'm3u8')} packed=${packed} fileCol=${count(r.text, 'file:')} srcCtx=${ctx}`);
-  }
-
-  // Buscador en inglés: cuántas tarjetas SSR trae realmente.
-  const searchEn = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`);
-  const enCards = count(searchEn.text, '<div class="movie-item"');
-  const enFirst = (searchEn.text.match(/<div class="movie-item">\s*<a href="([^"]+)"/i) || [])[1] || '';
 
   const diagLines = [
-    `liCompleto: ${firstLi.replace(/\s+/g, ' ').slice(0, 1500)}`,
-    ...payloadCtxs.map((c, i) => `payloadCtx${i}: ...${c} >> ${payloadUrls[i]}`),
-    `shell ${serverOrigin} -> ${shell.status} len=${shell.text.length} iframe=${count(shell.text, 'iframe')} atobCtx=${shellCtx}`,
-    ...embedPrints,
-    `searchEN cards=${enCards} primera=${enFirst}`,
+    ...lis.map((li, i) => `li${i}: ${JSON.stringify(li)}`),
+    `shellH: ${diagCtx(shell.text, "params.has('h')", 100, 1100)}`,
+    `shellTok: ${diagCtx(shell.text, "params.has('token')", 450, 900)}`,
   ];
   for (const line of diagLines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 6 (flujo completo)', '', ...diagLines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 7 (atributos li + ramas shell)', '', ...diagLines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
