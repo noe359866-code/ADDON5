@@ -425,7 +425,11 @@ function parsePelisPediaEmbedFrames(html, base) {
     const url = absoluteUrl(attr(tag, 'data-src') || attr(tag, 'src'), base);
     if (!url || !isEmbed69Container(url) || isDownloadUrl(url.href) || isAdUrl(url.href) || seen.has(url.href)) continue;
     const lang = languageNear(source, match.index);
-    if (!lang) continue;
+    // En la plantilla nueva el iframe `/vidurl/` del propio sitio no declara
+    // idioma cerca: el idioma vive dentro de esa página (payload LAT/SUB),
+    // así que se acepta sin etiqueta y lo pone el extractor Embed69. Los
+    // marcos de terceros sí siguen exigiendo idioma declarado.
+    if (!lang && !sameSite(url.href, base)) continue;
     seen.add(url.href);
     out.push({ id: 'embed69', option: 'embed69', url: url.href, label: 'Embed69', lang });
   }
@@ -450,7 +454,7 @@ function allPelisPediaOptions(html, base, deadlineAt) {
   ];
   const seen = new Set();
   return options.filter((option) => {
-    if (!option?.url || !option.lang || seen.has(option.url)) return false;
+    if (!option?.url || (!option.lang && option.id !== 'embed69') || seen.has(option.url)) return false;
     seen.add(option.url);
     return true;
   });
@@ -474,14 +478,18 @@ export function parsePelisPediaSearch(html, base = PELISPEDIA_DEFAULT_BASE, kind
       if (!href || !sameSite(href.href, base) || seen.has(href.href)) continue;
       const path = pathKind(href.pathname);
       if (!path || path.kind !== kind || !sections.includes(path.section) || path.section === 'capitulo') continue;
-      const titleHeading = block.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
-        || block.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
-      const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
-      const title = cleanTitle(titleHeading || anchorText || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
-      if (!title) continue;
       const context = blocks.length === 1 && source.length > block.length + 1000
         ? source.slice(Math.max(0, anchor.index - 500), anchor.index + anchor[0].length + 500)
         : block;
+      // En la plantilla nueva las tarjetas son <div class="movie-card"> sin
+      // <article>/<li>: el título sale del contexto del ancla (encabezado o
+      // alt del póster), no de la página entera.
+      const titleHeading = context.match(/<h[1-3]\b[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1]
+        || context.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] || '';
+      const anchorImgAlt = anchor[0].match(/<img\b[^>]*\balt=["']([^"']+)["']/i)?.[1] || '';
+      const anchorText = anchor[0].replace(/<a\b[^>]*>/i, '').replace(/<\/a>/gi, '');
+      const title = cleanTitle(titleHeading || anchorImgAlt || anchorText || href.pathname.split('/').filter(Boolean).at(-1)?.replace(/-/g, ' '));
+      if (!title) continue;
       const year = yearFrom(context) || yearIn(href.pathname);
       seen.add(href.href);
       out.push({ url: href.href, title, year, tmdbId: tmdbIdOf(context), html: context });
@@ -639,16 +647,27 @@ async function findDetail(info, kind, parsed, scoped, seen) {
   const queries = titleSearchVariants(uniqueNames(info.names)).slice(0, MAX_SEARCHES);
   for (const query of queries) {
     if (leftMs(scoped.deadlineAt) <= 0) break;
-    const search = await requestSitePage(`${base}/?s=${encodeURIComponent(query)}`, scoped, `${base}/`);
-    if (!search) continue;
-    const cards = parsePelisPediaSearch(search.text, base, kind)
-      .map((card) => ({ ...card, score: candidateScore(card, info) }))
-      .filter((card) => card.score >= 0.35)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_CANDIDATES);
-    for (const card of cards) {
-      const detail = await tryCandidate(card);
-      if (detail) return detail;
+    // La plantilla nueva (.mov) busca en `/search?s=` (la raíz `/?s=` devuelve
+    // la home); la clásica (.is) sigue en `/?s=`. Se prueba la nueva primero
+    // y se cae a la clásica cuando no devuelve tarjetas.
+    const searchUrls = [
+      `${base}/search?s=${encodeURIComponent(query)}`,
+      `${base}/?s=${encodeURIComponent(query)}`,
+    ];
+    for (const searchUrl of searchUrls) {
+      if (leftMs(scoped.deadlineAt) <= 0) break;
+      const search = await requestSitePage(searchUrl, scoped, `${base}/`);
+      if (!search) continue;
+      const cards = parsePelisPediaSearch(search.text, base, kind)
+        .map((card) => ({ ...card, score: candidateScore(card, info) }))
+        .filter((card) => card.score >= 0.35)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, MAX_CANDIDATES);
+      for (const card of cards) {
+        const detail = await tryCandidate(card);
+        if (detail) return detail;
+      }
+      if (cards.length) break;
     }
   }
 
@@ -876,7 +895,7 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
 
 async function extractOptions(target, parsed, scoped) {
   const options = (target.options || allPelisPediaOptions(target.page.text, pelispediaBase(scoped), scoped.deadlineAt))
-    .filter((option) => option.lang)
+    .filter((option) => option.lang || option.id === 'embed69')
     .sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3))
     .slice(0, MAX_OPTIONS);
   if (!options.length || leftMs(scoped.deadlineAt) <= 0) return [];

@@ -303,88 +303,10 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v29: cadena hglink->vibuxer->filesunny con jar y referers por salto --
-// Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
-const diagLines = [];
-const diagPush = (line) => { diagLines.push(line); console.log(line); };
-
-const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
-
-async function diagRaw(url, { referer, cookie, follow = false } = {}) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'user-agent': UA,
-        ...(referer ? { referer } : {}),
-        ...(cookie ? { cookie } : {}),
-        accept: 'text/html,application/xhtml+xml,application/json,*/*',
-      },
-      redirect: follow ? 'follow' : 'manual',
-      signal: ctrl.signal,
-    });
-    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-    return { status: res.status, finalUrl: res.url, loc: res.headers.get('location') || '', setCookies, text: await res.text() };
-  } catch (error) {
-    return { status: 0, finalUrl: url, loc: '', setCookies: [], text: '', error: error?.name || 'error' };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
-
-function apiCheck(label, text) {
-  try {
-    const j = JSON.parse(text);
-    const d = j.data || {};
-    const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    diagPush(`DIAG29 ${label}: len=${text.length} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
-  } catch { diagPush(`DIAG29 ${label}: noJson len=${text.length}`); }
-}
-
-try {
-  const e69 = await import('../src/embed69.js');
-  const e69page = await import('../src/embed69-page.js');
-
-  const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
-  const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-  const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
-  const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
-  const sw = tasks.find((t) => t.url.includes('hglink.to'));
-
-  if (sw) {
-    // Cadena del navegador: hglink (documento) -> vibuxer (redirect JS) -> filesunny.
-    let jar = '';
-    const hg = await diagRaw(sw.url, { referer: pageUrl });
-    jar = cookieHeader(hg.setCookies);
-    diagPush(`DIAG29 hop hglink: status=${hg.status} cookies=${JSON.stringify(hg.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
-    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const vb = await diagRaw(vib, { referer: sw.url, cookie: jar });
-    const jar2 = cookieHeader(vb.setCookies);
-    if (jar2) jar = jar ? `${jar}; ${jar2}` : jar2;
-    diagPush(`DIAG29 hop vibuxer: status=${vb.status} loc=${vb.loc ? diagHostOf(new URL(vb.loc, vib)) : '-'} cookies=${JSON.stringify(vb.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
-    const sunnyUrl = vb.loc ? new URL(vb.loc, vib).href : vib;
-    const shell = await diagRaw(sunnyUrl, { referer: vib, cookie: jar });
-    const jar3 = cookieHeader(shell.setCookies);
-    if (jar3) jar = jar ? `${jar}; ${jar3}` : jar3;
-    diagPush(`DIAG29 hop filesunny: status=${shell.status} len=${shell.text.length} cookies=${JSON.stringify(shell.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
-    const slug = new URL(sunnyUrl).pathname.split('/').filter(Boolean).pop() || '';
-    apiCheck('api cadenaCompleta', (await diagRaw(`https://${diagHostOf(sunnyUrl)}/api/stream?s=${encodeURIComponent(slug)}`, { referer: sunnyUrl, cookie: jar })).text);
-  } else {
-    diagPush('DIAG29 streamwish task AUSENTE');
-  }
-} catch (error) {
-  diagPush(`DIAG29 error: ${error?.message || error}`);
-}
-
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
   const fs = await import('node:fs');
-  if (diagLines.length) reportLines.push('', 'Diagnostico Embed69 (temporal):', ...diagLines);
   fs.writeFileSync(reportFile, `${reportLines.join('\n')}\n`);
   console.log(`\nInforme escrito en ${reportFile}`);
 }

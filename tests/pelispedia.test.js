@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash } from 'node:crypto';
 import {
-  parsePelisPediaTarget, parsePelisPediaEpisodes, pelispediaBases, resolvePelisPedia,
+  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, resolvePelisPedia,
 } from '../src/pelispedia.js';
 import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n';
 const HIGH = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
 
+function json(data) {
+  return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+}
 function html(body, status = 200, headers = {}) {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
 }
@@ -139,4 +142,37 @@ test('PelisPedia no inventa idioma ni entrega un embed sin medio', async () => {
   const streams = await resolvePelisPedia('movie', 'https://pelispedia.mov/pelicula/matrix-1999', { fetchImpl });
   assert.deepEqual(streams, []);
   assert.ok(!calls.some(({ url }) => /morencius|hlswish/.test(url.href)));
+});
+
+test('parsePelisPediaSearch: tarjetas de la plantilla nueva (div.movie-card, título en alt)', () => {
+  const source = '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/matrix-1999" class="block">'
+    + '<div><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="Matrix"></div><span>1999</span></a></div>';
+  const cards = parsePelisPediaSearch(source, 'https://pelispedia.mov', 'movie');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].title, 'Matrix');
+  assert.equal(cards[0].year, '1999');
+});
+
+test('PelisPedia .mov plantilla nueva: /search?s= -> ficha -> /vidurl/ propio -> VidHigh sunny -> HLS', async () => {
+  const searchHtml = '<html><body><div class="nova-grid">'
+    + '<div class="movie-card group"><a href="https://pelispedia.mov/pelicula/el-club-de-la-lucha" class="block h-full">'
+    + '<div class="relative overflow-hidden"><img src="https://image.tmdb.org/t/p/w200/x.jpg" alt="El club de la lucha"></div>'
+    + '<h3>El club de la lucha</h3><span>1999</span></a></div></div></body></html>';
+  const detail = '<html><h1>El club de la lucha</h1><span class="year">1999</span>'
+    + '<iframe title="Reproductor de video" src="/vidurl/tt0137523/" referrerpolicy="no-referrer"></iframe></html>';
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({ meta: { name: 'El club de la lucha', moviedb_id: '550', releaseInfo: '1999' } }),
+    'pelispedia.mov/search': () => html(searchHtml),
+    'pelispedia.mov/pelicula/el-club-de-la-lucha': () => html(detail),
+    'pelispedia.mov/vidurl/tt0137523/': () => embedPage('https://vidhigh-player.com/eAbC123xYz9'),
+    'vidhigh-player.com/api/stream': () => json({ data: { stream: { prefer: 'hls', hls: 'https://cdnpp.example/hls/master.m3u8' } } }),
+    'cdnpp.example/hls/master.m3u8': () => media('/hls/master.m3u8'),
+    'cdnpp.example/hls/high.m3u8': () => media('/hls/high.m3u8'),
+  });
+  const streams = await resolvePelisPedia('movie', 'tt0137523', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify({ streams, calls: calls.map(({ url }) => url.href) }));
+  assert.equal(streams[0].url, 'https://cdnpp.example/hls/high.m3u8');
+  assert.match(streams[0].name, /PelisPedia/);
+  assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.has('s')), 'busca en /search?s=');
+  assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
 });
