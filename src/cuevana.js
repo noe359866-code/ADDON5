@@ -6,9 +6,12 @@
 // Cuevana2 no tiene dominio vivo conocido (verificado el 2026-12-28).
 //
 // La búsqueda (/explorar?s=…) se resuelve por título (TMDB ES/Cinemeta vía
-// titleinfo). Las pestañas de reproductor traen servidores:
-//  - ?token=… «Servidor Hyper»: XOR con clave fija hacia un clon FileMoon /
-//    dood.li — se decodifica y se extrae el medio directo.
+// titleinfo). Las pestañas de reproductor traen servidores (la shell del
+// subdominio del reproductor acepta ?token=, ?v= y ?h=, en ese orden):
+//  - ?h=<dígito+id>: «Servidor Hyper» de la plantilla actual; el dígito
+//    elige host (lplaygo/morencius/vidhigh-play/vibuxer) y el resto va en claro.
+//  - ?token=…: XOR con clave fija hacia un clon FileMoon/dood; en el apex
+//    manda el mapa clásico y en el subdominio del reproductor, el de la shell.
 //  - ?v=<base64>: página de reproductor externo (vsembed/vidlink/videasy);
 //    no se entrega como stream.
 //  - URL directa de host: se extrae con hostextract.
@@ -68,10 +71,19 @@ const HYPER_SERVERS = {
 };
 const HYPER_KEY = 'a45f04ce-2394-47c3-b718-0ecd97ce51d6';
 
+// Mapa de la shell del reproductor actual (subdominio tipo
+// tungtungsahur.cuevana3m.pro): las ramas ?token= y ?h= comparten hosts.
+const SHELL_SERVERS = {
+  0: 'https://lplaygo.com/e/',
+  1: 'https://morencius.com/v/',
+  2: 'https://vidhigh-play.com/',
+  3: 'https://vibuxer.com/e/',
+};
+
 /** Token «Hyper» de Cuevana → URL del embed (clon FileMoon/Dood) o null. */
-export function decodeHyperToken(token) {
+export function decodeHyperToken(token, servers = HYPER_SERVERS) {
   const value = String(token || '');
-  const prefix = HYPER_SERVERS[value[0]];
+  const prefix = servers[value[0]];
   if (!prefix) return null;
   try {
     const decoded = b64Decode(value.slice(1));
@@ -84,6 +96,15 @@ export function decodeHyperToken(token) {
   } catch {
     return null;
   }
+}
+
+/** Payload «h» de la shell: dígito + identificador en claro → embed o null. */
+export function decodeH(h) {
+  const value = String(h || '');
+  const base = SHELL_SERVERS[value[0]];
+  const rest = value.slice(1);
+  if (!base || !rest || /[\s\u0000-\u001f\u007f]/.test(rest)) return null;
+  return base + rest;
 }
 
 function timeoutOf(opts) {
@@ -186,7 +207,10 @@ export function parseServers(html, pageUrl) {
     }
 
     if (/(?:^|\.)cuevana3[a-z]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('token')) {
-      const decoded = decodeHyperToken(serverUrl.searchParams.get('token') ?? '');
+      // Apex clásico (cuevana3k.pro): mapa Hyper histórico. Subdominio del
+      // reproductor (tungtungsahur.…): el mapa de la shell actual.
+      const apex = /^cuevana3[a-z]\.pro$/i.test(serverUrl.hostname);
+      const decoded = decodeHyperToken(serverUrl.searchParams.get('token') ?? '', apex ? HYPER_SERVERS : SHELL_SERVERS);
       if (decoded) servers.push({ url: decoded, lang, external: false });
       continue;
     }
@@ -195,6 +219,11 @@ export function parseServers(html, pageUrl) {
       if (/^https?:\/\//.test(decoded)) {
         servers.push({ url: decoded, lang, external: true });
       }
+      continue;
+    }
+    if (/(?:^|\.)cuevana3[a-z]\.pro$/i.test(serverUrl.hostname) && serverUrl.searchParams.has('h')) {
+      const decoded = decodeH(serverUrl.searchParams.get('h') ?? '');
+      if (decoded) servers.push({ url: decoded, lang, external: false });
       continue;
     }
     servers.push({ url: serverUrl.href, lang, external: false });
@@ -242,7 +271,7 @@ export async function resolveCuevana(type, rawId, opts = {}) {
       pageUrl = `${base}/${parsed.slug.replace(/^\/+/, '')}`;
     } else {
       let info = null;
-      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, scoped);
+      if (parsed.imdbId) info = await getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: scoped.nuvioFallback !== false });
       else if (parsed.tmdbId) info = await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped);
       if (!info) return [];
 

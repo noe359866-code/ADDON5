@@ -219,7 +219,70 @@ test('Cuevana: cualquier letra de la serie cuevana3[a-z].pro vale para el token 
   }
 });
 
-test('Cuevana3K serie: resuelve la página del episodio S01E01', async () => {
+test('Cuevana: payload ?h= del reproductor → embed directo según el mapa shell', () => {
+  const html = `<ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
+    <li data-server="https://tungtungsahur.cuevana3m.pro/?h=1abc123XYZ">Servidor Hyper</li>
+    <li data-server="https://tungtungsahur.cuevana3m.pro/?h=3zz999">Servidor Hyper</li>
+    <li data-server="https://tungtungsahur.cuevana3m.pro/?h=9nope">Servidor Hyper</li>
+    </ul></li></ul>`;
+  const servers = parseServers(html, 'https://cuevana3m.pro/pelicula/el-club-de-la-pelea');
+  assert.deepEqual(servers.map((srv) => srv.url), [
+    'https://morencius.com/v/abc123XYZ',
+    'https://vibuxer.com/e/zz999',
+  ]);
+  assert.ok(servers.every((srv) => !srv.external && srv.lang === 'Latino'));
+});
+
+test('Cuevana: ?token= en el subdominio del reproductor usa el mapa shell, no el clásico', () => {
+  const token = hyperToken('1', 'shellId42');
+  const html = `<ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Castellano</span><ul>
+    <li data-server="https://tungtungsahur.cuevana3m.pro/?token=${token}">Servidor Hyper</li></ul></li></ul>`;
+  const servers = parseServers(html, 'https://cuevana3m.pro/pelicula/x');
+  assert.equal(servers.length, 1);
+  assert.equal(servers[0].url, 'https://morencius.com/v/shellId42');
+  assert.equal(servers[0].lang, 'Castellano');
+});
+
+test('Cuevana: el buscador indexa el título en español y la ficha actual trae ?h=', async () => {
+  const master = 'https://cdnfm.example/hls/m/ip3.m3u8';
+  const vParam = Buffer.from('https://vidlink.pro/movie/550', 'utf8').toString('base64');
+  // Sin clave TMDB, el título en español llega por Nuvio (config es-ES en la ruta).
+  const nuvioHost = `catalog.nuvio.tv/${encodeURIComponent(JSON.stringify({ language: 'es-ES', region: 'US' }))}/meta/movie/tt0137523.json`;
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': () => json({
+      meta: { name: 'Fight Club', moviedb_id: '550', releaseInfo: '1999' },
+    }),
+    [nuvioHost]: () => json({
+      meta: {
+        type: 'movie', id: 'tt0137523', name: 'El club de la pelea', original_name: 'Fight Club', releaseInfo: '1999',
+        links: [{ category: 'source', url: 'https://www.themoviedb.org/movie/550' }],
+      },
+    }),
+    'cuevana3k.pro/explorar': (url) => {
+      const q = (url.searchParams.get('s') || '').toLowerCase();
+      const card = q.includes('club de la')
+        ? `<a class="movie-item" href="https://cuevana3m.pro/pelicula/el-club-de-la-pelea"><div class="item-detail"><p>El club de la pelea</p></div><span class="year">1999</span></a>`
+        : `<a class="movie-item" href="https://cuevana3m.pro/pelicula/female-fight-club"><div class="item-detail"><p>El duelo final</p></div><span class="year">2017</span></a>`;
+      return html(card);
+    },
+    'cuevana3m.pro/pelicula/el-club-de-la-pelea': `
+      <ul class="tabs-video"><li class="tab-video-item"><span class="tab-item-name">Latino</span><ul>
+        <li data-server="https://tungtungsahur.cuevana3m.pro/?h=1ip3token">Servidor Hyper</li>
+        <li data-server="https://tungtungsahur.cuevana3m.pro/?v=${vParam}">Servidor Death Star</li>
+      </ul></li></ul>`,
+    'morencius.com/v/ip3token': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnfm.example/hls/m/ip3.m3u8': MASTER,
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['cuevana'], fetchImpl });
+  const mine = streams.filter((srv) => srv.name.startsWith('Cuevana'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  // La entrega expande la playlist MASTER a su variante alta (como en los
+  // tests hermanos); lo propio de esta prueba es que vino del embed ?h=.
+  assert.equal(mine[0].url, 'https://cdnfm.example/hls/m/high.m3u8');
+  assert.ok(calls.some(({ url }) => url.host === 'morencius.com' && url.pathname === '/v/ip3token'), 'extrajo el embed ?h= de morencius');
+});
+
+test('Cuevana serie: resuelve la página del episodio S01E01', async () => {
   const { fetchImpl } = mock({
     'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
     'cuevana3k.pro/explorar': `<a class="movie-item" href="https://cuevana3k.pro/serie/game-of-thrones"><div class="item-detail"><p>Game of Thrones</p></div><span class="year">2011</span></a>`,
