@@ -1,6 +1,7 @@
 // CinemaOS: enlaces públicos del reproductor, sin guardar URLs firmadas.
 import { decodeEntities, fetchGuarded, readTextCapped, USER_AGENT } from './http.js';
 import { parseGenericId } from './genericids.js';
+import { providerDeadlineAt, leftMs } from './provider-common.js';
 import { cinemetaMeta } from './tmdbmap.js';
 
 export const CINEMAOS_BASE = 'https://cinemaos.live';
@@ -277,8 +278,13 @@ export async function resolveCinemaOs(target, opts = {}) {
   if (!player) return [];
   const fetchImpl = opts.fetchImpl || globalThis.fetch;
   if (typeof fetchImpl !== 'function') return [];
-  const budget = Math.min(Math.max(Number(opts.cinemaosTimeoutMs || opts.timeoutMs) || DEFAULT_BUDGET, 1000), 60000);
-  const deadline = Date.now() + budget;
+  // Presupuesto acotado por el deadline compartido del addon: antes el
+  // reintento browser (Jina) ignoraba ese tope y siempre acababa en
+  // «proveedor lento descartado» (>9000 ms en el Doctor).
+  const ownBudget = Math.min(Math.max(Number(opts.cinemaosTimeoutMs || opts.timeoutMs) || DEFAULT_BUDGET, 1000), 60000);
+  const deadlineAt = providerDeadlineAt(opts, ownBudget);
+  const budget = leftMs(deadlineAt);
+  if (budget <= 0) return [];
   const directController = new AbortController();
   const readerController = new AbortController();
   const reader = readerUrl(opts.cinemaosReaderBase, player);
@@ -293,8 +299,8 @@ export async function resolveCinemaOs(target, opts = {}) {
     return first.streams;
   }
   const readerResult = await readerJob;
-  const remaining = deadline - Date.now();
-  if (!reader || readerResult.status === 429 || remaining < 1000) return [];
+  const remaining = leftMs(deadlineAt);
+  if (!reader || readerResult.status === 429 || remaining < 2500) return [];
   const fresh = new URL(player);
   fresh.searchParams.set('autoPlay', 'true');
   const retryController = new AbortController();
