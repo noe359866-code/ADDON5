@@ -312,73 +312,78 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico v36 (temporal): candle-source + hosts vidstuck + movigato player ---
+// --- Diagnóstico v37 (temporal): candle api param + vidstuck chunks + movigato frame src ---
 const diagLines = [];
 if (rawId === 'tt0137523') {
   try {
     const { fetchText } = await import('../src/http.js');
     const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' };
     const mask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/\s+/g, ' ');
-    const get = async (url, headers = UA) => {
-      try { const r = await fetchText(url, { timeoutMs: 20000, headers }); return { status: r?.status ?? 0, text: r?.text || '', err: '' }; }
+    const get = async (url, headers = UA, timeoutMs = 20000) => {
+      try { const r = await fetchText(url, { timeoutMs, headers }); return { status: r?.status ?? 0, text: r?.text || '', err: '' }; }
       catch (e) { return { status: 0, text: '', err: String(e?.message || e).slice(0, 100) }; }
     };
     const scriptUrls = (html, base) => [...html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)]
       .map((m) => { try { return new URL(m[1], base).href; } catch { return ''; } }).filter(Boolean);
-    const ctxPrint = (label, text, needle, before = 200, after = 300, from = 0) => {
-      const i = text.indexOf(needle, from);
-      if (i < 0) { diagLines.push(`DIAG36 ${label} sin:${needle}`); return -1; }
-      diagLines.push(`DIAG36 ${label} ctx[${needle}]=${mask(text.slice(Math.max(0, i - before), i + after))}`.slice(0, 900));
-      return i;
-    };
-    // Candle: ventana previa a candle-source en el bundle principal + sondas
+    // Candle: llamadores de getStreamPickerStreamsUrl + sonda larga
     const candleHtml = (await get('https://candlestream.xyz/watch/movie/550')).text;
     let csBody = '';
     for (const src of scriptUrls(candleHtml, 'https://candlestream.xyz/watch/movie/550').slice(0, 6)) {
       const b = (await get(src)).text;
-      if (b.includes('candle-source')) { csBody = b; break; }
+      if (b.includes('getStreamPickerStreamsUrl')) { csBody = b; break; }
     }
+    const allCtx = (label, text, needle, before = 260, after = 260, max = 3) => {
+      let from = 0; let n = 0;
+      while (n < max) {
+        const i = text.indexOf(needle, from);
+        if (i < 0) break;
+        diagLines.push(`DIAG37 ${label} ctx[${needle}#${n}]=${mask(text.slice(Math.max(0, i - before), i + after))}`.slice(0, 900));
+        from = i + needle.length; n++;
+      }
+      if (!n) diagLines.push(`DIAG37 ${label} sin:${needle}`);
+    };
     if (csBody) {
-      const i = csBody.indexOf('/api/candle-source');
-      diagLines.push(`DIAG36 candle csWin=${mask(csBody.slice(Math.max(0, i - 1500), i + 320))}`.slice(0, 1900));
+      allCtx('candle', csBody, 'getStreamPickerStreamsUrl(', 300, 200, 3);
+      allCtx('candle', csBody, 'candle-proxy', 240, 300, 2);
     }
-    for (const probe of [
-      'https://candlestream.xyz/api/candle-source?type=movie&id=550&server=candle&noAutoFallback=1',
-      'https://candlestream.xyz/api/candle-source?type=movie&id=550&title=Fight%20Club&year=1999&imdbId=tt0137523&server=candle',
-    ]) {
-      const r = await get(probe, { ...UA, Accept: 'application/json,*/*', Referer: 'https://candlestream.xyz/watch/movie/550' });
-      diagLines.push(`DIAG36 candleSrc status=${r.status} len=${r.text.length} body=${mask(r.text.slice(0, 700))}`.slice(0, 1000));
-    }
-    // Vidstuck: hosts únicos en bundles + contexto fetch/hls/packer
+    const slow = await get('https://candlestream.xyz/api/candle-source?type=movie&id=550&server=candle&noAutoFallback=1', { ...UA, Accept: 'application/json,*/*', Referer: 'https://candlestream.xyz/player/v2/550' }, 60000);
+    diagLines.push(`DIAG37 candleSrcLenta status=${slow.status} len=${slow.text.length}${slow.err ? ' err=' + slow.err : ''} body=${mask(slow.text.slice(0, 800))}`.slice(0, 1150));
+    // Vidstuck: TODOS los chunks referenciados en el HTML (incl. payload RSC)
     const vsHtml = (await get('https://vidstuck.cc/embed/movie/550')).text;
-    const vsBodies = [];
-    for (const src of scriptUrls(vsHtml, 'https://vidstuck.cc/embed/movie/550').slice(0, 10)) {
-      const b = (await get(src)).text;
-      if (b) vsBodies.push(b);
+    const chunkRefs = [...new Set([...vsHtml.matchAll(/((?:https?:\/\/[^"'\\]+)?\/_next\/static\/[^"'\\]+\.js)/gi)].map((m) => m[1]))];
+    const absChunks = chunkRefs.map((u) => { try { return new URL(u.replace(/\\u0026/g, '&'), 'https://vidstuck.cc/embed/movie/550').href; } catch { return ''; } }).filter(Boolean);
+    diagLines.push(`DIAG37 vidstuck chunkRefs=${absChunks.length}`.slice(0, 200));
+    let vsJoined = vsHtml;
+    const fetched = new Set(scriptUrls(vsHtml, 'https://vidstuck.cc/embed/movie/550'));
+    let extra = 0;
+    for (const u of absChunks) {
+      if (fetched.has(u) || extra >= 14) continue;
+      const b = (await get(u)).text;
+      if (b) { vsJoined += '\n' + b; extra++; }
     }
-    const vsJoined = vsHtml + '\n' + vsBodies.join('\n');
-    const hosts = [...new Set([...vsJoined.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1].toLowerCase()))]
-      .filter((h) => !/google|gstatic|w3\.org|schema\.org|youtube|cloudflareinsights|umami|plausible/i.test(h)).slice(0, 18);
-    diagLines.push(`DIAG36 vidstuck hosts=${hosts.join(',')}`.slice(0, 560));
-    diagLines.push(`DIAG36 vidstuck packed=${/function\(p,a,c,k,e,d\)/.test(vsJoined)} nextData=${vsHtml.includes('__NEXT_DATA__')} selfNext=${vsHtml.includes('self.__next_f')}`.slice(0, 300));
-    ctxPrint('vidstuck', vsJoined, 'fetch(', 160, 300);
-    ctxPrint('vidstuck', vsJoined, '.m3u8', 180, 220);
-    ctxPrint('vidstuck', vsJoined, 'hls', 140, 240);
-    // Movigato: contextos del player en su bundle
+    diagLines.push(`DIAG37 vidstuck extraChunks=${extra} totalLen=${vsJoined.length}`.slice(0, 240));
+    const urlStrings = [...new Set([...vsJoined.matchAll(/https?:\/\/[^"'\s\\]+/gi)].map((m) => mask(m[0]).slice(0, 110)))]
+      .filter((u) => !/nextjs\.org|w3\.org|schema\.org/i.test(u)).slice(0, 16);
+    diagLines.push(`DIAG37 vidstuck urls=${JSON.stringify(urlStrings)}`.slice(0, 1400));
+    const apiStrings = [...new Set([...vsJoined.matchAll(/["']\/(?:api|streams?|sources?|playlist|hls)[^"']*["']/gi)].map((m) => m[0]))].slice(0, 14);
+    diagLines.push(`DIAG37 vidstuck apiStrings=${JSON.stringify(apiStrings)}`.slice(0, 900));
+    allCtx('vidstuck', vsJoined, 'embed/movie', 180, 260, 2);
+    // Movigato: endpoints api(`...`) únicos + dónde se fija el iframe
     const mgHtml = (await get('https://movigato.lol/watch/movie/550')).text;
     let mgBodies = '';
     for (const src of scriptUrls(mgHtml, 'https://movigato.lol/watch/movie/550').slice(0, 4)) {
       mgBodies += (await get(src)).text + '\n';
     }
-    ctxPrint('movigato', mgBodies, 'Polaris', 220, 340);
-    ctxPrint('movigato', mgBodies, '/api/season', 220, 300);
-    ctxPrint('movigato', mgBodies, 'iframe', 160, 280);
-    diagLines.push(`DIAG36 movigato htmlScripts=${scriptUrls(mgHtml, 'https://movigato.lol/watch/movie/550').length} bundleLen=${mgBodies.length}`.slice(0, 300));
+    const mgApis = [...new Set([...mgBodies.matchAll(/api\(\s*[`'"]([^`'"]+) [`'"]/gi)].map((m) => m[1]))].slice(0, 20);
+    const mgApis2 = [...new Set([...mgBodies.matchAll(/\/api\/[a-z0-9/_${}.-]+/gi)].map((m) => m[0]))].slice(0, 20);
+    diagLines.push(`DIAG37 movigato apiCalls=${JSON.stringify(mgApis)} paths=${JSON.stringify(mgApis2)}`.slice(0, 1200));
+    allCtx('movigato', mgBodies, '.src=', 240, 300, 3);
+    allCtx('movigato', mgBodies, 'servers', 200, 300, 2);
   } catch (err) {
-    diagLines.push(`DIAG36 error ${String(err?.message || err).slice(0, 140)}`);
+    diagLines.push(`DIAG37 error ${String(err?.message || err).slice(0, 140)}`);
   }
 }
-if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v36 (temporal):', ...diagLines);
+if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v37 (temporal):', ...diagLines);
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
