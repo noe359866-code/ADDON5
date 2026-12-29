@@ -872,7 +872,7 @@ function streamFor(option, result, target, parsed) {
   if (!result?.url || isDownloadUrl(result.url) || isAdUrl(result.url)) return null;
   const stream = latinoDirectStream({
     brand: 'PelisPedia', lang: option.lang, extracted: result,
-    kind: parsed.kind, season: parsed.season, episode: parsed.episode,
+    kind: parsed.kind, season: parsed.season, episode: parsed.episode, allowVimeos: true,
   });
   if (stream?.behaviorHints?.proxyHeaders?.request) {
     const headers = stream.behaviorHints.proxyHeaders.request;
@@ -888,6 +888,7 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
   if (!url || isDownloadUrl(url.href) || isAdUrl(url.href)) return [];
   const extractionOpts = {
     ...scoped,
+    allowVimeosGuard: true,
     hostTimeoutMs: cappedTimeoutMs(scoped.pelispediaHostTimeoutMs || 3000, scoped.deadlineAt),
     hlsMasterTimeoutMs: cappedTimeoutMs(scoped.pelispediaHlsTimeoutMs || 3000, scoped.deadlineAt),
   };

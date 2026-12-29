@@ -15,7 +15,7 @@ import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { parsePrefixedId } from './genericids.js';
 import { lamovieLanguage } from './lamovie.js';
 import { normalizeLanguage } from './languages.js';
-import { cappedTimeoutMs, formatOf, heightLabel, leftMs, mediaFormat, providerDeadlineAt, publicUrl, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, formatOf, heightLabel, leftMs, mediaFormat, providerDeadlineAt, publicUrl, extractedProxyHeaders, streamDisplayName } from './provider-common.js';
 
 // Clave pública de embed de vimeus-streamer (repo del usuario). Sobrescribible
 // con VIMEUS_VIEW_KEY: Vimeus la trata como parámetro de embed, no como secreto.
@@ -95,9 +95,8 @@ function vimeusStream(embed, extracted, kind, season, episode) {
     url: extracted.url,
     behaviorHints: { notWebReady: true },
   };
-  if (extracted.referer) {
-    stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
-  }
+  const proxyHeaders = extractedProxyHeaders(extracted);
+  if (proxyHeaders) stream.behaviorHints.proxyHeaders = { request: proxyHeaders };
   const languageCode = normalizeLanguage(embed.lang);
   if (languageCode) stream.audioLanguage = languageCode;
   return stream;
@@ -132,7 +131,7 @@ export async function resolveVimeus(type, rawId, opts = {}) {
   const origin = `${base}/`;
   const extracted = await Promise.all(embeds.map(async (embed) => ({
     embed,
-    result: await extractHostStream(embed.url, origin, scoped).catch(() => null),
+    result: await extractHostStream(embed.url, origin, { ...scoped, allowVimeosGuard: true }).catch(() => null),
   })));
 
   const streams = [];

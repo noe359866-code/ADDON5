@@ -332,36 +332,72 @@ function validPlaybackCredential(value) {
   return /^[A-Za-z0-9._~-]{16,256}$/.test(credential) ? credential : '';
 }
 
-/** Lee el objeto JSON de XVSPlaybackGuard.create, sin evaluar JavaScript. */
+/** Objeto JSON balanceado tras un marcador, sin evaluar JavaScript. */
+function readBalancedJsonAfter(text, markerRe) {
+  const marker = markerRe.exec(text);
+  if (!marker) return null;
+  const start = text.indexOf('{', marker.index + marker[0].length);
+  if (start < 0) return null;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = start; i < text.length && i < start + 65536; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quoted = false;
+      continue;
+    }
+    if (ch === '"') quoted = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}' && --depth === 0) {
+      try { return JSON.parse(text.slice(start, i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function vimeosGrantFromPayload(payload, pageUrl) {
+  const credential = validPlaybackCredential(payload?.credential);
+  const media = vimeosMedia(payload?.url, pageUrl);
+  return credential && media ? { ...media, credential } : null;
+}
+
+/**
+ * Grant en sus dos formas actuales (dic-2026, latinuvio-V2/Anonimo-00/Pelicuals):
+ * `XVSPlaybackGuard.create({credential,url})` en la respuesta al POST y
+ * `CONFIG.pgRuntimeGrant = {credential,url}` en las páginas `?cf=`. Si el
+ * objeto no es JSON limpio (CONFIG como literal JS), respaldo por regex a la
+ * credencial hex64 + URL .m3u8 emparejados, como hace latinuvio.
+ */
 export function readVimeosGrant(html, pageUrl) {
   const text = String(html || '');
-  const marker = /XVSPlaybackGuard\s*\.\s*create\s*\(/gi;
-  let match;
-  while ((match = marker.exec(text)) !== null) {
-    const start = text.indexOf('{', marker.lastIndex);
-    if (start < 0 || start - marker.lastIndex > 128) continue;
-    let depth = 0;
-    let quoted = false;
-    let escaped = false;
-    let end = -1;
-    for (let i = start; i < text.length && i < start + 32768; i += 1) {
-      const ch = text[i];
-      if (quoted) {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if (ch === '"') quoted = false;
-        continue;
-      }
-      if (ch === '"') quoted = true;
-      else if (ch === '{') depth += 1;
-      else if (ch === '}' && --depth === 0) { end = i; break; }
-    }
-    if (end < 0) continue;
-    let payload;
-    try { payload = JSON.parse(text.slice(start, end + 1)); } catch { continue; }
-    const credential = validPlaybackCredential(payload?.credential);
-    const media = vimeosMedia(payload?.url, pageUrl);
-    if (credential && media) return { ...media, credential };
+  const fromObject = vimeosGrantFromPayload(readBalancedJsonAfter(text, /XVSPlaybackGuard\s*\.\s*create\s*\(/i), pageUrl)
+    || vimeosGrantFromPayload(readBalancedJsonAfter(text, /pgRuntimeGrant\b/i), pageUrl);
+  if (fromObject) return fromObject;
+  const credential = validPlaybackCredential(text.match(/"?credential"?\s*:\s*"([0-9a-f]{64})"/i)?.[1]);
+  const media = credential ? vimeosMedia(text.match(/"?url"?\s*:\s*"(https?:[^"]+\.m3u8[^"]*)"/i)?.[1], pageUrl) : null;
+  return credential && media ? { ...media, credential } : null;
+}
+
+/**
+ * Forma alternativa `window.VIDAPI_CF_STREAM_RESPONSE = {data:{stream_urls:[…]}}`
+ * (Anonimo-00, latinuvio): la URL sale de la lista y la credencial del
+ * pgRuntimeGrant de la misma página.
+ */
+export function readVimeosStreamResponse(html, pageUrl) {
+  const text = String(html || '');
+  const payload = readBalancedJsonAfter(text, /VIDAPI_CF_STREAM_RESPONSE\b/i);
+  const list = Array.isArray(payload?.data?.stream_urls) ? payload.data.stream_urls
+    : Array.isArray(payload?.stream_urls) ? payload.stream_urls : null;
+  if (!list) return null;
+  for (const entry of list) {
+    const media = vimeosMedia(entry, pageUrl);
+    if (!media) continue;
+    const credential = readVimeosGrant(text, pageUrl)?.credential
+      || validPlaybackCredential(text.match(/"?credential"?\s*:\s*"([0-9a-f]{64})"/i)?.[1]);
+    return { ...media, credential };
   }
   return null;
 }
@@ -397,15 +433,40 @@ export function parseVimeosPlaybackForm(html, pageUrl) {
   return null;
 }
 
+// El POST del gate va con las cookies que dejó el GET (Anonimo-00/Kinora usan
+// sesión persistente): sin ellas el servidor puede devolver la página vacía.
+function vimeosCookiePairs(headers) {
+  let raw = [];
+  try { raw = typeof headers?.getSetCookie === 'function' ? headers.getSetCookie() : []; } catch { raw = []; }
+  if (!raw.length) {
+    const single = headers?.get?.('set-cookie');
+    if (single) raw = [single];
+  }
+  const pairs = [];
+  for (const entry of raw) {
+    const pair = String(entry).split(';')[0].trim();
+    if (/^[^=;\s]+=[^;]*$/.test(pair)) pairs.push(pair);
+  }
+  return pairs;
+}
+
+function mergeCookiePairs(base, extra) {
+  const byName = new Map();
+  for (const pair of [...base, ...extra]) byName.set(pair.split('=')[0], pair);
+  return [...byName.values()];
+}
+
+function refererIsVimeos(referer) {
+  try { return isVimeosHost(new URL(String(referer)).hostname); } catch { return false; }
+}
+
 async function vimeosGuardedResult(html, pageUrl, opts) {
-  const grant = readVimeosGrant(html, pageUrl);
+  const grant = readVimeosGrant(html, pageUrl) || readVimeosStreamResponse(html, pageUrl);
   if (!grant) return null;
   // No se añade Referer/Origin al CDN: la referencia pública indica que
   // algunos shards los rechazan. El guard y el UA son los que exige el player.
-  const headers = {
-    'User-Agent': opts.userAgent || USER_AGENT,
-    'X-XVS-Playback': grant.credential,
-  };
+  const headers = { 'User-Agent': opts.userAgent || USER_AGENT };
+  if (grant.credential) headers['X-XVS-Playback'] = grant.credential;
   // El grant ya es el master/medio que el reproductor usa. No lo sustituimos
   // por una variante ni por otro host: la credencial y el shard pertenecen a
   // esa URL. La validación posterior sondea sus variantes con estas cabeceras.
@@ -418,33 +479,56 @@ async function vimeosGuardedResult(html, pageUrl, opts) {
   };
 }
 
+const VIMEOS_NESTED_EMBED_RE = /https?:\/\/(?:www\.)?vimeos\.(?:net|com|zip|xyz|site|org)\/embed-[A-Za-z0-9]+\.html[^"'<>\s]*/i;
+const VIMEOS_MAX_ROUNDS = 3;
+const VIMEOS_MAX_NESTED = 3;
+
 /**
  * Resuelve el guard y devuelve también la última respuesta HTML. Así el
  * extractor legado puede reutilizarla si el POST entrega un player antiguo,
  * sin otro GET y sin ejecutar el packed JavaScript.
  */
-async function resolveVimeosGuard(url, referer, opts) {
-  const initial = await getText(url.href, referer, opts);
+async function resolveVimeosGuard(url, referer, opts, depth = 0, visited = new Set()) {
+  // Un Referer vimeos.* en el GET del gate hace que el POST responda una
+  // página vacía (latinuvio-V2): el gate se pide sin referer en ese caso.
+  const gateReferer = refererIsVimeos(referer) ? undefined : referer;
+  const initial = await getText(url.href, gateReferer, opts);
   if (!initial) return { result: null, response: null };
+  visited.add(url.href);
   let response = initial;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let cookies = vimeosCookiePairs(initial.headers);
+  for (let attempt = 0; attempt <= VIMEOS_MAX_ROUNDS; attempt += 1) {
     const pageUrl = response.url || url.href;
     const result = await vimeosGuardedResult(response.text, pageUrl, opts);
     if (result) return { result, response };
     const form = parseVimeosPlaybackForm(response.text, pageUrl);
-    if (!form || attempt === 1) break;
+    if (!form) {
+      // Player intermedio que embebe el reproductor real (Kinora): se sigue
+      // el embed anidado, con tope de profundidad y sin ciclos.
+      if (depth < VIMEOS_MAX_NESTED) {
+        const nested = String(response.text).match(VIMEOS_NESTED_EMBED_RE)?.[0];
+        if (nested && !visited.has(nested)) {
+          const inner = await resolveVimeosGuard(new URL(nested), pageUrl, opts, depth + 1, visited); // eslint-disable-line no-await-in-loop
+          if (inner.result) return inner;
+        }
+      }
+      break;
+    }
+    if (attempt === VIMEOS_MAX_ROUNDS) break;
     const posted = await postForm(form.action, form.body, {
       referer: pageUrl,
       headers: {
         Origin: form.origin,
         Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
         'User-Agent': opts.userAgent || USER_AGENT,
+        ...(cookies.length ? { Cookie: cookies.join('; ') } : {}),
       },
       timeoutMs: pageTimeout(opts),
       fetchImpl: opts.fetchImpl,
       signal: opts.signal,
-    });
+    }); // eslint-disable-line no-await-in-loop
     if (!posted) break;
+    cookies = mergeCookiePairs(cookies, vimeosCookiePairs(posted.headers));
     response = posted;
   }
   return { result: null, response };

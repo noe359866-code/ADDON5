@@ -790,3 +790,29 @@ test('selección estricta: el primario por ID se omite si no está elegido', asy
   });
   assert.ok(!tracePlain.some((t) => /primario omitido/.test(t)), 'sin modo estricto el primario no se omite');
 });
+
+test('Vimeus: embed vimeos con guard #playback entrega HLS con cabecera XVS', async () => {
+  const credential = 'b'.repeat(64);
+  const master = 'https://p4.vimeos.zip/hls2/pg/02/00015/gated1_,n,h,.urlset/master.m3u8?pg=tok&s=1';
+  const gateForm = `<form id="playback" action="/embed-gated1.html" method="post">
+    <input type="hidden" name="op" value="embed">
+    <input type="hidden" name="pg_challenge" value="chal">
+    <input type="hidden" name="pg_credential" value="${credential}">
+    <input type="hidden" name="pg_context" value="ctx">
+  </form>`;
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'vimeus.net/e/movie': (url) => (url.searchParams.get('view_key') ? html(VIMEUS_PAGE([
+      { url: 'https://vimeos.net/embed-gated1.html', lang: 'Latino - Ingles', quality: 'Dual 1080p', server: 'vimeos' },
+    ])) : html('', 404)),
+    'vimeos.net/embed-gated1.html': (url, init) => (init?.method === 'POST'
+      ? html(`<script>window.xvsPlayback = XVSPlaybackGuard.create(${JSON.stringify({ credential, url: master })});</script>`)
+      : html(gateForm)),
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['vimeus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Vimeus'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, master);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request['X-XVS-Playback'], credential);
+  assert.ok(calls.some((c) => c.url.pathname === '/embed-gated1.html' && c.init?.method === 'POST'), 'el guard debe enviar el POST');
+});

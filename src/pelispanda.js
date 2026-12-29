@@ -15,7 +15,7 @@ import { extractHostStream } from './hostextract.js';
 import { getTitleInfo, getTitleInfoByTmdb } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { lamovieLanguage, localizedTitleAliases, scoreLamoviePost, titleInfoFromSlug } from './lamovie.js';
-import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, extractedProxyHeaders, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
@@ -95,7 +95,8 @@ function directStream(embed, extracted, kind, season, episode) {
     url: extracted.url,
     behaviorHints: { notWebReady: true },
   };
-  if (extracted.referer) stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
+  const proxyHeaders = extractedProxyHeaders(extracted);
+  if (proxyHeaders) stream.behaviorHints.proxyHeaders = { request: proxyHeaders };
   if (embed.lang === 'Latino') stream.audioLanguage = 'es';
   return stream;
 }
@@ -181,7 +182,7 @@ export async function resolvePelispanda(type, rawId, opts = {}) {
   const extracted = await Promise.all(
     embeds.slice(0, MAX_EXTRACTS).map(async (embed) => ({
       embed,
-      result: await extractHostStream(embed.url, `${base}/`, scoped),
+      result: await extractHostStream(embed.url, `${base}/`, { ...scoped, allowVimeosGuard: true }),
     })),
   );
 

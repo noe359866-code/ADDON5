@@ -15,7 +15,7 @@ import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js'
 import { nuvioMeta } from './nuvio.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, extractedProxyHeaders, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
@@ -283,9 +283,8 @@ function directStream(lang, quality, extracted, kind, season, episode, brand = '
     url: extracted.url,
     behaviorHints: { notWebReady: true },
   };
-  if (extracted.referer) {
-    stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
-  }
+  const proxyHeaders = extractedProxyHeaders(extracted);
+  if (proxyHeaders) stream.behaviorHints.proxyHeaders = { request: proxyHeaders };
   const languageCode = normalizeLanguage(lang);
   if (languageCode) stream.audioLanguage = languageCode;
   return stream;
@@ -350,7 +349,7 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
       }
       return {
         embed,
-        result: direct || await extractHostStream(embed.url, `${origin}/`, scoped),
+        result: direct || await extractHostStream(embed.url, `${origin}/`, { ...scoped, allowVimeosGuard: cfg.allowVimeosGuard === true }),
       };
     }),
   );
@@ -376,5 +375,6 @@ export async function resolveLaMovie(type, rawId, opts = {}) {
     brand: 'LaMovie',
     api: lamovieBase(opts),
     timeoutOpt: 'lamovieTimeoutMs',
+    allowVimeosGuard: true,
   });
 }

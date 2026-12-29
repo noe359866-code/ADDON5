@@ -42,6 +42,20 @@ export function publicUrl(value, base) {
   } catch { return null; }
 }
 
+/**
+ * Cabeceras para `behaviorHints.proxyHeaders.request` desde un resultado de
+ * extractor: las suyas propias (p. ej. X-XVS-Playback de Vimeos) mandan y el
+ * Referer solo se añade si el extractor no trajo cabeceras. Null si no hay.
+ */
+export function extractedProxyHeaders(extracted) {
+  if (extracted?.headers && typeof extracted.headers === 'object' && !Array.isArray(extracted.headers)) {
+    const headers = { ...extracted.headers };
+    if (extracted.referer && !headers.Referer) headers.Referer = extracted.referer;
+    return Object.keys(headers).length ? headers : null;
+  }
+  return extracted?.referer ? { Referer: extracted.referer } : null;
+}
+
 export function cleanMediaUrl(value, base) {
   const url = publicUrl(value, base);
   if (!url || url.protocol !== 'https:' || url.pathname === '/' || NON_VIDEO.test(url.pathname) || PAGE_PATH.test(url.pathname)) return null;
