@@ -16,7 +16,7 @@
 //      «File deleted by DMCA request» con el mismo content-type).
 import { fetchText, guardedFetch, USER_AGENT } from './http.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { scoreLamovieTitle } from './lamovie.js';
 import { cappedTimeoutMs, formatOf, heightLabel, leftMs, providerDeadlineAt, publicUrl, streamDisplayName } from './provider-common.js';
@@ -233,24 +233,34 @@ export async function resolveRepelis24(type, rawId, opts = {}) {
     item = { url: new URL(`/${parsed.slug.replace(/\/+$/, '')}/`, `${base}/`).toString() };
   } else {
     const subtype = kind === 'series' ? 'tvshows' : 'movies';
-    for (const query of repelis24Queries(info.names)) {
-      if (leftMs(deadlineAt) <= 0) break;
-      const page = await getPage(repelis24SearchUrl(base, query, subtype), base, scoped);
-      let candidatos = [];
-      if (page) {
-        try {
-          candidatos = repelis24RestCandidates(JSON.parse(page.text), base);
-        } catch {
-          candidatos = [];
+    const searchWith = async (infoRef) => {
+      for (const query of repelis24Queries(infoRef.names)) {
+        if (leftMs(deadlineAt) <= 0) return null;
+        const page = await getPage(repelis24SearchUrl(base, query, subtype), base, scoped);
+        let candidatos = [];
+        if (page) {
+          try {
+            candidatos = repelis24RestCandidates(JSON.parse(page.text), base);
+          } catch {
+            candidatos = [];
+          }
         }
+        if (!candidatos.length) {
+          // Respaldo: la búsqueda del tema (`/?s=`) cuando la API REST no lista.
+          const tema = await getPage(repelis24SearchUrl(base, query, subtype).replace(/\/wp-json\/wp\/v2\/search.*$/, `/?s=${encodeURIComponent(query)}`), base, scoped);
+          if (tema) candidatos = repelis24Candidates(tema.text, base);
+        }
+        const found = pickRepelis24Item(candidatos, kind, infoRef);
+        if (found) return found;
       }
-      if (!candidatos.length) {
-        // Respaldo: la búsqueda del tema (`/?s=`) cuando la API REST no lista.
-        const tema = await getPage(repelis24SearchUrl(base, query, subtype).replace(/\/wp-json\/wp\/v2\/search.*$/, `/?s=${encodeURIComponent(query)}`), base, scoped);
-        if (tema) candidatos = repelis24Candidates(tema.text, base);
-      }
-      item = pickRepelis24Item(candidatos, kind, info);
-      if (item) break;
+      return null;
+    };
+    item = await searchWith(info);
+    // Igual que en PelisPlusHD: el buscador va por el título localizado y
+    // Cinemeta solo da el inglés. Reintento con el alias de Nuvio delante.
+    if (!item && parsed.imdbId && leftMs(deadlineAt) > 0) {
+      const localized = await withLocalizedTitleInfo(info, kind, scoped);
+      if (localized && localized !== info) item = await searchWith(localized);
     }
   }
   if (!item?.url || leftMs(deadlineAt) <= 0) return [];

@@ -225,6 +225,52 @@ async function fetchTitleInfo(imdbId, type, opts) {
 }
 
 /**
+ * La misma ficha pero con los nombres localizados (Nuvio es-ES) delante.
+ *
+ * Cinemeta solo da el título original («Fight Club») y los catálogos latinos
+ * indexan el localizado («El club de la pelea»): sin TMDB_TOKEN el primer
+ * pase no casa nada en ellos y por eso solo entregaban los proveedores que
+ * buscan por ID o por el título original (MovieMaster, FanPelis con su
+ * reintento). Este helper es ese reintento, compartido: se llama solo tras
+ * el primer fallo, así que el camino que ya acierta en inglés no paga la
+ * petición extra. Los nombres localizados van primero porque varios
+ * proveedores puntúan contra names[0]/names[1] y cortan las consultas a
+ * 2-3: con el localizado delante, la consulta y el score principales ya
+ * son los del sitio. Si Nuvio no responde, no declara esa obra (IDs/año
+ * incompatibles) o `nuvioFallback: false`, devuelve la ficha tal cual.
+ */
+export async function withLocalizedTitleInfo(info, type, opts = {}) {
+  if (!info || opts.nuvioFallback === false) return info;
+  const kind = type === 'series' || type === 'tv' ? 'series' : 'movie';
+  const imdbId = /^tt\d{6,12}$/i.test(String(info.imdbId || ''))
+    ? String(info.imdbId).toLowerCase()
+    : '';
+  const tmdbId = /^\d{1,10}$/.test(String(info.tmdbId || '')) ? String(info.tmdbId) : '';
+  if (!imdbId && !tmdbId) return info;
+  let localized = null;
+  try {
+    localized = imdbId
+      ? await getTitleInfo(imdbId, kind, { ...opts, nuvioFallback: true })
+      : await getTitleInfoByTmdb(tmdbId, kind, { ...opts, nuvioFallback: true });
+  } catch { /* sin alias: se conserva la ficha de Cinemeta */ }
+  if (!localized?.names?.length || !compatible(info, localized)) return info;
+  // Ojo: getTitleInfo(nuvioFallback:true) ya fusiona Cinemeta delante
+  // («Fight Club» primero), así que el orden hay que rehacerlo aquí: los
+  // nombres que la ficha original no traía (el localizado) van primero.
+  const known = new Set((info.names || []).map((name) => String(name).toLocaleLowerCase()));
+  const freshNames = localized.names.filter((name) => !known.has(String(name).toLocaleLowerCase()));
+  if (!freshNames.length) return info;
+  const names = uniqueNames([...freshNames, ...(info.names || []), ...localized.names]);
+  return {
+    ...info,
+    names,
+    year: info.year ? Number(info.year) : (localized.year ? Number(localized.year) : undefined),
+    tmdbId: info.tmdbId || localized.tmdbId || undefined,
+    imdbId: info.imdbId || localized.imdbId || undefined,
+  };
+}
+
+/**
  * { names: [español?, original], year?, tmdbId? } para un IMDb, o null.
  * El primer nombre es el preferido para buscar (TMDB ES si hay clave;
  * Cinemeta en caso contrario).

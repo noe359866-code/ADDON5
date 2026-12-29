@@ -9,7 +9,7 @@
 // el embed se extrae a directo con hostextract; nunca se entrega el embed.
 import { fetchText } from './http.js';
 import { extractHostStream } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
 import { cappedTimeoutMs, heightLabel, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
@@ -314,18 +314,36 @@ export async function resolvePelis182(type, rawId, opts = {}) {
     const media = { names: info.names, year: info.year, kind, season };
     let bestCard = null;
     let bestScore = 0;
-    for (const query of queries) {
-      if (leftMs(deadlineAt) <= 0) break;
-      const page = await getPage(`${base}/?s=${encodeURIComponent(query)}`, scoped, `${base}/`);
-      if (!page) continue;
-      for (const card of parsePelis182Cards(page.text, page.url || base)) {
-        const score = scorePelis182Card(card, media);
-        if (score > bestScore) {
-          bestScore = score;
-          bestCard = card;
+    const searchQueries = async (list, mediaRef) => {
+      for (const query of list) {
+        if (leftMs(deadlineAt) <= 0) return;
+        const page = await getPage(`${base}/?s=${encodeURIComponent(query)}`, scoped, `${base}/`);
+        if (!page) continue;
+        for (const card of parsePelis182Cards(page.text, page.url || base)) {
+          const score = scorePelis182Card(card, mediaRef);
+          if (score > bestScore) {
+            bestScore = score;
+            bestCard = card;
+          }
+        }
+        if (bestScore >= 140) return;
+      }
+    };
+    await searchQueries(queries, media);
+    // Indexa el título localizado y su buscador es literal: con el inglés
+    // de Cinemeta las tarjetas ni aparecen. Reintento con el alias de
+    // Nuvio (localizado primero) antes de rendirse.
+    if ((!bestCard || bestScore < 70) && parsed?.imdbId && leftMs(deadlineAt) > 0) {
+      const localized = await withLocalizedTitleInfo(info, kind, scoped);
+      if (localized && localized !== info) {
+        const tried = new Set(queries.map((query) => normalizeName(query)));
+        const fresh = (localized.names || []).filter((name) => !tried.has(normalizeName(name)));
+        if (fresh.length) {
+          media.names = localized.names;
+          media.year = media.year || localized.year;
+          await searchQueries(fresh.slice(0, 2), media);
         }
       }
-      if (bestScore >= 140) break;
     }
     if (!bestCard || bestScore < 70) return [];
     detailUrl = bestCard.url;

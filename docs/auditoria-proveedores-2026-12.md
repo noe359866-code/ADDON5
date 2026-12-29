@@ -271,6 +271,39 @@ como el resto. Los inactivos MaxVOD/Ghostflix/Youplex se quedan como están:
 sin adaptador, con la guarda `DISABLED_SOURCE` y el caso de verificación
 «retirado sin red» en `scripts/verify-streams.mjs`.
 
+## 2026-12-29 — «solo MovieMaster y FanPelis entregan» en los latinos
+
+Diagnóstico desde el despliegue (Beamup): de los proveedores latinos solo
+aportaban MovieMaster y FanPelis. No era que los demás estuvieran caídos:
+
+- **Cinemeta solo da el título original** («Fight Club») y los catálogos
+  latinos indexan el localizado («El club de la pelea»). Sin `TMDB_TOKEN`
+  nadie les llevaba el nombre en español, así que su buscador literal no
+  devolvía la ficha o el score la rechazaba. Es el mismo 0 que la pasada
+  de PelisPanda del 2026-12-26 atribuyó a la falta de token.
+- MovieMaster funcionaba porque su buscador (`/api/suggest` de la demo)
+  indexa el título original/la ficha lleva el TMDb; FanPelis, porque ya
+  reintentaba con los alias localizados de Nuvio tras el primer fallo.
+  Cuevana y FlixLatam/PelisPedia también lo hacían; el resto no.
+
+Arreglo: `withLocalizedTitleInfo` en `src/titleinfo.js` (fusiona los
+nombres de Nuvio es-ES **delante** de los de Cinemeta, validando
+IDs/año) y reintento tras el primer fallo en HomeCine, Pelis182,
+PelisPlusHD, RePelis24 y PoseidonHD; la familia WordPress
+(Cine24h/PelisForte/SeriesFlix/PelisFlix) pide el alias desde el inicio
+y prueba 4 variantes en vez de 2. En el motor LaMovie/CineCalidad/
+Hackstore/PelisPanda, `localizedTitleAliases` ya no deja que una
+sugerencia parecida pero inútil tape el alias de Nuvio: ambos se piden
+y se prueban (máx. 3). Regresión en `tests/latino-localizado.test.js`
+con catálogos que solo responden a la consulta en español.
+
+Lo que **no** cambia: con `TMDB_TOKEN` el título en español de TMDB
+llega a la primera y este reintento ni se paga; sin él, el primer pase
+sigue siendo Cinemeta y el alias localizado solo se pide cuando el
+primero no casa. Los 0 de la familia embed69 en IPs de centro de datos
+(retención de `data.stream` del API sunny, §6 de la auditoría embed69)
+son otra causa y no se ven afectados.
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a

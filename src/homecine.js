@@ -8,7 +8,7 @@
 import { fetchText } from './http.js';
 import { normalizeLanguage } from './languages.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, levenshtein } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, levenshtein, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { cappedTimeoutMs, leftMs, providerDeadlineAt, publicUrl, heightLabel, formatOf, streamDisplayName } from './provider-common.js';
 import { scanAnchors, scanIframes } from './htmlscan.js';
@@ -150,6 +150,19 @@ export async function resolveHomeCine(type, rawId, opts = {}) {
         if (leftMs(deadlineAt) <= 0) break;
         pageUrl = await fetchPageUrl(name, scoped);
         if (pageUrl) break;
+      }
+      // El buscador casa `oldtitle` exacto (o casi): si indexa el título en
+      // español y Cinemeta solo dio el inglés, el primer pase no encuentra
+      // nada. Se reintenta con el alias localizado de Nuvio (ver titleinfo).
+      if (!pageUrl && parsed.imdbId && leftMs(deadlineAt) > 0) {
+        const localized = await withLocalizedTitleInfo(info, kind, scoped);
+        const tried = new Set(info.names.map((name) => String(name).toLocaleLowerCase()));
+        for (const name of (localized?.names || [])) {
+          if (leftMs(deadlineAt) <= 0) break;
+          if (tried.has(String(name).toLocaleLowerCase())) continue;
+          pageUrl = await fetchPageUrl(name, scoped);
+          if (pageUrl) break;
+        }
       }
       if (!pageUrl) return [];
     }

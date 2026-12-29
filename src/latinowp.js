@@ -403,7 +403,10 @@ export async function resolveLatinoWp(siteId, type, rawId, opts = {}) {
   if (!pages.length && names.length) {
     for (const base of bases) {
       if (leftMs(deadlineAt) <= 0 || pages.length) break;
-      for (const query of names.slice(0, 2)) {
+      // 4 variantes: con el alias localizado de Nuvio la lista es
+      // [inglés, inglés sin artículo, español, español sin artículo] y las
+      // dos primeras no encuentran nada en un catálogo en español.
+      for (const query of names.slice(0, 4)) {
         if (leftMs(deadlineAt) <= 0 || pages.length) break;
         const searchUrl = `${base}${profile.search}${encodeURIComponent(query)}`;
         const page = await fetchPage(searchUrl, base, scoped);
@@ -468,7 +471,13 @@ export async function resolveLatinoWp(siteId, type, rawId, opts = {}) {
 
 async function titleInfoFor(parsed, kind, opts) {
   if (parsed.imdbId) {
-    const info = await getTitleInfo(parsed.imdbId, kind, opts).catch(() => null);
+    // Estos catálogos indexan el título en español y Cinemeta solo da el
+    // inglés: se pide el alias localizado de Nuvio desde el inicio, como
+    // en Cuevana (sin token no hay otra fuente del nombre en español).
+    const info = await getTitleInfo(parsed.imdbId, kind, {
+      ...opts,
+      nuvioFallback: opts.nuvioFallback !== false,
+    }).catch(() => null);
     if (info) return info;
   }
   if (parsed.tmdbId) {
