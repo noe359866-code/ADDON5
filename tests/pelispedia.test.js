@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash } from 'node:crypto';
 import {
-  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, resolvePelisPedia,
+  parsePelisPediaTarget, parsePelisPediaEpisodes, parsePelisPediaSearch, pelispediaBases, pelispediaIdentityOkay, resolvePelisPedia,
 } from '../src/pelispedia.js';
 import { CONDITIONAL_PROVIDERS, DEFAULT_PROVIDER_IDS, EXTRA_PROVIDERS, parseTarget } from '../src/resolve.js';
 
@@ -175,4 +175,12 @@ test('PelisPedia .mov plantilla nueva: /search?s= -> ficha -> /vidurl/ propio ->
   assert.match(streams[0].name, /PelisPedia/);
   assert.ok(calls.some(({ url }) => url.pathname === '/search' && url.searchParams.has('s')), 'busca en /search?s=');
   assert.ok(calls.some(({ url }) => url.pathname === '/vidurl/tt0137523/'), 'abre el /vidurl/ de la ficha');
+});
+
+test('pelispediaIdentityOkay: localización distinta con año exacto se acepta; con otro año, no', () => {
+  const info = { names: ['Fight Club'], year: 1999 };
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: 1999 }, info, 'movie'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: 2001 }, info, 'movie'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: '1999' }, { names: ['Fight Club'] }, 'movie'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Fight Club', year: 1999 }, info, 'movie'), true);
 });

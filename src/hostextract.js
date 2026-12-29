@@ -604,7 +604,7 @@ async function extractSunnyApi(host, slug, pv, pageUrl, opts, label) {
   const res = await fetchText(api, {
     referer: pageUrl,
     headers: { accept: 'application/json' },
-    timeoutMs: pageTimeout(opts),
+    timeoutMs: Math.min(pageTimeout(opts), 4000),
     fetchImpl: opts.fetchImpl,
     signal: opts.signal,
     trace: opts.trace,
@@ -666,14 +666,16 @@ async function extractSunnyStreamWish(url, referer, opts) {
     seen.add(key);
     attempts.push({ host, slug, pv, pageUrl });
   };
-  add(url.href);
-  const followed = await getText(url.href, ref, opts).catch(() => null);
-  if (followed?.url && followed.url !== url.href) add(followed.url);
   if (url.hostname === 'hglink.to') {
+    // hglink.to no tiene /api/stream: salta por JS a vibuxer y de ahí al shell.
     const vibuxer = url.href.replace('hglink.to', 'vibuxer.com');
     add(vibuxer);
     const followedVibuxer = await getText(vibuxer, ref, opts).catch(() => null);
     if (followedVibuxer?.url && followedVibuxer.url !== vibuxer) add(followedVibuxer.url);
+  } else {
+    add(url.href);
+    const followed = await getText(url.href, ref, opts).catch(() => null);
+    if (followed?.url && followed.url !== url.href) add(followed.url);
   }
   for (const attempt of attempts) {
     const found = await extractSunnyApi(attempt.host, attempt.slug, attempt.pv, attempt.pageUrl, opts, label);

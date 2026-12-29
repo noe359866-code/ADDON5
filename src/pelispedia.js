@@ -288,7 +288,13 @@ function tmdbIdOf(value) {
 export function pelispediaIdentityOkay(candidate, info, kind = 'movie') {
   if (!candidate?.title || !info?.names?.length) return false;
   const best = Math.max(0, ...info.names.map((name) => pelispediaTitleScore(candidate.title, name)));
-  if (best < 0.75) return false;
+  if (best < 0.75) {
+    // Localizaciones distintas del mismo título («El club de la lucha» frente
+    // a «Fight Club») comparten palabra distintiva pero no llegan a 0.75: con
+    // el año exacto y la mitad de las palabras coincidentes se acepta.
+    const exactYear = info.year && candidate.year && Number(info.year) === Number(candidate.year);
+    if (!(best >= 0.5 && exactYear)) return false;
+  }
   if (!yearsCompatible(candidate.year, info.year, kind)) return false;
   // Sin año no se puede distinguir una película homónima. Para la ficha de
   // serie se hereda el año del episodio; para una película se exige evidencia.
@@ -924,12 +930,26 @@ async function extractOptions(target, parsed, scoped) {
  * `nuvioFallback: true` dentro de cada base y consumía el presupuesto del
  * proveedor antes de llegar al sitio (visto en el doctor 2026-12-28).
  */
-async function pelispediaTitleInfo(parsed, kind, scoped) {
+async function pelispediaTitleInfo(parsed, kind, scoped, localized = false) {
   let info = parsed.slug ? infoFromSlug(parsed.slug) : null;
   const primary = parsed.imdbId
     ? () => getTitleInfo(parsed.imdbId, kind, scoped)
     : parsed.tmdbId ? () => getTitleInfoByTmdb(parsed.tmdbId, kind, scoped) : null;
   if (!primary) return info;
+  if (localized) {
+    // Solo tras un fallo de búsqueda: nombres localizados (Nuvio) para que
+    // las tarjetas en español superen la identidad sin pagar el coste en
+    // el camino feliz (antes se pedía siempre y quemaba el presupuesto).
+    const fetched = await (parsed.imdbId
+      ? getTitleInfo(parsed.imdbId, kind, { ...scoped, nuvioFallback: true })
+      : getTitleInfoByTmdb(parsed.tmdbId, kind, { ...scoped, nuvioFallback: true })).catch(() => null);
+    if (!fetched) return info;
+    return {
+      ...(info || {}), ...fetched,
+      names: uniqueNames([...(info?.names || []), ...(fetched.names || [])]),
+      year: fetched.year || info?.year,
+    };
+  }
   let fetched = await primary().catch(() => null);
   if (!fetched?.names?.length && leftMs(scoped.deadlineAt) > 0) {
     fetched = await (parsed.imdbId
@@ -968,7 +988,15 @@ async function resolvePelisPediaAtBase(type, rawId, opts = {}) {
       return target ? extractOptions(target, { ...parsed, kind }, scoped) : [];
     }
 
-    const detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+    let detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+    if (!detail && !parsed.slug && leftMs(scoped.deadlineAt) > 0) {
+      const localized = await pelispediaTitleInfo(parsed, kind, scoped, true).catch(() => null);
+      const mergedNames = uniqueNames([...(info.names || []), ...(localized?.names || [])]);
+      if (localized && mergedNames.length > (info.names || []).length) {
+        info = { ...info, ...localized, names: mergedNames, year: localized.year || info.year };
+        detail = await findDetail(info, kind, { ...parsed, kind }, scoped, new Set());
+      }
+    }
     if (!detail) return [];
     const target = kind === 'series'
       ? await episodeDetail(detail, info, { ...parsed, kind }, scoped)
