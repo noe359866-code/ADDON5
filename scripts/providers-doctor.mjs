@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v11: config inline del shell, /api/stream s=, resultados /search?s= --
+// --- Diagnóstico Embed69 v12: JSON completo vidhigh, origen de s= en vibuxer, ficha PelisPedia --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -336,17 +336,18 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
   }
 }
 
-function apiProbe(label, url, referer) {
-  return diagRaw(url, { referer }).then((r) => {
-    let msg = '';
-    let mediaHosts = [];
-    try {
-      const j = JSON.parse(r.text);
-      msg = String(j.message || (j.data ? `dataKeys=${Object.keys(j.data).slice(0, 12).join(',')}` : '')).slice(0, 70);
-    } catch { msg = diagMask(r.text.slice(0, 70)); }
-    mediaHosts = [...new Set([...r.text.matchAll(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)/gi)].map((m) => diagHostOf(m[0])))].slice(0, 5);
-    diagPush(`DIAG11 ${label}: status=${r.status} len=${r.text.length} msg=${JSON.stringify(msg)} mediaHosts=${JSON.stringify(mediaHosts)}`);
-  });
+function shapeOf(value, depth = 0) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return `arr(${value.length})[${value.slice(0, 2).map((v) => shapeOf(v, depth + 1)).join(',')}]`;
+  if (typeof value === 'object') {
+    if (depth > 2) return `{keys:${Object.keys(value).length}}`;
+    return `{${Object.entries(value).slice(0, 14).map(([k, v]) => `${k}:${shapeOf(v, depth + 1)}`).join(',')}}`;
+  }
+  if (typeof value === 'string') {
+    if (/^https?:\/\//i.test(value)) return `url(${diagHostOf(value)}${diagPathOf(value).slice(0, 24)})`;
+    return `str(len${value.length})`;
+  }
+  return typeof value;
 }
 
 try {
@@ -361,47 +362,45 @@ try {
   const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
-  // Vibuxer: cola del shell (config inline) y variantes de s=.
-  if (sw) {
-    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const hop = await diagRaw(vib, { referer: pageUrl });
-    const locUrl = hop.loc ? new URL(hop.loc, vib) : null;
-    diagPush(`DIAG11 vibuxer locFragment=${locUrl && locUrl.hash ? `len${locUrl.hash.length}` : '-'}`);
-    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
-    diagPush(`DIAG11 vibuxer shell[1700:2550]=${JSON.stringify(diagMask(shell.text.slice(1700, 2550)).slice(0, 850))}`);
-    diagPush(`DIAG11 vibuxer shell[2550:3687]=${JSON.stringify(diagMask(shell.text.slice(2550)).slice(0, 850))}`);
-    const code = new URL(vib).pathname.split('/').filter(Boolean).pop() || '';
-    const shellHost = diagHostOf(shell.finalUrl);
-    await apiProbe(`vibuxer api s=urlVibuxer`, `https://${shellHost}/api/stream?s=${encodeURIComponent(vib)}`, shell.finalUrl);
-    await apiProbe(`vibuxer api s=urlHgLink`, `https://${shellHost}/api/stream?s=${encodeURIComponent(sw.url)}`, shell.finalUrl);
+  // VidHigh: forma completa del JSON de /api/stream.
+  if (vh) {
+    const code = new URL(vh.url).pathname.replace('/', '');
+    const api = await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url });
+    diagPush(`DIAG12 vidhigh api: status=${api.status} len=${api.text.length}`);
+    try {
+      const j = JSON.parse(api.text);
+      diagPush(`DIAG12 vidhigh dataShape=${JSON.stringify(shapeOf(j.data)).slice(0, 850)}`);
+    } catch { diagPush(`DIAG12 vidhigh apiNoJson=${JSON.stringify(diagMask(api.text.slice(0, 200)).slice(0, 200))}`); }
   }
 
-  // VidHigh: región de config y /api/stream en hosts de la config.
-  if (vh) {
-    const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
-    const tIdx = shell.text.indexOf('vidhigh-stream');
-    const region = tIdx >= 0 ? shell.text.slice(Math.max(0, tIdx - 420), tIdx + 160) : shell.text.slice(0, 600);
-    diagPush(`DIAG11 vidhigh cfgRegion=${JSON.stringify(diagMask(region).slice(0, 580))}`);
-    const hosts = [...new Set([...region.matchAll(/["']([a-z0-9-]+\.[a-z0-9.-]+)["']/gi)].map((m) => m[1]).filter((h) => h.includes('.')))].slice(0, 6);
-    diagPush(`DIAG11 vidhigh cfgHosts=${JSON.stringify(hosts)}`);
-    const code = new URL(vh.url).pathname.replace('/', '');
-    for (const h of hosts.slice(0, 3)) {
-      await apiProbe(`vidhigh api@${h} s=code`, `https://${h}/api/stream?s=${encodeURIComponent(code)}`, vh.url);
+  // Vibuxer: de dónde sale `s` en el bundle y prueba en hosts originales.
+  if (sw) {
+    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
+    const code = new URL(vib).pathname.split('/').filter(Boolean).pop() || '';
+    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
+    const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
+    if (idxSrc) {
+      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
+      const sIdx = bundle.text.indexOf('/api/stream');
+      if (sIdx >= 0) diagPush(`DIAG12 vibuxer preApiCtx=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, sIdx - 650), sIdx + 120)).slice(-770))}`);
+      const uspIdx = bundle.text.indexOf('URLSearchParams');
+      if (uspIdx >= 0) diagPush(`DIAG12 vibuxer uspCtx=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, uspIdx - 80), uspIdx + 220)).slice(0, 300))}`);
+    }
+    for (const host of ['vibuxer.com', 'hglink.to']) {
+      const api = await diagRaw(`https://${host}/api/stream?s=${encodeURIComponent(code)}`, { referer: vib });
+      let msg = '';
+      try { msg = String(JSON.parse(api.text).message || '').slice(0, 60); } catch { msg = diagMask(api.text.slice(0, 60)); }
+      diagPush(`DIAG12 vibuxer api@${host}: status=${api.status} len=${api.text.length} msg=${JSON.stringify(msg)}`);
     }
   }
 
-  // PelisPedia .mov: resultados de /search?s= y parser actual.
-  const search = await diagRaw('https://pelispedia.mov/search?s=fight+club', { referer: 'https://pelispedia.mov/', follow: true });
-  const hrefs = [...new Set([...search.text.matchAll(/href\s*=\s*"([^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)].map((m) => { try { return new URL(m[1], 'https://pelispedia.mov').pathname; } catch { return null; } }).filter(Boolean))];
-  diagPush(`DIAG11 peli searchLinks=${hrefs.length} fightLinks=${JSON.stringify(hrefs.filter((l) => /fight|club-de-la/i.test(l)).slice(0, 4))}`);
-  try { diagPush(`DIAG11 peli parseCards=${peli.parsePelisPediaSearch(search.text, 'https://pelispedia.mov', 'movie').length}`); } catch { diagPush('DIAG11 peli parseCards=throw'); }
-  const firstHref = hrefs.find((l) => /fight|club-de-la/i.test(l)) || hrefs[0] || '';
-  if (firstHref) {
-    const idx = search.text.indexOf(firstHref);
-    diagPush(`DIAG11 peli cardCtx=${JSON.stringify(diagMask(search.text.slice(Math.max(0, idx - 200), idx + 260)).slice(0, 460))}`);
-  }
+  // PelisPedia .mov: ficha real desde la búsqueda.
+  const detail = await diagRaw('https://pelispedia.mov/pelicula/el-club-de-la-lucha/', { referer: 'https://pelispedia.mov/', follow: true });
+  const iframes = [...new Set([...detail.text.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => { try { const u = new URL(m[1], detail.finalUrl); return `${u.hostname}${u.pathname}`; } catch { return '?'; } }))].slice(0, 4);
+  diagPush(`DIAG12 peli detail: status=${detail.status} final=${diagHostOf(detail.finalUrl)}${diagPathOf(detail.finalUrl)} len=${detail.text.length} iframes=${JSON.stringify(iframes)}`);
+  try { diagPush(`DIAG12 peli detailOptions=${peli.parsePelisPediaOptions(detail.text, 'https://pelispedia.mov').length}`); } catch { diagPush('DIAG12 peli detailOptions=throw'); }
 } catch (error) {
-  diagPush(`DIAG11 error: ${error?.message || error}`);
+  diagPush(`DIAG12 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
