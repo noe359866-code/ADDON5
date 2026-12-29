@@ -35,8 +35,8 @@ const MAX_HOSTS = 4;
 const MAX_STREAMS = 8;
 const MAX_SUBTITLES = 16;
 
-/** Espejos de la familia en orden de intento (los netNN.cc van primero). */
-export const NETMIRROR_DEFAULT_HOSTS = ['https://net79.cc', 'https://net27.cc', 'https://netmirror.ltd', 'https://netmirror.film'];
+/** Espejos en orden de intento: primero los alcanzables con flujo de token (.ltd/.film) y detrás los netNN.cc directos. */
+export const NETMIRROR_DEFAULT_HOSTS = ['https://netmirror.ltd', 'https://netmirror.film', 'https://net79.cc', 'https://net27.cc'];
 /** Referer que su reproductor manda a los enlaces firmados externos. */
 export const NETMIRROR_DEFAULT_REFERER = 'https://videodownloader.site/';
 

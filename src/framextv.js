@@ -117,13 +117,24 @@ async function tryFramextvDirect(target, opts) {
   const headers = { 'User-Agent': USER_AGENT, Referer: `${siteBase}/`, Origin: siteBase };
   const notes = [];
 
+  let baseIndex = 0;
   for (const apiBase of framextvApiBases(opts)) {
     if (remainingMs() <= 0) break;
+    const isFirstBase = baseIndex === 0;
+    baseIndex += 1;
     const cappedRequest = () => ({
       headers, timeoutMs: Math.max(1, Math.min(timeoutMs, remainingMs())),
       fetchImpl: opts.fetchImpl, trace: opts.trace, signal: opts.signal,
     });
     const providersPayload = await fetchJson(`${apiBase}/api/providers`, cappedRequest());
+    if (!providersPayload && !isFirstBase) {
+      // Backend posterior sin respuesta: no se queman una docena de llamadas
+      // de stream contra un host que ni lista proveedores.
+      let host = apiBase;
+      try { host = new URL(apiBase).hostname; } catch { /* base opaca */ }
+      notes.push(`${host}: sin providers`);
+      continue;
+    }
     const providerRows = Array.isArray(providersPayload?.providers)
       ? providersPayload.providers
       : Array.isArray(providersPayload?.data?.providers)

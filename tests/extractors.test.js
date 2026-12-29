@@ -1,4 +1,4 @@
-// Extractores directos de CineSrc (server action de Next.js) y Zoryva
+// Extractores directos de CineSrc (handshake CSP4 + server actions) y Zoryva
 // (/api/extract). Fixtures locales:
 // certifican el protocolo y el mapeo a streams, no la disponibilidad real.
 // Sin directo nunca se entrega el embed externo (prohibido).
@@ -44,70 +44,92 @@ function mock(routes = {}) {
   return { calls, fetchImpl };
 }
 
-// ——— CineSrc: firma → blob de telemetría → acción → respuesta cifrada ———
+// ——— CineSrc: handshake CSP4 + token sellado (enc-dec) + server actions ———
 
-const CS_KEY = Buffer.from('JWmlRlgGKC3MLQihZMqx/hW276z1FolQ8QRePYWhn/E=', 'base64');
+// Vectores verificados contra el solucionador de referencia (solve_stage1/2):
+// w/seed ↦ m4.19 y pack ↦ a3.
+const CS_W = 'RDMiEYh3ZlXMu6qZAP_u3X290kMEAAYDDA8FAkNTUDQ';
+const CS_SEED = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+const CS_PACK = [
+  '79bb092df95029ae71bb4e0b215032bee5c429c8fb05a76d80707143cc95c3f7', 'x', 'y',
+  'efacfeebdaed', 'ccc.wg0Tn9maJtmS5VmLyRGa.aaa',
+];
 
-function cinesrcEncrypted(payload) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', CS_KEY, iv);
-  const ct = Buffer.concat([
-    cipher.update(JSON.stringify(payload), 'utf8'),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]);
-  return `0:"1.${iv.toString('base64')}.${ct.toString('base64')}"`;
-}
-
-test('CineSrc directo: la acción responde con URLs directas descifradas', async () => {
-  const actionId = 'f'.repeat(40);
-  const { fetchImpl, calls } = mock({
-    'cinesrc.st/api/signature': { token: 'tok_0123456789abcdef' },
+function cinesrcMock({ decrypted } = {}) {
+  return mock({
+    'cinesrc.st/api/c/bootstrap': (url, init) => {
+      assert.equal(init.method, 'POST');
+      const fields = JSON.parse(Buffer.from(init.headers['x-cs-q'], 'base64url').toString('utf8'));
+      assert.equal(fields[0], 'movie');
+      assert.equal(fields[1], '278');
+      return json({ r: 'RRRR', p: 'PPPP' });
+    },
+    'cinesrc.st/api/c/issue': () => json({ w: CS_W }),
+    'cinesrc.st/api/c/stage2/issue': () => json({ pack: CS_PACK }),
+    'enc-dec.app/api/enc-cinesrc': (url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.type === 'seed') {
+        assert.equal(body.data.challenge_data.w, CS_W);
+        return json({ status: 200, result: { seed: CS_SEED, state: 'st-seed' } });
+      }
+      assert.equal(body.type, 'encrypt');
+      assert.equal(body.data.challenge_data.stage1.solution, 'm4.19');
+      assert.equal(body.data.challenge_data.stage2.solution, 'a3');
+      assert.equal(body.data.state, 'st-seed');
+      return json({
+        status: 200,
+        result: { token: 'TK', headers: { getProviderList: 'GPL', getStream: 'GS' }, state: 'st-enc' },
+      });
+    },
+    'enc-dec.app/api/dec-cinesrc': () => json({ status: 200, result: decrypted }),
     'cinesrc.st/embed/movie/278': (url, init) => {
       assert.equal(init.method, 'POST');
-      assert.equal(init.headers['Next-Action'], actionId);
+      if (init.headers['Next-Action'] === 'GPL') {
+        return textResponse('0:{}\n1:[{"id":"nebula"},{"id":"storm"}]');
+      }
+      assert.equal(init.headers['Next-Action'], 'GS');
       const payload = JSON.parse(init.body);
       assert.equal(payload[0], '278');
       assert.equal(payload[1], 'movie');
+      assert.equal(payload[4], 'TK::c3::RRRR');
       assert.equal(payload[5], 'nebula');
-      assert.match(payload[4], /^v1\.1~/);
-      return textResponse(cinesrcEncrypted({
-        url: [
-          { url: 'https://cdn.cs.example/nebulamovie/master.m3u8', type: 'hls', quality: '1080p' },
-          { url: 'https://cdn.cs.example/nebulamovie/movie.mp4', type: 'mp4', quality: '720p' },
-        ],
-      }));
+      return textResponse('cipher-text');
+    },
+  });
+}
+
+test('CineSrc directo: handshake completo y URLs directas descifradas', async () => {
+  const { fetchImpl, calls } = cinesrcMock({
+    decrypted: {
+      url: [
+        { url: 'https://cdn.cs.example/nebulamovie/master.m3u8', type: 'hls', quality: '1080p' },
+        { url: 'https://cdn.cs.example/nebulamovie/movie.mp4', type: 'mp4', quality: '720p' },
+      ],
     },
   });
 
-  const streams = await resolveCineSrc('movie', 'cinesrc:278', {
-    fetchImpl, cineSrcActionIds: [actionId], cineSrcServers: ['nebula'],
-  });
+  const streams = await resolveCineSrc('movie', 'cinesrc:278', { fetchImpl });
   assert.equal(streams.length, 2);
   assert.ok(streams.every((s) => !s.externalUrl));
   const byUrl = Object.fromEntries(streams.map((s) => [s.url, s]));
   assert.equal(byUrl['https://cdn.cs.example/nebulamovie/master.m3u8'].name, 'CineSrc · HLS · 1080p');
   assert.equal(byUrl['https://cdn.cs.example/nebulamovie/movie.mp4'].url.includes('movie.mp4'), true);
-  assert.ok(calls.some(({ url }) => url.pathname === '/api/signature'));
+  assert.ok(calls.some(({ url }) => url.pathname === '/api/c/bootstrap'));
+  assert.ok(calls.some(({ url }) => url.host === 'enc-dec.app' && url.pathname === '/api/dec-cinesrc'));
 });
 
-test('CineSrc sin firma no entrega nada (nunca el embed)', async () => {
-  const { fetchImpl } = mock({ 'cinesrc.st/api/signature': new Error('red') });
+test('CineSrc sin bootstrap no entrega nada (nunca el embed)', async () => {
+  const { fetchImpl } = mock({ 'cinesrc.st/api/c/bootstrap': new Error('red') });
   assert.deepEqual(await resolveCineSrc('movie', 'tmdb:278', { fetchImpl }), []);
   assert.deepEqual(await resolveCineSrc('series', 'cinesrc:1399:1:2', { fetchImpl }), []);
 });
 
 test('CineSrc directo pasa por el resolver con corte de proveedor', async () => {
-  const actionId = 'e'.repeat(40);
-  const { fetchImpl } = mock({
-    'cinesrc.st/api/signature': { token: 'tok_0123456789abcdef' },
-    'cinesrc.st/embed/movie/278': () => textResponse(cinesrcEncrypted({
-      url: [{ url: 'https://cdn.cs.example/a.mp4', type: 'mp4' }],
-    })),
+  const { fetchImpl } = cinesrcMock({
+    decrypted: { url: [{ url: 'https://cdn.cs.example/a.mp4', type: 'mp4' }] },
   });
   const streams = await resolveStreams('movie', 'tmdb:278', {
     providers: ['cinesrc'], fetchImpl, validateMs: 0,
-    cineSrcActionIds: [actionId], cineSrcServers: ['nebula'],
   });
   assert.ok(streams.some((s) => s.url === 'https://cdn.cs.example/a.mp4' && !s.externalUrl));
 });

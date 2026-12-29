@@ -49,6 +49,16 @@ test('avances y muestras no se entregan; páginas sin medio tampoco', () => {
   assert.equal(rejectReason(stream({ url: 'https://cdn.example/preview/1012/master.m3u8' })), '');
   // Con evidencia de formato manda el formato, aunque la ruta parezca de página.
   assert.equal(rejectReason(stream({ url: 'https://site.example/watch/abc.m3u8' })), '');
+  // El formato declarado por el extractor también manda sobre la ruta de
+  // página: hay CDN de playlists bajo /range/…/play sin extensión.
+  assert.equal(rejectReason(stream({
+    url: 'https://cdn.example/range/tok123/play',
+    behaviorHints: { format: 'HLS' },
+  })), '');
+  assert.equal(rejectReason(stream({
+    url: 'https://cdn.example/range/tok123/pagina.html',
+    behaviorHints: { format: 'HLS' },
+  })), 'page', 'un documento declarado como HLS sigue descartado');
 });
 
 test('URLs no entregables (privadas, con credenciales o esquemas raros) se caen', () => {

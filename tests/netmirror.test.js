@@ -78,7 +78,7 @@ test('parsea las URLs de ficha del sitio con su temporada y episodio', () => {
 });
 
 test('los espejos por defecto son los dos dominios y se pueden sustituir', () => {
-  assert.deepEqual(netmirrorHosts({}), ['https://net79.cc', 'https://net27.cc', 'https://netmirror.ltd', 'https://netmirror.film']);
+  assert.deepEqual(netmirrorHosts({}), ['https://netmirror.ltd', 'https://netmirror.film', 'https://net79.cc', 'https://net27.cc']);
   assert.deepEqual(netmirrorHosts({ netmirrorHosts: ['net11.cc', 'https://net27.cc/'] }), ['https://net11.cc', 'https://net27.cc']);
   assert.ok(netmirrorReferer({}) === 'https://videodownloader.site/');
 });
@@ -208,7 +208,7 @@ test('los espejos netNN.cc responden directos, sin ficha ni token', async () => 
   const { calls, fetchImpl } = router({
     'net79.cc/api/embed-tmdb/550': json({ ok: true, streams: [{ url: 'https://cdnx.example/550-1080.mp4', resolution: 1080 }] }),
   });
-  const streams = await resolveNetmirror('movie', 'tmdb:550', { fetchImpl });
+  const streams = await resolveNetmirror('movie', 'tmdb:550', { fetchImpl, netmirrorHosts: ['net79.cc'] });
   assert.equal(streams.length, 1, JSON.stringify(streams));
   assert.ok(!calls.some(({ url }) => url.pathname === '/watch-tmdb/550'), 'sin pasar por la ficha');
   const embed = calls.find(({ url }) => url.pathname === '/api/embed-tmdb/550');

@@ -567,7 +567,9 @@ export async function resolveMovieBox(type, rawId, opts = {}) {
       const rawEntries = lists.flat();
       entries = lists.flatMap((list) => list).map(normalizeEntry).filter(Boolean);
       if (!entries.length) {
-        playInfo = `code=${parsed?.code ?? '-'} streams=${Array.isArray(data?.streams) ? data.streams.length : 0}`
+        let playHost = playBase;
+        try { playHost = new URL(playBase).hostname; } catch { /* base opaca */ }
+        playInfo = `base=${playHost} code=${parsed?.code ?? '-'} streams=${Array.isArray(data?.streams) ? data.streams.length : 0}`
           + ` hls=${Array.isArray(data?.hls) ? data.hls.length : 0}`
           + ` aviso=${rawEntries.filter((e) => isMovieBoxNotice(e)).length}`
           + ` bloqueadas=${rawEntries.filter((e) => e?.vipLocked).length} token=${bearer ? 1 : 0}`;
