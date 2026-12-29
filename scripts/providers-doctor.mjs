@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v16: Referer en vibuxer, consumo de data y Jo en vidhigh --
+// --- Diagnóstico Embed69 v17: JSON completo vibuxer, consumo de data vidhigh, VM sobre main.js --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -346,52 +346,80 @@ try {
   const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
-  // Vibuxer con Referer de hglink: ¿cambia el Location?
+  // Vibuxer: JSON completo de /api/stream?s=tphd (enmascarado, en 2 líneas).
   if (sw) {
-    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const code = new URL(vib).pathname.split('/').filter(Boolean).pop() || '';
-    for (const [label, ref] of [['refHgLink', sw.url], ['sinRef', undefined]]) {
-      const hop = await diagRaw(vib, { referer: ref });
-      diagPush(`DIAG16 vibuxer ${label}: status=${hop.status} rawLoc=${JSON.stringify(diagMask(hop.loc).slice(0, 200))}`);
-      if (hop.loc) {
-        const locUrl = new URL(hop.loc, vib);
-        const lastSeg = locUrl.pathname.split('/').filter(Boolean).pop() || '';
-        const api = await diagRaw(`https://${locUrl.hostname}/api/stream?s=${encodeURIComponent(lastSeg)}`, { referer: locUrl.href });
-        let info = '';
-        try {
-          const j = JSON.parse(api.text);
-          info = j.data ? `dataKeys=${Object.keys(j.data).join(',')}` : `message=${String(j.message || '').slice(0, 60)}`;
-        } catch { info = diagMask(api.text.slice(0, 80)); }
-        const mediaHosts = [...new Set([...api.text.matchAll(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)/gi)].map((m) => diagHostOf(m[0])))].slice(0, 4);
-        diagPush(`DIAG16 vibuxer api s=lastSeg(${lastSeg === code ? 'code' : 'otro'}): status=${api.status} len=${api.text.length} ${info} mediaHosts=${JSON.stringify(mediaHosts)}`);
-      }
+    const api = await diagRaw('https://filesunny-play.com/api/stream?s=tphd', { referer: 'https://filesunny-play.com/tphd' });
+    diagPush(`DIAG17 vibuxer apiFull[0:700]=${JSON.stringify(diagMask(api.text.slice(0, 700)).slice(0, 700))}`);
+    diagPush(`DIAG17 vibuxer apiFull[700:1400]=${JSON.stringify(diagMask(api.text.slice(700)).slice(0, 700))}`);
+
+    // Ejecutar main.js de hglink en VM con DOM falso para capturar la navegación.
+    try {
+      const vm = await import('node:vm');
+      const mj = await diagRaw(new URL('/main.js?v=1.1.9', sw.url).href, { referer: sw.url });
+      const captured = [];
+      const locObj = { href: sw.url, pathname: new URL(sw.url).pathname, search: '', hash: '', origin: new URL(sw.url).origin, protocol: 'https:', hostname: new URL(sw.url).hostname };
+      Object.defineProperty(locObj, 'href', {
+        get() { return this._href || sw.url; },
+        set(v) { captured.push(`href=${v}`); this._href = v; },
+      });
+      locObj.assign = (u) => captured.push(`assign=${u}`);
+      locObj.replace = (u) => captured.push(`replace=${u}`);
+      locObj.reload = () => captured.push('reload');
+      const elStub = () => new Proxy({}, {
+        get: () => elStub(),
+        set: () => true,
+      });
+      const storageMap = new Map();
+      const sandbox = {
+        console: { log: () => {}, warn: () => {}, error: () => {} },
+        setTimeout: (fn) => { try { if (typeof fn === 'function') fn(); } catch { /* noop */ } return 1; },
+        clearTimeout: () => {},
+        setInterval: () => 1,
+        clearInterval: () => {},
+        requestAnimationFrame: (fn) => { try { fn(); } catch { /* noop */ } return 1; },
+        localStorage: { getItem: (k) => storageMap.get(k) ?? null, setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) },
+        sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        navigator: { userAgent: UA, language: 'es-ES', languages: ['es-ES', 'es'] },
+        document: {
+          createElement: (tag) => { const el = elStub(); captured.push(`createElement:${tag}`); return el; },
+          getElementById: () => elStub(),
+          querySelector: () => elStub(),
+          querySelectorAll: () => [],
+          head: { appendChild: (el) => captured.push('head.appendChild') },
+          body: { appendChild: (el) => captured.push('body.appendChild') },
+          documentElement: elStub(),
+          referrer: pageUrl,
+          title: '',
+        },
+        history: { pushState: () => {}, replaceState: () => {} },
+        fetch: async (u) => { captured.push(`fetch=${typeof u === 'string' ? u : (u?.url || '?')}`); return { ok: true, status: 200, text: async () => '', json: async () => ({}) }; },
+        XMLHttpRequest: function () { this.open = (m, u) => captured.push(`xhr=${u}`); this.send = () => {}; },
+        URL, URLSearchParams, encodeURIComponent, decodeURIComponent, encodeURI, decodeURI, JSON, Math, Date, Promise, Array, Object, String, Number, Boolean, RegExp, Error, Map, Set, parseInt, parseFloat, isNaN, atob: (s) => Buffer.from(s, 'base64').toString('binary'), btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+      };
+      sandbox.window = sandbox;
+      sandbox.self = sandbox;
+      sandbox.location = locObj;
+      sandbox.globalThis = sandbox;
+      vm.createContext(sandbox);
+      vm.runInContext(mj.text, sandbox, { timeout: 4000 });
+      const navs = captured.filter((c) => /href=|assign=|replace=|fetch=|xhr=/.test(c));
+      diagPush(`DIAG17 hglink VM navigations=${navs.length}`);
+      for (const n of navs.slice(0, 6)) diagPush(`DIAG17 hglink nav=${JSON.stringify(diagMask(n).slice(0, 220))}`);
+    } catch (vmError) {
+      diagPush(`DIAG17 hglink VM error=${JSON.stringify(diagMask(vmError?.message || vmError).slice(0, 160))}`);
     }
   }
 
-  // VidHigh: consumo extendido de data, definición de Jo y candidatos raíz.
+  // VidHigh: consumo inmediato de data y llamantes de Wn.
   if (vh) {
     const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
     const sIdx = bundle.text.indexOf('/api/stream');
-    if (sIdx >= 0) diagPush(`DIAG16 vidhigh apiCtxExt=${JSON.stringify(diagMask(bundle.text.slice(sIdx + 300, sIdx + 1150)).slice(0, 850))}`);
-    const joIdx = bundle.text.search(/function Jo\(|Jo\s*=\s*(?:async\s*)?\(/);
-    diagPush(`DIAG16 vidhigh JoIdx=${joIdx}`);
-    if (joIdx >= 0) diagPush(`DIAG16 vidhigh JoCtx=${JSON.stringify(diagMask(bundle.text.slice(joIdx, joIdx + 520)).slice(0, 520))}`);
-    const code = new URL(vh.url).pathname.replace('/', '');
-    const api = await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url });
-    let posterPath = '';
-    try { posterPath = JSON.parse(api.text).data?.poster || ''; } catch { posterPath = ''; }
-    if (posterPath) {
-      const segs = new URL(posterPath).pathname.split('/').filter(Boolean); // img, a, b, poster.jpg
-      const a = segs[1] || '';
-      const b = segs[2] || '';
-      for (const cand of [`/${a}/${b}/playlist.m3u8`, `/${a}/${b}/index.m3u8`, `/hls/${a}/${b}.m3u8`, `/v/${a}/${b}/playlist.m3u8`]) {
-        const r = await diagRaw(`https://vidhigh-stream.com${cand}`, { referer: vh.url });
-        diagPush(`DIAG16 vidhigh candRaiz ${cand.split('/').slice(0, 2).join('/')}/…/${cand.split('/').pop()}: status=${r.status} len=${r.text.length} esM3U8=${r.text.startsWith('#EXTM3U')}`);
-      }
-    }
+    if (sIdx >= 0) diagPush(`DIAG17 vidhigh dataUse=${JSON.stringify(diagMask(bundle.text.slice(sIdx + 90, sIdx + 620)).slice(0, 530))}`);
+    const wnCallers = [...bundle.text.matchAll(/Wn\(/g)].slice(0, 3).map((m) => m.index);
+    wnCallers.forEach((wi, i) => diagPush(`DIAG17 vidhigh Wn#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, wi - 140), wi + 200)).slice(0, 340))}`));
   }
 } catch (error) {
-  diagPush(`DIAG16 error: ${error?.message || error}`);
+  diagPush(`DIAG17 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
