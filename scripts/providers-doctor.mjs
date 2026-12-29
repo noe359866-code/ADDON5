@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v19: origen del array de fuentes O en los bundles sunny --
+// --- Diagnóstico Embed69 v20: decoder d() vidhigh, Cs(M) y /api/stream con cookies --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -326,24 +326,26 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
       redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
     });
-    return { status: res.status, finalUrl: res.url, text: await res.text() };
+    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    return { status: res.status, finalUrl: res.url, setCookies, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, setCookies: [], text: '', error: error?.name || 'error' };
   } finally {
     clearTimeout(timer);
   }
 }
 
-function thumbBack(label, bundleText) {
-  const needle = 'kind:"thumbnails"';
-  const idx = bundleText.indexOf(needle);
-  diagPush(`DIAG19 ${label} thumbIdx=${idx}`);
-  if (idx >= 0) {
-    diagPush(`DIAG19 ${label} back1=${JSON.stringify(diagMask(bundleText.slice(Math.max(0, idx - 850), idx - 100)).slice(-750))}`);
-    diagPush(`DIAG19 ${label} back2=${JSON.stringify(diagMask(bundleText.slice(Math.max(0, idx - 100), idx + 320)).slice(0, 420))}`);
+const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
+
+function extractStringArray(text, quote) {
+  let best = null;
+  const q = quote === '"' ? '"' : "'";
+  const re = new RegExp(`\\[((?:${q}[^${q}\\\\]*(?:\\\\.[^${q}\\\\]*)*${q}\\s*,\\s*){20,}${q}[^${q}\\\\]*(?:\\\\.[^${q}\\\\]*)*${q})\\]`, 'g');
+  for (const m of text.matchAll(re)) {
+    const strings = [...m[1].matchAll(new RegExp(`${q}((?:[^${q}\\\\]|\\\\.)*)${q}`, 'g'))].map((x) => x[1]);
+    if (!best || strings.length > best.length) best = strings;
   }
-  const srcIdx = bundleText.indexOf('.sources');
-  diagPush(`DIAG19 ${label} dotSourcesIdx=${srcIdx}${srcIdx >= 0 ? `=${JSON.stringify(diagMask(bundleText.slice(Math.max(0, srcIdx - 160), srcIdx + 220)).slice(0, 380))}` : ''}`);
+  return best;
 }
 
 try {
@@ -354,24 +356,41 @@ try {
   const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
   const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
   const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
-  const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
   if (vh) {
     const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
-    thumbBack('vidhigh', bundle.text);
-  }
-  if (sw) {
-    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
-    const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
-    if (idxSrc) {
-      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
-      thumbBack('vibuxer', bundle.text);
+    const arr = extractStringArray(bundle.text, '"') || extractStringArray(bundle.text, "'");
+    diagPush(`DIAG20 vidhigh arrayLen=${arr ? arr.length : 0}`);
+    if (arr) {
+      const at = arr.findIndex((v) => v.includes('/api/stream?s='));
+      const offset = at >= 0 ? 473 - at : null;
+      diagPush(`DIAG20 vidhigh apiIdx=${at} offset=${offset}`);
+      if (offset !== null) {
+        const dec = {};
+        for (const n of [464, 466, 462, 407, 403, 420, 483, 484, 404, 445, 431, 465, 477, 400, 439, 395, 396, 474, 453, 416, 452, 408, 411, 447, 417, 406, 442]) {
+          dec[n] = arr[n - offset];
+        }
+        diagPush(`DIAG20 vidhigh decoded=${JSON.stringify(Object.fromEntries(Object.entries(dec).filter(([, v]) => v !== undefined).map(([k, v]) => [k, diagMask(v).slice(0, 40)])))}`);
+      }
     }
+    const csIdx = bundle.text.search(/function Cs\(|const Cs\s*=/);
+    diagPush(`DIAG20 vidhigh CsIdx=${csIdx}`);
+    if (csIdx >= 0) diagPush(`DIAG20 vidhigh CsCtx=${JSON.stringify(diagMask(bundle.text.slice(csIdx, csIdx + 560)).slice(0, 560))}`);
+
+    // Dos pasos con cookies: shell -> /api/stream en el mismo host.
+    const code = new URL(vh.url).pathname.replace('/', '');
+    const shell = await diagRaw(vh.url, { referer: pageUrl, follow: true });
+    const jar = cookieHeader(shell.setCookies);
+    diagPush(`DIAG20 vidhigh shellCookies=${JSON.stringify(shell.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
+    const api = await diagRaw(`https://vidhigh-player.com/api/stream?s=${encodeURIComponent(code)}`, { referer: vh.url, cookie: jar });
+    try {
+      const j = JSON.parse(api.text);
+      diagPush(`DIAG20 vidhigh apiConCookie: status=${api.status} rootKeys=${JSON.stringify(Object.keys(j))} dataKeys=${j.data ? JSON.stringify(Object.keys(j.data)) : '-'}`);
+    } catch { diagPush(`DIAG20 vidhigh apiConCookie: status=${api.status} noJson len=${api.text.length}`); }
   }
 } catch (error) {
-  diagPush(`DIAG19 error: ${error?.message || error}`);
+  diagPush(`DIAG20 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
