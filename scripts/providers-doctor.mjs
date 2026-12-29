@@ -304,8 +304,8 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// El buscador entrega 0 en ~300 ms: se vuelca el JS inline que maneja los
-// servidores de la ficha y el que alimenta los resultados del buscador.
+// La plantilla cambió: se vuelcan las etiquetas <li> de servidor completas,
+// los base64 decodificados, los scripts externos y el buscador en español.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -330,37 +330,81 @@ function diagCtx(text, needle, before = 200, after = 500, skip = 0) {
   return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1400);
 }
 
-function diagSample(text, re, n = 4, max = 110) {
+function diagSrcs(text) {
   const out = [];
-  for (const m of text.matchAll(re)) {
-    const value = m[1] || m[2] || '';
-    if (value) out.push(value.slice(0, max).split('?')[0]);
-    if (out.length >= n) break;
+  for (const m of text.matchAll(/<script[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
+    const value = m[1] || m[2] || m[3] || '';
+    if (value && !out.includes(value)) out.push(value.slice(0, 140).split('?')[0]);
+    if (out.length >= 12) break;
   }
   return out;
-}
-
-function diagScripts(text) {
-  return [...text.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
 }
 
 try {
   const base = 'https://cuevana3m.pro';
   const home = await diagFetch(`${base}/`);
-  const firstMovie = diagSample(home.text, /href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/gi, 1, 200)[0] || '';
-  const search = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`);
+  const firstMovie = (home.text.match(/href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/i) || [])[1] || '';
   const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
   const detail = await diagFetch(detailUrl);
-  const searchJs = diagScripts(search.text).join('\n');
-  const detailJs = diagScripts(detail.text).join('\n');
+  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
+
+  // Etiquetas <li> de servidor completas (todos los atributos, tal cual).
+  const liTags = [];
+  for (const m of detail.text.matchAll(/<li\b[^>]*>/gi)) {
+    if (/data-server/i.test(m[0])) liTags.push(m[0].replace(/\s+/g, ' ').slice(0, 420));
+    if (liTags.length >= 10) break;
+  }
+  const attrNames = [...new Set(liTags.flatMap((t) => [...t.matchAll(/([\w-]+)\s*=/g)].map((m) => m[1])))];
+
+  // Base64 largos del HTML: decodificar y quedarse con host+ruta.
+  const b64Urls = [];
+  const b64raws = [];
+  for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
+    try {
+      const dec = Buffer.from(m[0], 'base64').toString('utf8');
+      if (/^https?:\/\//.test(dec)) {
+        b64raws.push(m[0]);
+        b64Urls.push(dec.split('?')[0].slice(0, 110));
+      }
+    } catch { /* no era base64 útil */ }
+    if (b64Urls.length >= 10) break;
+  }
+
+  // Reproductor del subdominio con el primer payload ?v= hallado.
+  const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
+  let player = { status: 0, text: '', finalUrl: '' };
+  if (serverOrigin && b64raws[0]) {
+    player = await diagFetch(`${serverOrigin.replace(/\/$/, '')}/?v=${encodeURIComponent(b64raws[0])}`);
+  }
+  const playerSrcs = diagSrcs(player.text);
+  const iframeSrcs = [];
+  for (const m of player.text.matchAll(/<iframe[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
+    iframeSrcs.push((m[1] || m[2] || m[3] || '').slice(0, 140).split('?')[0]);
+    if (iframeSrcs.length >= 4) break;
+  }
+
+  // Buscador en español: ¿devuelve la ficha de 1999?
+  const searchEs = await diagFetch(`${base}/explorar?s=${encodeURIComponent('el club de la pelea')}`);
+  const esHrefs = [];
+  for (const m of searchEs.text.matchAll(/href\s*=\s*"(https?:\/\/[^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)) {
+    if (!esHrefs.includes(m[1])) esHrefs.push(m[1].split('?')[0]);
+    if (esHrefs.length >= 6) break;
+  }
+  const esAlts = [];
+  for (const m of searchEs.text.matchAll(/<img[^>]*\balt\s*=\s*"(pelicula[^"]*)"/gi)) {
+    esAlts.push(m[1].slice(0, 80));
+    if (esAlts.length >= 6) break;
+  }
+
   const diagLines = [
-    `detailJs len=${detailJs.length} data-server=${detailJs.toLowerCase().split('data-server').length - 1} ctx=${diagCtx(detailJs, 'data-server', 150, 1100)}`,
-    `detailQv ctx=${diagCtx(detail.text, '?v=', 350, 350)}`,
-    `detailTok ctx=${diagCtx(detail.text, 'tok', 250, 250)} urlsJs=${JSON.stringify(diagSample(detailJs, /["'](https?:\/\/[^"']{8,100})["']/g, 8, 90))}`,
-    `searchJs len=${searchJs.length} explorar=${searchJs.toLowerCase().split('explorar').length - 1} fetch=${searchJs.toLowerCase().split('fetch(').length - 1} xhr=${searchJs.toLowerCase().split('xmlhttprequest').length - 1} urlsJs=${JSON.stringify(diagSample(searchJs, /["'](https?:\/\/[^"']{8,100})["']/g, 8, 90))} ctxExpl=${diagCtx(searchJs, 'explorar', 200, 800)}`,
+    `liTags(${liTags.length}) attrs=[${attrNames.join(',')}] :: ${liTags.join(' || ')}`,
+    `b64Urls(${b64Urls.length})=${JSON.stringify(b64Urls)}`,
+    `player ${serverOrigin}/?v=... -> ${player.status} final=${player.finalUrl.split('?')[0]} len=${player.text.length} m3u8=${count(player.text, 'm3u8')} mp4=${count(player.text, '.mp4')} iframes=${JSON.stringify(iframeSrcs)} scripts=${JSON.stringify(playerSrcs)} ctx=${diagCtx(player.text, 'm3u8', 250, 250)}`,
+    `searchES ${searchEs.status} len=${searchEs.text.length} peliculaBarra=${count(searchEs.text, '/pelicula/')} cards=${count(searchEs.text, '<div class="movie-item"')} hrefs=${JSON.stringify(esHrefs)} alts=${JSON.stringify(esAlts)}`,
+    `searchSrcs=${JSON.stringify(diagSrcs((await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`)).text))}`,
   ];
   for (const line of diagLines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 4 (JS inline)', '', ...diagLines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 5 (servidores)', '', ...diagLines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
