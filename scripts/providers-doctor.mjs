@@ -304,22 +304,21 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// El buscador entrega 0 en ~300 ms: ¿la plantilla cambió? Se pide la página
-// tal cual (sin renderizar) y se vuelca el contexto de las piezas clave.
-async function diagFetch(url, extraHeaders = {}) {
+// El buscador entrega 0 en ~300 ms: se vuelca el JS inline que maneja los
+// servidores de la ficha y el que alimenta los resultados del buscador.
+async function diagFetch(url) {
   try {
     const res = await fetch(url, {
       headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
         referer: `${new URL(url).origin}/`,
         accept: 'text/html,application/xhtml+xml',
-        ...extraHeaders,
       },
       redirect: 'follow',
     });
-    return { status: res.status, finalUrl: res.url, type: res.headers.get('content-type') || '', text: await res.text() };
+    return { status: res.status, finalUrl: res.url, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, type: '', text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
   }
 }
 
@@ -328,7 +327,7 @@ function diagCtx(text, needle, before = 200, after = 500, skip = 0) {
   let at = hay.indexOf(needle);
   for (let i = 0; i < skip && at >= 0; i += 1) at = hay.indexOf(needle, at + needle.length);
   if (at < 0) return '(sin coincidencia)';
-  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 900);
+  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1400);
 }
 
 function diagSample(text, re, n = 4, max = 110) {
@@ -341,34 +340,27 @@ function diagSample(text, re, n = 4, max = 110) {
   return out;
 }
 
+function diagScripts(text) {
+  return [...text.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+}
+
 try {
   const base = 'https://cuevana3m.pro';
   const home = await diagFetch(`${base}/`);
   const firstMovie = diagSample(home.text, /href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/gi, 1, 200)[0] || '';
   const search = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`);
-  const searchAjax = await diagFetch(`${base}/explorar?s=${encodeURIComponent('fight club')}`, {
-    'x-requested-with': 'XMLHttpRequest',
-    accept: 'application/json, text/javascript, */*',
-  });
   const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
   const detail = await diagFetch(detailUrl);
-  const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
-  const serverOrigin = diagSample(detail.text, /data-server\s*=\s*"(https?:\/\/[^"]+)"/gi, 1, 200)[0] || '';
-  const detailPath = new URL(detailUrl).pathname;
-  const playerPath = serverOrigin ? await diagFetch(`${serverOrigin.replace(/\/$/, '')}${detailPath}`) : { status: 0, text: '', finalUrl: '', type: '' };
-  const liTags = diagSample(detail.text, /(<li[^>]*data-server[^>]*>)/gi, 2, 300);
+  const searchJs = diagScripts(search.text).join('\n');
+  const detailJs = diagScripts(detail.text).join('\n');
   const diagLines = [
-    `search ${search.status} len=${search.text.length} peliculaBarra=${count(search.text, '/pelicula/')} peliculaPlana=${count(search.text, 'pelicula/')} scripts=${JSON.stringify(diagSample(search.text, /<script[^>]*src\s*=\s*"([^"]+)"/gi, 6, 90))}`,
-    `searchExtra ajax=${count(search.text, 'ajax')} xhr=${count(search.text, 'xmlhttprequest')} fetch=${count(search.text, 'fetch(')} jsonRefs=${count(search.text, '.json')} formCtx=${diagCtx(search.text, '<form', 0, 350)}`,
-    `searchCardCtx: ${diagCtx(search.text, 'female-fight-club', 350, 250)}`,
-    `searchAjax ${searchAjax.status} tipo=${searchAjax.type} len=${searchAjax.text.length} head=${searchAjax.text.replace(/\s+/g, ' ').slice(0, 350)}`,
-    `detalle ${detail.status} len=${detail.text.length} data-server=${count(detail.text, 'data-server')} tok=${count(detail.text, 'tok')} qv=${count(detail.text, '?v=')} filemoon=${count(detail.text, 'filemoon')} dood=${count(detail.text, 'dood')} apiBarra=${count(detail.text, '/api/')} onclick=${count(detail.text, 'onclick')} dataId=${count(detail.text, 'data-id')} scripts=${JSON.stringify(diagSample(detail.text, /<script[^>]*src\s*=\s*"([^"]+)"/gi, 6, 90))}`,
-    `detalleLi: ${JSON.stringify(liTags)}`,
-    `detalleCtx3: ${diagCtx(detail.text, 'tungtungsahur', 450, 450, 2)}`,
-    `playerPath ${serverOrigin}${detailPath} -> ${playerPath.status} tipo=${playerPath.type} len=${playerPath.text.length} m3u8=${count(playerPath.text, 'm3u8')} mp4=${count(playerPath.text, '.mp4')} iframes=${JSON.stringify(diagSample(playerPath.text, /<iframe[^>]*src\s*=\s*"([^"]+)"/gi, 3))} ctxM3u8=${diagCtx(playerPath.text, 'm3u8', 300, 200)}`,
+    `detailJs len=${detailJs.length} data-server=${detailJs.toLowerCase().split('data-server').length - 1} ctx=${diagCtx(detailJs, 'data-server', 150, 1100)}`,
+    `detailQv ctx=${diagCtx(detail.text, '?v=', 350, 350)}`,
+    `detailTok ctx=${diagCtx(detail.text, 'tok', 250, 250)} urlsJs=${JSON.stringify(diagSample(detailJs, /["'](https?:\/\/[^"']{8,100})["']/g, 8, 90))}`,
+    `searchJs len=${searchJs.length} explorar=${searchJs.toLowerCase().split('explorar').length - 1} fetch=${searchJs.toLowerCase().split('fetch(').length - 1} xhr=${searchJs.toLowerCase().split('xmlhttprequest').length - 1} urlsJs=${JSON.stringify(diagSample(searchJs, /["'](https?:\/\/[^"']{8,100})["']/g, 8, 90))} ctxExpl=${diagCtx(searchJs, 'explorar', 200, 800)}`,
   ];
   for (const line of diagLines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 3 (HTML crudo)', '', ...diagLines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 4 (JS inline)', '', ...diagLines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
