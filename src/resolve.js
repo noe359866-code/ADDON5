@@ -12,9 +12,7 @@ import { parseArchiveItemId } from './archiveorg.js';
 import { parseCdaplTarget } from './cdapl.js';
 import { parseFanPelisTarget } from './fanpelis.js';
 import { parseFlixLatamTarget } from './flixlatam.js';
-import { parsePrimeSrcTarget } from './primesrc.js';
 import { parseVidfastId } from './vidfast.js';
-import { parseSuperembedId } from './superembed.js';
 import { parseHdhub4uTarget, parseFourKhdHubTarget } from './hdhub4u.js';
 import { parseUniqueStreamId, parseUniqueStreamUrl, resolveUniqueStream } from './uniquestream.js';
 import { parseNetnaijaTarget } from './netnaija.js';
@@ -83,7 +81,7 @@ export function providerConfigHints(env = process.env) {
     hints.push({
       provider: 'lamovie/cinecalidad/hackstore/pelispanda',
       env: 'TMDB_TOKEN',
-      note: 'buscan por el título del sitio (español) y Cinemeta solo da el inglés: con el token llega el título de TMDB ES y aciertan; sin él solo responden con su slug o su ID',
+      note: 'buscan por el título del sitio (español) y Cinemeta solo da el inglés: con el token llega el título de TMDB ES a la primera; sin él se reintenta con el alias localizado de Nuvio/MovieMaster tras el primer fallo',
       how,
     });
   }
@@ -110,18 +108,6 @@ export function providerIdHints() {
     {
       provider: 'cine24h',
       note: 'familia WordPress latina: con IMDb/TMDb busca por título y casa portada + ficha (pestañas LAT/ESP); con `cine24h:<slug>` o la URL de la ficha va directo',
-    },
-    {
-      provider: 'seriesflix',
-      note: 'series: IMDb/TMDb con temporada y episodio obligatorios (`seriesflix:tt0944947:1:2`); su buscador es WordPress y la ficha agrupa temporadas',
-    },
-    {
-      provider: 'pelisflix',
-      note: 'mismo tema que SeriesFlix; con IMDb/TMDb busca por título, con `pelisflix:<slug>` o URL de ficha va directo',
-    },
-    {
-      provider: 'pelisforte',
-      note: 'familia WordPress latina: con IMDb/TMDb busca por título; `pelisforte:<slug>` o URL de la ficha resuelve su reproductor propio y FileMoon',
     },
     {
       provider: 'vestroiakr',
@@ -218,7 +204,7 @@ export function parseTarget(type, rawId) {
     return parsed ? { site: 'officialmoviebox', ...parsed } : { site: 'unsupported', kind: type };
   }
   const netmirrorOwn = /^netmirror:/i.test(id)
-    || /^(?:https?:\/\/)?(?:www\.)?netmirror\.(?:ltd|film)\//i.test(id);
+    || /^(?:https?:\/\/)?(?:(?:www\.)?netmirror\.(?:ltd|film)|net\d+\.cc)\//i.test(id);
   if (netmirrorOwn) {
     const parsed = parseNetmirrorTarget(id, type);
     return parsed ? { site: 'netmirror', ...parsed } : { site: 'unsupported', kind: type };
@@ -255,24 +241,14 @@ export function parseTarget(type, rawId) {
     const parsed = parseFlixLatamTarget(id, type);
     if (parsed) return { site: 'flixlatam', ...parsed };
   }
-  const primeSrcOwn = /^primesrc:/i.test(id)
-    || /^(?:https?:\/\/)?(?:www\.)?primesrc\.me\//i.test(id);
-  if (primeSrcOwn) {
-    const parsed = parsePrimeSrcTarget(id, type);
-    if (parsed) return { site: 'primesrc', ...parsed };
-    return { site: 'unsupported', kind: type };
-  }
-  // VidFast y SuperEmbed (inglés, opt-in): su prefijo propio se reconoce como
-  // el de PrimeSrc; el adaptador pide IMDb/TMDb genérico o su alias.
+  // VidFast (inglés, opt-in): su prefijo propio se reconoce como el de
+  // PrimeSrc; el adaptador pide IMDb/TMDb genérico o su alias. PrimeSrc y
+  // SuperEmbed se retiraron el 2026-12-29 (API 403 / seapi.link sin respuesta
+  // desde IP de datacenter en el doctor, cero streams en ambas pasadas).
   const vidfastOwn = /^vidfast:/i.test(id);
   if (vidfastOwn) {
     const parsed = parseVidfastId(id, type);
     return parsed && !parsed.slug ? { site: 'vidfast', ...parsed } : { site: 'unsupported', kind: type };
-  }
-  const superembedOwn = /^superembed:/i.test(id);
-  if (superembedOwn) {
-    const parsed = parseSuperembedId(id, type);
-    return parsed && !parsed.slug ? { site: 'superembed', ...parsed } : { site: 'unsupported', kind: type };
   }
   // HDHub4u/4KHDHub (inglés, opt-in): prefijo propio con IMDb/TMDb/slug o URL
   // de la ficha en cualquier espejo de los dos sitios.

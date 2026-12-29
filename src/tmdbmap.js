@@ -105,8 +105,11 @@ export async function cinemetaMeta(type, imdbId, opts = {}) {
   const useCache = !opts.fetchImpl;
   const mode = opts.nuvioFallback === false ? 'cinemeta' : opts.nuvioFallback === true ? 'complete' : 'auto';
   // El modo forma parte de la clave: una lectura solo de título no debe
-  // contaminar después una solicitud que necesita el ID TMDb.
-  const key = `${kind}:${id}:${mode}`;
+  // contaminar después una solicitud que necesita el ID TMDb. El idioma
+  // localizado (es-ES/latinos, pl-PL/polacos) también: una ficha en
+  // español no debe tapar la polaca pedida después en el mismo proceso.
+  const language = String(opts.titleLanguage || opts.nuvioLanguage || '').trim();
+  const key = `${kind}:${id}:${mode}${language ? `:${language}` : ''}`;
   if (!useCache) return fetchMeta(kind, id, opts);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;

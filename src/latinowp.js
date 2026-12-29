@@ -1,16 +1,16 @@
 // Proveedores latinos/castellanos de la familia «WordPress + reproductor por
-// servidores» (Cine24h y PelisForte). Comparten cadena —buscador `/?s=`, ficha
+// servidores» (hoy solo Cine24h: PelisForte, SeriesFlix y PelisFlix se
+// retiraron el 2026-12-29 por bloqueados/muertos desde IP de datacenter).
+// Comparten cadena —buscador `/?s=`, ficha
 // con una lista de reproductores etiquetados por audio— así que un motor con un
 // perfil por sitio los cubre sin duplicar código; añadir un sitio nuevo es una
 // entrada en LATINOWP_SITES más, si estrena tema, su extractor.
 //
-// Rutas portadas de los canales homónimos del add-on Kodi Alfa
-// (`plugin.video.alfa/channels/{cine24h,pelisforte,pelisplus}.py`, dominio y
-// estructura verificados en 2026-11):
-//   · cine24h:    fichas con <div class="drpdn"> por audio; cada <li data-src>
-//                 lleva el embed en base64 («amp;»/#038; dentro).
-//   · pelisforte: <section class="player"> con <iframe data-src> y
-//                 <span class="server">Servidor - LAT</span> en el mismo orden.
+// Ruta portada del canal homónimo del add-on Kodi Alfa
+// (`plugin.video.alfa/channels/cine24h.py`, dominio y estructura verificados
+// en 2026-11): fichas con <div class="drpdn"> por audio; cada <li data-src>
+// lleva el embed en base64 («amp;»/#038; dentro). Los respaldos genéricos
+// (DooPlay, optns-bx, JSON) quedan para futuras fichas de esta familia.
 //
 // Reglas de entrega del repo: solo audio Latino/Castellano (el subtitulado se
 // descarta), el embed nunca se entrega como stream —se resuelve a HLS/MP4/MKV
@@ -40,31 +40,6 @@ export const LATINOWP_SITES = {
     bases: ['https://cine24h.online', 'https://cine24h.net'],
     search: '/?s=',
     extract: 'cine24h',
-    defaultLang: 'Latino',
-  },
-  pelisforte: {
-    label: 'PelisForte',
-    brand: 'PelisForte',
-    bases: ['https://www2.pelisforte.se', 'https://pelisforte.co'],
-    search: '/?s=',
-    extract: 'pelisforte',
-    defaultLang: 'Latino',
-  },
-  // Mismo tema (TPost/MovieList + div.optns-bx con data-url en base64).
-  seriesflix: {
-    label: 'SeriesFlix',
-    brand: 'SeriesFlix',
-    bases: ['https://seriesflix.buzz', 'https://seriesflix.lat', 'https://seriesflix.space'],
-    search: '/?s=',
-    extract: 'optns',
-    defaultLang: 'Latino',
-  },
-  pelisflix: {
-    label: 'PelisFlix',
-    brand: 'PelisFlix',
-    bases: ['https://pelisflix.biz', 'https://pelisflix.casa', 'https://pelisflix.codes'],
-    search: '/?s=',
-    extract: 'optns',
     defaultLang: 'Latino',
   },
 };
@@ -143,23 +118,6 @@ export function cine24hEmbeds(html) {
   return out;
 }
 
-/** pelisforte: <section class="player"> con iframes y <span class="server">. */
-export function pelisforteEmbeds(html) {
-  const text = String(html || '');
-  const section = (text.match(/<section[^>]*class\s*=\s*["'][^"']*player[\s\S]*?<\/section>/i) || [])[0] || text;
-  const iframes = [...section.matchAll(/<iframe[^>]*data-src\s*=\s*["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
-  const servers = [...section.matchAll(/<span[^>]*class\s*=\s*["'][^"']*server[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi)]
-    .map((m) => plain(m[1]));
-  return iframes.map((raw, index) => {
-    // El reproductor propio se sirve por r.php: el sitio publica «?h=» y el
-    // iframe real es «r.php?h=».
-    const patched = raw.includes('?h=') && !/r\.php/i.test(raw) ? raw.replace('?h=', 'r.php?h=') : raw;
-    const label = servers[index] || '';
-    const langText = label.split(/\s*[-–]\s*/).pop() || label;
-    return { url: cleanUrl(patched), lang: latinowpLanguage(langText, '') };
-  }).filter((embed) => embed.url);
-}
-
 /**
  * Reproductor DooPlay (`div.player` con `<li role="presentation" data-url>`
  * y la pestaña de audio en el `<a>`/`data-name>`): lo usan varios sitios
@@ -198,7 +156,7 @@ export function playerEmbeds(html) {
 }
 
 /**
- * Tema «TPost/MovieList» (SeriesFlix, PelisFlix): cada servidor es un
+ * Tema «TPost/MovieList»: cada servidor es un
  * `<li>` con `<div data-url="base64">` y el audio en el texto del propio
  * `<li>` (LATINO / CASTELLANO / SUBTITULADO).
  */
@@ -272,7 +230,6 @@ export function nextJsonEmbeds(html) {
 
 const EXTRACTORS = {
   cine24h: cine24hEmbeds,
-  pelisforte: pelisforteEmbeds,
   optns: optnsBxEmbeds,
 };
 
@@ -403,7 +360,10 @@ export async function resolveLatinoWp(siteId, type, rawId, opts = {}) {
   if (!pages.length && names.length) {
     for (const base of bases) {
       if (leftMs(deadlineAt) <= 0 || pages.length) break;
-      for (const query of names.slice(0, 2)) {
+      // 4 variantes: con el alias localizado de Nuvio la lista es
+      // [inglés, inglés sin artículo, español, español sin artículo] y las
+      // dos primeras no encuentran nada en un catálogo en español.
+      for (const query of names.slice(0, 4)) {
         if (leftMs(deadlineAt) <= 0 || pages.length) break;
         const searchUrl = `${base}${profile.search}${encodeURIComponent(query)}`;
         const page = await fetchPage(searchUrl, base, scoped);
@@ -468,7 +428,13 @@ export async function resolveLatinoWp(siteId, type, rawId, opts = {}) {
 
 async function titleInfoFor(parsed, kind, opts) {
   if (parsed.imdbId) {
-    const info = await getTitleInfo(parsed.imdbId, kind, opts).catch(() => null);
+    // Estos catálogos indexan el título en español y Cinemeta solo da el
+    // inglés: se pide el alias localizado de Nuvio desde el inicio, como
+    // en Cuevana (sin token no hay otra fuente del nombre en español).
+    const info = await getTitleInfo(parsed.imdbId, kind, {
+      ...opts,
+      nuvioFallback: opts.nuvioFallback !== false,
+    }).catch(() => null);
     if (info) return info;
   }
   if (parsed.tmdbId) {
@@ -485,6 +451,3 @@ export function latinowpProvider(siteId) {
 }
 
 export const resolveCine24h = latinowpProvider('cine24h');
-export const resolvePelisForte = latinowpProvider('pelisforte');
-export const resolveSeriesFlix = latinowpProvider('seriesflix');
-export const resolvePelisFlix = latinowpProvider('pelisflix');

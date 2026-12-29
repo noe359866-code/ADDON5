@@ -14,7 +14,7 @@
 import { fetchText, USER_AGENT } from './http.js';
 import { findByseEmbeds, extractByse } from './byse.js';
 import { parsePrefixedId } from './genericids.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { cappedTimeoutMs, dedupeStreams, leftMs, providerDeadlineAt, streamDisplayName, streamOf } from './provider-common.js';
 
 export const BAJECZKI24_DEFAULT_BASE = 'https://bajeczki24.pl';
@@ -180,10 +180,11 @@ async function pageUrlFor(kind, rawId, opts) {
   if (!parsed) return '';
   let titles = [];
   let year;
+  let info = null;
   if (parsed.slug) {
     titles = [parsed.slug.replace(/-/g, ' ')];
   } else {
-    const info = parsed.imdbId
+    info = parsed.imdbId
       ? await getTitleInfo(parsed.imdbId, kind, opts)
       : await getTitleInfoByTmdb(parsed.tmdbId, kind, opts);
     titles = info ? info.names.filter(Boolean) : [];
@@ -191,7 +192,26 @@ async function pageUrlFor(kind, rawId, opts) {
   }
   if (!titles.length) return '';
   const paths = await bajeczki24Index(opts);
-  const path = matchBajeczki24Path(paths, { titles, year, kind, season, episode });
+  let path = matchBajeczki24Path(paths, { titles, year, kind, season, episode });
+  // Los slugs del sitemap están en polaco («kevin-sam-w-domu») y Cinemeta
+  // solo da el título internacional: sin casar el slug inglés se
+  // reintenta generando los candidatos desde el título polaco de
+  // TMDB/Nuvio (titleLanguage pl-PL), sobre el mismo índice ya bajado.
+  if (!path && info) {
+    const localized = await withLocalizedTitleInfo(info, kind, {
+      ...opts,
+      titleLanguage: 'pl-PL',
+    }).catch(() => null);
+    if (localized && localized !== info) {
+      path = matchBajeczki24Path(paths, {
+        titles: localized.names,
+        year: localized.year || year,
+        kind,
+        season,
+        episode,
+      });
+    }
+  }
   return path ? `${base}${path}` : '';
 }
 

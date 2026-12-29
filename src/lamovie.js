@@ -15,13 +15,13 @@ import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js'
 import { nuvioMeta } from './nuvio.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, fetchJson, heightLabel, leftMs, providerDeadlineAt, publicUrl, formatOf, extractedProxyHeaders, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 6;
 const MAX_STREAMS = 12;
 const LAMOVIE_MAX_KEYWORD = 80;
 const ALIAS_LOOKUP_TIMEOUT_MS = 2200;
-const MAX_ALIAS_RESULTS = 2;
+const MAX_ALIAS_RESULTS = 3;
 const LANG_PRIORITY = { Latino: 0, Castellano: 1 };
 
 /** Umbral de aceptación del score (el mismo que en esencial-providers). */
@@ -106,17 +106,23 @@ export async function localizedTitleAliases(info, kind, opts = {}) {
       if (!key || seen.has(key)) continue;
       seen.add(key);
       aliases.push(title);
-      if (aliases.length >= MAX_ALIAS_RESULTS) return aliases;
+      // Se deja siempre un hueco para el alias de Nuvio (abajo): la
+      // sugerencia es una búsqueda por texto y puede dar títulos parecidos
+      // inútiles que tapen el localizado validado por ID.
+      if (aliases.length >= MAX_ALIAS_RESULTS - ((info.imdbId || info.tmdbId) ? 1 : 0)) break;
     }
     // El primer nombre que produce alias ya es suficiente; no multiplicar
     // peticiones cuando Cinemeta ya dio el título original.
     if (aliases.length) break;
   }
 
-  // Si la sugerencia pública no responde o no tiene un alias válido, Nuvio
-  // puede aportar el título localizado desde la ficha TMDB ya validada. El
-  // proveedor vuelve a puntuar cualquier candidato contra título, tipo y año.
-  if (!aliases.length && (info.imdbId || info.tmdbId)) {
+  // Nuvio aporta el título localizado desde la ficha ya validada por ID y
+  // se añade siempre, no solo cuando la sugerencia viene vacía: una
+  // sugerencia con un título parecido pero inútil no debe tapar el alias
+  // correcto (pasaba con catálogos cuyo título localizado no es el de la
+  // demo). El proveedor vuelve a puntuar cualquier candidato contra
+  // título, tipo y año, así que un alias de más solo cuesta una búsqueda.
+  if (aliases.length < MAX_ALIAS_RESULTS && (info.imdbId || info.tmdbId)) {
     const deadlineAt = Number.isFinite(opts.deadlineAt) ? opts.deadlineAt : Date.now() + ALIAS_LOOKUP_TIMEOUT_MS;
     const remaining = deadlineAt - Date.now();
     if (remaining > 0) {
@@ -277,9 +283,8 @@ function directStream(lang, quality, extracted, kind, season, episode, brand = '
     url: extracted.url,
     behaviorHints: { notWebReady: true },
   };
-  if (extracted.referer) {
-    stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
-  }
+  const proxyHeaders = extractedProxyHeaders(extracted);
+  if (proxyHeaders) stream.behaviorHints.proxyHeaders = { request: proxyHeaders };
   const languageCode = normalizeLanguage(lang);
   if (languageCode) stream.audioLanguage = languageCode;
   return stream;
@@ -344,7 +349,7 @@ export async function resolveWpApiProvider(type, rawId, opts = {}, cfg = {}) {
       }
       return {
         embed,
-        result: direct || await extractHostStream(embed.url, `${origin}/`, scoped),
+        result: direct || await extractHostStream(embed.url, `${origin}/`, { ...scoped, allowVimeosGuard: cfg.allowVimeosGuard === true }),
       };
     }),
   );
@@ -370,5 +375,6 @@ export async function resolveLaMovie(type, rawId, opts = {}) {
     brand: 'LaMovie',
     api: lamovieBase(opts),
     timeoutOpt: 'lamovieTimeoutMs',
+    allowVimeosGuard: true,
   });
 }

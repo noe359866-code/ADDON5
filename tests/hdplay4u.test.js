@@ -113,7 +113,7 @@ test('URLs del sitio: película y episodio, y bases con espejo', () => {
   assert.equal(hdplay4uPageUrl(BASE, 'series', 'tt0944947', 1, 2), `${BASE}/series/tt0944947/s-01/ep-02`);
   assert.equal(hdplay4uPageUrl(BASE, 'movie', 'no-imdb'), '');
   const bases = hdplay4uBases({ hdplay4uBase: 'https://hdplay4u.net/' });
-  assert.deepEqual(bases, ['https://hdplay4u.net', 'https://hdplay4u.tv']);
+  assert.deepEqual(bases, ['https://hdplay4u.net', 'https://play4u.org', 'https://hdplay4u.tv']);
   assert.ok(EXTRA_PROVIDERS.hdplay4u, 'hdplay4u debe estar registrado');
 });
 
@@ -125,7 +125,7 @@ test('película: __PA_PLAY__ sellado → HLS con Referer y audio declarado', asy
     ],
   });
   const { fetchImpl, calls } = mock({ 'hdplay4u.tv/watch/tt0137523': html(body) });
-  const streams = await resolveHdplay4u('movie', 'hdplay4u:tt0137523', { fetchImpl });
+  const streams = await resolveHdplay4u('movie', 'hdplay4u:tt0137523', { fetchImpl, hdplay4uBase: BASE });
   assert.equal(streams.length, 1, JSON.stringify(streams));
   assert.equal(streams[0].url, 'https://furiosamedia.vip/fc/master.m3u8');
   assert.equal(streams[0].name, 'HDPlay4u · English+Hindi · 1080p · HLS');
@@ -167,7 +167,7 @@ test('espejo: si el primer dominio no trae payload se prueba el siguiente', asyn
   assert.equal(streams[0].name, 'HDPlay4u · Tamil · HLS');
   assert.equal(streams[0].audioLanguage, 'ta');
   assert.equal(streams[0].behaviorHints.proxyHeaders.request.Referer, 'https://hdplay4u.net/');
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3, 'tv y play4u.org sin payload; .net con payload');
 });
 
 test('sin payload, sin IMDb o sin red → []', async () => {
@@ -185,4 +185,25 @@ test('hdplay4uStreams: el embeds sin sello no se entregan', () => {
     null, 'movie', undefined, undefined, HDPLAY4U_SEAL_KEY, `${BASE}/watch/tt1`,
   );
   assert.deepEqual(streams.map((s) => s.url), ['https://cdn.example/a/master.m3u8']);
+});
+
+test('video_url del ítem (rellenado por el desafío) también se entrega', async () => {
+  const body = page({
+    item: { title: 'Fight Club', languages: ['Hindi'], qualities: ['1080p'], video_url: seal('https://cdn.example/range/fc/master.m3u8') },
+    streams: [],
+  });
+  const { fetchImpl } = mock({ 'hdplay4u.tv/watch/tt0137523': html(body) });
+  const streams = await resolveHdplay4u('movie', 'hdplay4u:tt0137523', { fetchImpl, hdplay4uBase: BASE });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.equal(streams[0].url, 'https://cdn.example/range/fc/master.m3u8');
+  assert.equal(streams[0].audioLanguage, 'hi');
+});
+
+test('sin streams en el payload: másteres /range/ en claro del HTML', async () => {
+  const body = page({ item: { title: 'X' }, streams: [] })
+    + '<script>const a="https://cdn.example/other/master.m3u8";const b="https://cdn.example/range/x/master.m3u8";</script>';
+  const { fetchImpl } = mock({ 'hdplay4u.tv/watch/tt0137523': html(body) });
+  const streams = await resolveHdplay4u('movie', 'hdplay4u:tt0137523', { fetchImpl, hdplay4uBase: BASE });
+  assert.equal(streams.length, 2, JSON.stringify(streams));
+  assert.match(streams[0].url, /\/range\//);
 });

@@ -14,6 +14,15 @@ en la lista por defecto.
 | `archiveorg` | `archive.org` | solo películas polacas con licencia CC/dominio público | `archiveorg:<identifier>`, `https://archive.org/details/<id>`; con IMDb/TMDb exige título (y año) exactos | MP4/MKV alojados en Archive | condicional | `ARCHIVE_ORG_BASE` |
 | `cdapl` | `cda.pl` / `ebd.cda.pl` | películas (y cualquier vídeo suelto) | `cdapl:<id>`, URL `/video/<id>/…`, `ebd.cda.pl/<W>x<H>/<id>`; con IMDb/TMDb de película busca por título | CDA (player propio) | condicional | `CDAPL_BASE` |
 
+Con un IMDb/TMDb genérico los cuatro reintentan con el **título en polaco**
+(`withLocalizedTitleInfo(..., { titleLanguage: 'pl-PL' })` de `src/titleinfo.js`:
+TMDB con `language=pl-PL` si hay token, si no Nuvio pl-PL, validado por
+IDs/año) cuando el primer pase con el título internacional de Cinemeta no
+casa. Sin ese reintento ninguno resolvía por ID genérico: los slugs y posts
+están en polaco («Kevin sam w domu») y CDA.pl pedía el alias de Nuvio en
+español. Regresión en `tests/polish-localized.test.js`. Con el ID propio, el
+slug o la URL no se pide ningún alias (no hace falta).
+
 Detalles que importan:
 
 - **`vestroiakr`** (`src/vestroiakr.js`): el feed `?alt=json` de Blogger devuelve

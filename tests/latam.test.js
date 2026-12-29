@@ -1,5 +1,5 @@
-// Tests de los proveedores latinos y embeds nuevos (Cuevana, HomeCine,
-// Cuevana3, VidSrc, 2Embed, Unlimplay) y de sus piezas compartidas
+// Tests de los proveedores latinos y embeds nuevos (Cuevana,
+// Cuevana3, VidSrc, 2Embed) y de sus piezas compartidas
 // (titleinfo, parsePrefixedId). Todas las respuestas son fixtures locales:
 // certifican parseo y cableado, no la disponibilidad real de los sitios.
 import test from 'node:test';
@@ -8,8 +8,8 @@ import { resolveStreams, EXTRA_PROVIDERS } from '../src/resolve.js';
 import { parseServers, parseCuevanaTarget } from '../src/cuevana.js';
 import { parsePrefixedId } from '../src/genericids.js';
 import { getTitleInfo, getTitleInfoByTmdb } from '../src/titleinfo.js';
-import { resolveUnlimplay } from '../src/unlimplay.js';
 import { resolveVimeus, vimeusEmbedUrl, parseVimeusData, vimeusSpanishEmbeds, isStremioCompatibleUrl } from '../src/vimeus.js';
+import { encodeNxshaData, decodeNxshaPayload } from '../src/vidsrc.js';
 import { createHash, createCipheriv } from 'node:crypto';
 
 function json(data, status = 200) {
@@ -97,7 +97,7 @@ test('parsePrefixedId: prefijo propio, alias tmdb:, tt pelado y slugs', () => {
   assert.equal(parseCuevanaTarget('https://cuevana3z.pro/serie/game-of-thrones-2011', 'series').slug, 'serie/game-of-thrones-2011');
   assert.equal(parsePrefixedId('vidsrc:550', 'movie', 'vidsrc').tmdbId, '550');
   assert.equal(parsePrefixedId('tmdb:550', 'movie', 'vidsrc').tmdbId, '550');
-  assert.equal(parsePrefixedId('tt0137523', 'movie', 'homecine').imdbId, 'tt0137523');
+  assert.equal(parsePrefixedId('tt0137523', 'movie', 'cuevana').imdbId, 'tt0137523');
   assert.equal(parsePrefixedId('el-club-de-la-pelea', 'movie', 'cuevana'), null);
   assert.equal(parsePrefixedId('cuevana:el-club-de-la-pelea', 'movie', 'cuevana').slug, 'el-club-de-la-pelea');
   assert.equal(parsePrefixedId('https://cuevana3k.pro/pelicula/x', 'movie', 'cuevana'), null);
@@ -118,8 +118,8 @@ test('titleinfo cae a Cinemeta sin clave TMDB', async () => {
   assert.equal(await getTitleInfoByTmdb('550', 'movie', { fetchImpl }), null);
 });
 
-test('EXTRA_PROVIDERS registra los latinos, VidSrc y Unlimplay', () => {
-  for (const name of ['cuevana', 'homecine', 'vidsrc', 'unlimplay', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
+test('EXTRA_PROVIDERS registra los latinos y VidSrc', () => {
+  for (const name of ['cuevana', 'vidsrc', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182', 'hackstore', 'vimeus']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
   }
 });
@@ -299,37 +299,6 @@ test('Cuevana serie: resuelve la página del episodio S01E01', async () => {
   assert.match(mine[0].title, /S01E01/);
 });
 
-/* --------------------------------- HomeCine ------------------------------- */
-
-test('HomeCine: oldtitle → pestañas Latino/Castellano con Fastream y FileMoon', async () => {
-  const master = 'https://s40.fastream.to/hls9/hc1/master.m3u8?tok=7';
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
-    'www3.homecine.to/': '<a oldtitle="Fight Club" href="https://www3.homecine.to/pelicula/fight-club-1999">Fight Club</a>',
-    'www3.homecine.to/pelicula/fight-club-1999': `
-      <div class="player_nav"><div class="les-content">
-        <a href="#tab1">HD 1080p - Latino</a><a href="#tab2">HD 720p - Castellano</a>
-      </div></div>
-      <div id="tab1"><div class="movieplay"><iframe src="https://s40.fastream.to/e/hc1"></iframe></div></div>
-      <div id="tab2"><div class="movieplay"><iframe src="//filemoon.sx/e/fm9"></iframe></div></div>`,
-    's40.fastream.to/embed-hc1': packEval(`file:"${master}";`, [master, 'file']),
-    's40.fastream.to/hls9/hc1/master.m3u8': MASTER,
-    'filemoon.sx/d/fm9': packEval('file:"https://cdnfm.example/hc9.mp4";', ['https://cdnfm.example/hc9.mp4', 'file']),
-  });
-
-  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['homecine'], fetchImpl });
-  const mine = streams.filter((s) => s.name.startsWith('HomeCine'));
-
-  const hls = mine.find((s) => s.url === 'https://s40.fastream.to/hls9/hc1/high.m3u8');
-  assert.ok(hls, JSON.stringify(mine));
-  assert.equal(hls.name, 'HomeCine · 1080p · HLS · Latino');
-  assert.match(hls.title, /Latino · Fastream/);
-
-  const mp4 = mine.find((s) => s.url === 'https://cdnfm.example/hc9.mp4');
-  assert.ok(mp4, JSON.stringify(mine));
-  assert.match(mp4.title, /Castellano · FileMoon/);
-});
-
 /* --------------------------------- Cuevana -------------------------------- */
 
 /* ---------------------------------- VidSrc -------------------------------- */
@@ -367,14 +336,76 @@ test('VidSrc sin cadena RCP: sin directo no entrega el embed (prohibido)', async
   assert.equal(mine.length, 0, JSON.stringify(mine));
 });
 
-/* -------------------------------- filmmakers ------------------------------ */
-
-test('Unlimplay sin directo no entrega nada (sin embeds)', async () => {
-  const noNet = async () => { throw new Error('sin red'); };
-  // Con la red muerta el extractor no sale y no se cae al embed externo.
-  assert.deepEqual(await resolveUnlimplay('movie', 'tt0137523', { fetchImpl: noNet }), []);
-  assert.deepEqual(await resolveUnlimplay('series', 'unlimplay:tt0944947:2:3', { fetchImpl: noNet }), []);
+test('VidSrc: cadena actual iframe → hashes → rcp → prorcp con file plano', async () => {
+  const m3u8 = 'https://player-cdn.example/hls/main.m3u8?tok=9';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': '<html><body><iframe src="https://whisper.example/player/550"></iframe></body></html>',
+    'whisper.example/player/550': '<div class="serversList"><div class="server" data-hash="HASH1">Server 1</div><div class="server" data-hash="HASH2">Server 2</div></div>',
+    'whisper.example/rcp/HASH1': "<script>var x={src: '/prorcp/deadbeef'};</script>",
+    'whisper.example/prorcp/deadbeef': `<script>var p={file: '${m3u8}'};</script>`,
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, m3u8);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://whisper.example/');
 });
+
+test('VidSrc: cadena data-api (JSON → CONFIG → stream_urls firmada)', async () => {
+  const m3u8 = 'https://player-cdn.example/hls/main.m3u8';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': '<html><body><iframe data-api="https://apiplayer.example/get?x=1"></iframe></body></html>',
+    'apiplayer.example/get': json({ src: 'https://apiplayer.example/nested/550' }),
+    'apiplayer.example/nested/550': '<script>window.CONFIG={"playerUrl":"https://apiplayer.example/stream/550"};</script>',
+    'apiplayer.example/stream/550': '<script>window.CONFIG={"api":"https://apiplayer.example/streams?k=2"};</script>',
+    'apiplayer.example/streams': json({ data: { stream_urls: [m3u8] } }),
+    'player-cdn.example/generate.php': 'tok-abc-123',
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, `${m3u8}?token=tok-abc-123`);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request.Referer, 'https://apiplayer.example/stream/550');
+});
+
+test('VidSrc: respaldo NXSHA cuando ningún espejo trae reproductor', async () => {
+  const m3u8 = 'https://nx-cdn.example/hls/movie.m3u8?s=1';
+  const { fetchImpl } = mock({
+    'vidsrcme.ru/embed/movie/550': html('', 404),
+    'web.nxsha.app/api/servers': json({ _hash: encodeNxshaData({ servers: [
+      { name: 'Plain', scraper: 'plain', web_support: true },
+      { name: 'Nitro Multi-Lang', scraper: 'nitro', web_support: true, default: true },
+    ] }) }),
+    'web.nxsha.app/api/sources': json({ _hash: encodeNxshaData({ sources: [
+      { url: m3u8, type: 'hls', label: '[English]' },
+    ] }) }),
+  });
+  const streams = await resolveStreams('movie', 'tmdb:550', {
+    providers: ['vidsrc'],
+    vidsrcMirrors: ['vidsrcme.ru'],
+    fetchImpl,
+  });
+  const mine = streams.filter((s) => s.name.startsWith('VidSrc'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, m3u8);
+});
+
+test('NXSHA: el payload viaja cifrado y vuelve (ida y vuelta OpenSSL)', () => {
+  const encoded = encodeNxshaData({ tmdbId: 550, type: 'movie' });
+  const decoded = decodeNxshaPayload(encoded);
+  assert.equal(decoded.tmdbId, 550);
+  assert.equal(decoded.type, 'movie');
+});
+
+/* -------------------------------- filmmakers ------------------------------ */
 
 /* --------------------- PoseidonHD, PelisPlus, LaMovie -------------------- */
 
@@ -828,4 +859,30 @@ test('selección estricta: el primario por ID se omite si no está elegido', asy
     providers: ['vixsrc'], fetchImpl: mock(routes).fetchImpl, trace: tracePlain,
   });
   assert.ok(!tracePlain.some((t) => /primario omitido/.test(t)), 'sin modo estricto el primario no se omite');
+});
+
+test('Vimeus: embed vimeos con guard #playback entrega HLS con cabecera XVS', async () => {
+  const credential = 'b'.repeat(64);
+  const master = 'https://p4.vimeos.zip/hls2/pg/02/00015/gated1_,n,h,.urlset/master.m3u8?pg=tok&s=1';
+  const gateForm = `<form id="playback" action="/embed-gated1.html" method="post">
+    <input type="hidden" name="op" value="embed">
+    <input type="hidden" name="pg_challenge" value="chal">
+    <input type="hidden" name="pg_credential" value="${credential}">
+    <input type="hidden" name="pg_context" value="ctx">
+  </form>`;
+  const { calls, fetchImpl } = mock({
+    'v3-cinemeta.strem.io/meta/movie/tt0137523.json': CINEMETA_FIGHT,
+    'vimeus.net/e/movie': (url) => (url.searchParams.get('view_key') ? html(VIMEUS_PAGE([
+      { url: 'https://vimeos.net/embed-gated1.html', lang: 'Latino - Ingles', quality: 'Dual 1080p', server: 'vimeos' },
+    ])) : html('', 404)),
+    'vimeos.net/embed-gated1.html': (url, init) => (init?.method === 'POST'
+      ? html(`<script>window.xvsPlayback = XVSPlaybackGuard.create(${JSON.stringify({ credential, url: master })});</script>`)
+      : html(gateForm)),
+  });
+  const streams = await resolveStreams('movie', 'tt0137523', { providers: ['vimeus'], fetchImpl });
+  const mine = streams.filter((s) => s.name.startsWith('Vimeus'));
+  assert.equal(mine.length, 1, JSON.stringify(mine));
+  assert.equal(mine[0].url, master);
+  assert.equal(mine[0].behaviorHints.proxyHeaders.request['X-XVS-Playback'], credential);
+  assert.ok(calls.some((c) => c.url.pathname === '/embed-gated1.html' && c.init?.method === 'POST'), 'el guard debe enviar el POST');
 });

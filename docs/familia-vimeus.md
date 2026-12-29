@@ -88,3 +88,14 @@ Se descartaron resultados de búsqueda ajenos (texto OCR, tipografías y el lice
 - Variables: `VIMEUS_VIEW_KEY` (por defecto, la clave de embed de vimeus-streamer) y `VIMEUS_BASE`.
 - Excluido: `vod-json` (47 enlaces, todos rumble.com, no reproducibles como HLS/MP4/MKV).
 - Verificado con tests simulados (7 casos, incluido el rechazo de DASH). No probado en vivo: el sandbox no tiene salida a vimeus.net.
+- **Extractor Vimeos reforzado (dic-2026)** tras comparar Kinora, liss-tv, drmovies,
+  Anonimo-00/MiPlugin, latinuvio-V2 y Pelicuals: el guard acepta las dos formas de
+  grant (`XVSPlaybackGuard.create` y `CONFIG.pgRuntimeGrant`) y el payload
+  `VIDAPI_CF_STREAM_RESPONSE.data.stream_urls`; el POST lleva las cookies del GET
+  (sesión), hay hasta 3 rondas si la respuesta trae otro formulario, se sigue un
+  embed anidado en páginas intermedias y el GET del gate no lleva Referer
+  `vimeos.*` (el POST respondería vacío). El proveedor `vimeus`, `pelispanda` y el
+  motor wp-api (`lamovie`/`cinecalidad`/`hackstore`) activan el guard
+  (`allowVimeosGuard`) y propagan la cabecera `X-XVS-Playback` al stream vía
+  `proxyHeaders`. PelisPedia ya lo activaba en su ruta `/vidurl/`; ahora también
+  en la directa.

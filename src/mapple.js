@@ -1,7 +1,8 @@
 // Mapple (mapple.fun) — extractor directo HLS/MP4 de sus hosters propios.
 // Protocolo de su reproductor (sin navegador):
 //   1. GET / para la cookie de sesión;
-//   2. POST /api/request-token (body vacío) → token de petición;
+//   2. POST /api/ui/session (body vacío; respaldo /api/request-token) →
+//      token de petición;
 //   3. POST /api/playback-init {mediaId, mediaType, tv_slug, requestToken} →
 //      token de reproducción, o reto PoW (sha256(challenge+nonce) con al
 //      menos `difficulty` bits en cero) que se devuelve en una segunda
@@ -25,12 +26,14 @@ import { normalizeSubtitles, providerDeadlineAt, publicUrl, streamDisplayName, s
 // episodio en sus dos formas: /watch/tv/{id}/{s}/{e} y la canónica
 // /watch/tv/{id}-{s}-{e}.
 const SITE_RE = /^https?:\/\/(?:www\.)?mapple\.fun\/(?:watch\/)?(movie|tv)\/(\d{1,10})(?:-(\d{1,4})-(\d{1,4})|\/(\d{1,4})\/(\d{1,4}))?(?:[/?#]|$)/i;
+// Los seis primeros son los servidores vigentes del reproductor; el resto
+// se conserva como respaldo por si alguno vuelve.
 const HOSTERS = [
-  ['Zeus', 'mapple'], ['Poseidon', 's25'], ['Athena', 's2'], ['Hera', 's4'],
+  ['Zeus', 'mapple'], ['Poseidon', 's25'], ['Aphrodite', 's6'], ['Hephaestus', 's15'],
+  ['Prometheus', 's10'], ['Atlas', 's1'], ['Athena', 's2'], ['Hera', 's4'],
   ['Persephone', 's12'], ['Apollo', 's19'], ['Artemis', 's13'], ['Hermes', 's26'],
-  ['Ares', 's24'], ['Aphrodite', 's6'], ['Hephaestus', 's15'], ['Demeter', 's7'],
-  ['Dionysus', 's8'], ['Hestia', 's3'], ['Hades', 's16'], ['Nike', 's5'],
-  ['Atlas', 's1'], ['Prometheus', 's10'],
+  ['Ares', 's24'], ['Demeter', 's7'], ['Dionysus', 's8'], ['Hestia', 's3'],
+  ['Hades', 's16'], ['Nike', 's5'],
 ];
 const NON_VIDEO_RE = /\.(?:html?|json|txt|xml|jpg|jpeg|png|gif|webp|svg|ico)$/i;
 // UA de la app web/móvil con el que el sitio abre la sesión; el de
@@ -196,12 +199,17 @@ async function tryMappleDirect(target, opts) {
   });
   if (home) jar.update(home.setCookies);
 
-  // 2) Token de petición.
-  const tokenRes = await fetchMapple(`${base}/api/request-token`, {
-    ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: '',
-  });
-  if (tokenRes) jar.update(tokenRes.setCookies);
-  const requestToken = tokenRes?.ok ? tokenRes.json?.token : null;
+  // 2) Token de petición: primero /api/ui/session (el vigente en el
+  // reproductor actual); si no da token, el antiguo /api/request-token.
+  const tokenRequest = async (path) => {
+    const res = await fetchMapple(`${base}${path}`, {
+      ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: '',
+    });
+    if (res) jar.update(res.setCookies);
+    const raw = res?.ok ? (res.json?.token ?? res.json?.requestToken) : null;
+    return raw == null || raw === '' ? null : String(raw);
+  };
+  const requestToken = (await tokenRequest('/api/ui/session')) || (await tokenRequest('/api/request-token'));
   if (!requestToken) throw new Error('Mapple: sin token de petición');
 
   // 3) Token de reproducción (con reto PoW si el servidor lo pide).
@@ -212,12 +220,21 @@ async function tryMappleDirect(target, opts) {
     ...request, method: 'POST', headers: apiHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(initPayload),
   });
   if (initRes) jar.update(initRes.setCookies);
+  const describeInit = (res) => {
+    if (!res) return 'sin respuesta';
+    const j = res.json && typeof res.json === 'object' ? res.json : null;
+    const keys = j ? Object.keys(j).slice(0, 8).join(',') || '-' : '-';
+    return `HTTP ${res.status} claves=${keys} success=${j?.success ?? '-'} requiresPow=${j?.requiresPow ?? '-'}`;
+  };
+  let powInfo = '';
   let playbackToken = null;
   if (initRes?.ok && initRes.json?.success && initRes.json?.token) {
     playbackToken = initRes.json.token;
   } else if (initRes?.ok && initRes.json?.requiresPow && initRes.json?.pow) {
     const { challenge, difficulty, challengeId } = initRes.json.pow;
-    const nonce = await solvePow(challenge, Number(difficulty) || 0, startedAt + budgetMs);
+    // Sin dificultad declarada, el reproductor asume 18 (no 0: el nonce 0
+    // casi nunca cumple el reto y el servidor rechaza la segunda llamada).
+    const nonce = await solvePow(challenge, Number.isFinite(Number(difficulty)) ? Number(difficulty) : 18, startedAt + budgetMs);
     const powRes = await fetchMapple(`${base}/api/playback-init`, {
       ...request,
       method: 'POST',
@@ -225,9 +242,15 @@ async function tryMappleDirect(target, opts) {
       body: JSON.stringify({ ...initPayload, pow: { challengeId, nonce } }),
     });
     if (powRes) jar.update(powRes.setCookies);
+    powInfo = describeInit(powRes);
     if (powRes?.ok) playbackToken = powRes.json?.token || null;
   }
-  if (!playbackToken) throw new Error('Mapple: sin token de reproducción');
+  if (!playbackToken) {
+    if (Array.isArray(opts.trace)) {
+      opts.trace.push(`mapple: playback-init ${describeInit(initRes)}${powInfo ? `; pow ${powInfo}` : ''}`);
+    }
+    throw new Error('Mapple: sin token de reproducción');
+  }
 
   const subtitles = await subtitlesPromise;
   const playbackHeaders = { 'User-Agent': PLAYBACK_UA, Referer: `${base}/`, Origin: base };

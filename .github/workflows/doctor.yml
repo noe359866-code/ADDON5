@@ -66,14 +66,19 @@ jobs:
       - run: npm ci
 
       # Las variables opcionales se pueden añadir como secretos del repo:
-      # BINGEBOX_CF_CLEARANCE, MOANATV_PASS y TMDB_TOKEN. Sin ellas esos
-      # proveedores devuelven [] por diseño (el informe lo dice).
+      # BINGEBOX_CF_CLEARANCE, MOANATV_PASS y TMDB_TOKEN (o su alias
+      # TMDB_API_KEY: el add-on lee TMDB_TOKEN || TMDB_API_KEY, igual que en
+      # el despliegue de Beamup). Sin ellas esos proveedores devuelven []
+      # por diseño (el informe lo dice). La clave además da el título
+      # localizado a la primera (es-ES en los latinos, pl-PL en los polacos),
+      # no solo el ID de TMDb a los que lo exigen.
       - name: Doctor
         if: ${{ inputs.id == '' || inputs.id == matrix.id }}
         env:
           BINGEBOX_CF_CLEARANCE: ${{ secrets.BINGEBOX_CF_CLEARANCE }}
           MOANATV_PASS: ${{ secrets.MOANATV_PASS }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           node scripts/providers-doctor.mjs \
             "${{ inputs.id || matrix.id }}" \

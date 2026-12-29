@@ -15,7 +15,7 @@
 // con ese `Referer` en `proxyHeaders` y `notWebReady`.
 import { fetchText } from './http.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { scoreLamovieTitle } from './lamovie.js';
 import { cappedTimeoutMs, formatOf, heightLabel, leftMs, providerDeadlineAt, publicUrl, streamDisplayName } from './provider-common.js';
@@ -208,13 +208,24 @@ export async function resolvePelisplushd(type, rawId, opts = {}) {
   if (parsed.slug && /^(?:pelicula|serie)\//.test(parsed.slug)) {
     item = { url: new URL(`/${parsed.slug.replace(/\/+$/, '')}/`, `${base}/`).toString(), kind };
   } else {
-    const names = [...new Set((info.names || []).filter(Boolean))];
-    for (const name of pelisplushdQueries(names)) {
-      if (leftMs(deadlineAt) <= 0) break;
-      const page = await getPage(pelisplushdSearchUrl(base, name), base, scoped);
-      if (!page) continue;
-      item = pickPelisplushdItem(pelisplushdCandidates(page.text, base), kind, info);
-      if (item) break;
+    const searchWith = async (infoRef) => {
+      const names = [...new Set((infoRef.names || []).filter(Boolean))];
+      for (const name of pelisplushdQueries(names)) {
+        if (leftMs(deadlineAt) <= 0) return null;
+        const page = await getPage(pelisplushdSearchUrl(base, name), base, scoped);
+        if (!page) continue;
+        const found = pickPelisplushdItem(pelisplushdCandidates(page.text, base), kind, infoRef);
+        if (found) return found;
+      }
+      return null;
+    };
+    item = await searchWith(info);
+    // El buscador es literal y el catálogo va en el título localizado: con
+    // el inglés de Cinemeta no hay candidata que puntuar. Reintento con el
+    // alias de Nuvio, que además pasa a ser el título principal al puntuar.
+    if (!item && parsed.imdbId && leftMs(deadlineAt) > 0) {
+      const localized = await withLocalizedTitleInfo(info, kind, scoped);
+      if (localized && localized !== info) item = await searchWith(localized);
     }
   }
   if (!item?.url || leftMs(deadlineAt) <= 0) return [];

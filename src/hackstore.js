@@ -18,5 +18,6 @@ export async function resolveHackstore(type, rawId, opts = {}) {
     brand: 'Hackstore',
     api: hackstoreApiBase(opts),
     timeoutOpt: 'hackstoreTimeoutMs',
+    allowVimeosGuard: true,
   });
 }

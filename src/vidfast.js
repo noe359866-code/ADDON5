@@ -86,13 +86,10 @@ function postJson(url, payload, headers, ctx) {
   });
 }
 
-function postText(url, payload, headers, ctx) {
-  return request(url, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-    headers: { 'Content-Type': 'application/json', ...headers },
-    ...ctx,
-  });
+// POST sin cuerpo ni Content-Type: así llama el reproductor a los
+// endpoints del sitio (un `{}` con tipo JSON los hace responder 404).
+function postEmpty(url, headers, ctx) {
+  return request(url, { method: 'POST', headers, ...ctx });
 }
 
 /** Cabeceras de la route-config, saneadas para reenviarlas al sitio. */
@@ -158,22 +155,36 @@ export async function resolveVidfast(type, rawId, opts = {}) {
     postJson(`${worker}/route-config`, {}, {}, ctx).catch(() => null),
   ]);
   const token = extractVidfastToken(html);
-  const routes = routesOf(cfg);
+  let routes = routesOf(cfg);
+  let routeCfg = cfg;
+  if (!routes) {
+    // El worker también sirve la configuración por GET (la vía del extractor
+    // público de referencia); se intenta cuando el POST no la trae, y sus
+    // cabeceras pasan a ser las del sitio.
+    const text = await request(`${worker}/route-config`, { headers: {}, ...ctx }).catch(() => null);
+    if (typeof text === 'string' && text.trim()) {
+      try {
+        const parsed = JSON.parse(text);
+        routes = routesOf(parsed);
+        if (routes) routeCfg = parsed;
+      } catch { routes = null; }
+    }
+  }
   if (!token || !routes || leftMs(deadlineAt) <= 0) return [];
-  const routeHeaders = vidfastRouteHeaders(cfg);
+  const routeHeaders = vidfastRouteHeaders(routeCfg);
 
   const generated = await postJson(`${worker}/generate`, { siteData: token }, {}, ctx).catch(() => null);
   const payload = String(generated?.payload || generated?.data?.payload || generated?.token || '').trim().replace(/^\/+|\/+$/g, '');
   if (!payload || leftMs(deadlineAt) <= 0) return [];
 
-  const encryptedServers = await postText(`${base}/${routes.staticPath}/${routes.serverPath}/${payload}`, {}, routeHeaders, ctx);
+  const encryptedServers = await postEmpty(`${base}/${routes.staticPath}/${routes.serverPath}/${payload}`, routeHeaders, ctx);
   const clearServers = await decrypt(encryptedServers, worker, {}, ctx).catch(() => null);
   const servers = vidfastServers(clearServers);
   if (!servers.length || leftMs(deadlineAt) <= 0) return [];
 
   const streams = await Promise.all(servers.map(async (server) => {
     try {
-      const encrypted = await postText(`${base}/${routes.staticPath}/${routes.streamPath}/${server.id}`, {}, routeHeaders, ctx);
+      const encrypted = await postEmpty(`${base}/${routes.staticPath}/${routes.streamPath}/${server.id}`, routeHeaders, ctx);
       const clear = await decrypt(encrypted, worker, {}, ctx).catch(() => null);
       const data = clear?.data && typeof clear.data === 'object' ? clear.data : clear;
       const url = publicUrl(String(data?.url || ''));

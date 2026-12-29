@@ -15,7 +15,7 @@
 // fiable no se entrega nada, igual que en los demás proveedores latinos.
 import { fetchText, postForm } from './http.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
 import { cappedTimeoutMs, heightLabel, leftMs, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
@@ -269,12 +269,30 @@ export async function resolvePoseidonHD(type, rawId, opts = {}) {
 
       const media = { kind, tmdbId: parsed.tmdbId || info.tmdbId || '', names: info.names, year: info.year };
       let matched = null;
-      for (const name of info.names) {
-        if (leftMs(deadlineAt) <= 0) break;
-        const page = await getPage(`${base}/search?q=${encodeURIComponent(name)}`, scoped);
-        if (!page) continue;
-        matched = pickPoseidonResult(parsePoseidonSearch(page.html, page.url), media);
-        if (matched) break;
+      const searchByNames = async (names) => {
+        for (const name of names) {
+          if (leftMs(deadlineAt) <= 0) return null;
+          const page = await getPage(`${base}/search?q=${encodeURIComponent(name)}`, scoped);
+          if (!page) continue;
+          const found = pickPoseidonResult(parsePoseidonSearch(page.html, page.url), media);
+          if (found) return found;
+        }
+        return null;
+      };
+      matched = await searchByNames(info.names);
+      // Su buscador indexa el título localizado: con el inglés de Cinemeta
+      // puede no devolver la ficha aunque la URL lleve el TMDb exacto. Se
+      // reintenta con el alias de Nuvio antes de rendirse (ver titleinfo).
+      if (!matched && parsed.imdbId && leftMs(deadlineAt) > 0) {
+        const localized = await withLocalizedTitleInfo(info, kind, scoped);
+        if (localized && localized !== info) {
+          media.names = localized.names;
+          media.year = media.year || localized.year;
+          const tried = new Set(info.names.map((name) => normalizeName(name)));
+          matched = await searchByNames(
+            (localized.names || []).filter((name) => !tried.has(normalizeName(name))),
+          );
+        }
       }
       if (!matched) return [];
       pageUrl = matched.url;

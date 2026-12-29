@@ -77,7 +77,7 @@ test('Fastream: desempaqueta el embed y resuelve la mejor variante', async () =>
     's40.fastream.to/embed-abc123': packEval(`file:"${master}";`, [master, 'file']),
     's40.fastream.to/hls9/abc/master.m3u8': MASTER,
   });
-  const out = await extractHostStream('https://s40.fastream.to/e/abc123', 'https://www3.homecine.to/peli', { fetchImpl });
+  const out = await extractHostStream('https://s40.fastream.to/e/abc123', 'https://cuevana3m.pro/peli', { fetchImpl });
   assert.equal(out.label, 'Fastream');
   assert.equal(out.url, 'https://s40.fastream.to/hls9/abc/high.m3u8');
   assert.equal(out.height, 1080);
@@ -233,7 +233,64 @@ test('Nupload: prefijo por dígitos ofuscados + sesión sesz', async () => {
     'nupload.my/e/nu1': `<script>var q=""; q.forEach(function(){}); var q=[${values.join(',')}]; var sesz="tok1";</script>`,
     'cdnnu.example/v.mp4': 'ok',
   });
-  const out = await extractHostStream('https://nupload.my/e/nu1', 'https://seriesflixhd.casa/pelicula/x', { fetchImpl });
+  const out = await extractHostStream('https://nupload.my/e/nu1', 'https://lamovie.org/pelicula/x', { fetchImpl });
   assert.equal(out.label, 'Nupload');
   assert.equal(out.url, 'https://cdnnu.example/v.mp4?s=tok1');
+});
+
+/* ------------- Embed69 dic-2026: espejos, Vidara, Dropload, Supervideo --- */
+
+test('StreamWish: si el host dado sirve el shell sunny, un espejo con packer gana la carrera', async () => {
+  const master = 'https://cdnsw.example/mirror/master.m3u8';
+  const { fetchImpl } = mock({
+    'streamwish.com/e/swmir': '<html><body><div id="app">player</div></body></html>',
+    'vibuxer.com/e/swmir': packEval(`var links={"hls4":"${master}"};`, [master, 'hls4']),
+    'cdnsw.example/mirror/master.m3u8': MASTER,
+  });
+  const out = await extractHostStream('https://streamwish.com/e/swmir', 'https://embed69.org/f/tt1', { fetchImpl });
+  assert.equal(out.label, 'Streamwish');
+  assert.equal(out.url, 'https://cdnsw.example/mirror/high.m3u8');
+});
+
+test('VidHide: si el host dado está caído, un espejo de la familia resuelve', async () => {
+  const master = 'https://cdnsw.example/vhmir/master.m3u8';
+  const { fetchImpl } = mock({
+    'vidhidepro.com/e/vhmir': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnsw.example/vhmir/master.m3u8': MASTER,
+  });
+  const out = await extractHostStream('https://vidhide.com/e/vhmir', 'https://embed69.org/f/tt1', { fetchImpl });
+  assert.equal(out.label, 'VidHide');
+  assert.equal(out.url, 'https://cdnsw.example/vhmir/high.m3u8');
+});
+
+test('Vidara: POST /api/stream {filecode, device} → streaming_url', async () => {
+  const master = 'https://cdnvd.example/vd/master.m3u8';
+  const seen = [];
+  const { fetchImpl } = mock({
+    'vidara.to/api/stream': (url, init) => {
+      seen.push({ method: init?.method, body: JSON.parse(String(init?.body || '{}')) });
+      return new Response(JSON.stringify({ streaming_url: master }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+    'cdnvd.example/vd/master.m3u8': MASTER,
+  });
+  const out = await extractHostStream('https://vidara.to/e/vd123', 'https://embed69.org/f/tt1', { fetchImpl });
+  assert.equal(out.label, 'Vidara');
+  assert.equal(out.url, 'https://cdnvd.example/vd/high.m3u8');
+  assert.equal(seen[0].method, 'POST');
+  assert.deepEqual(seen[0].body, { filecode: 'vd123', device: 'web' });
+});
+
+test('Dropload: el packer clásico se desempaqueta y Supervideo entrega MP4 plano', async () => {
+  const master = 'https://cdndl.example/dl/master.m3u8';
+  const { fetchImpl } = mock({
+    'dropload.io/e/dl1': packEval(`file:"${master}";`, [master, 'file']),
+    'cdndl.example/dl/master.m3u8': MASTER,
+    'supervideo.to/e/sv1': packEval('file:"https://cdnsp.example/movie.mp4";', ['https://cdnsp.example/movie.mp4', 'file']),
+  });
+  const dl = await extractHostStream('https://dropload.io/e/dl1', 'https://embed69.org/f/tt1', { fetchImpl });
+  assert.equal(dl.label, 'Dropload');
+  assert.equal(dl.url, 'https://cdndl.example/dl/high.m3u8');
+  const sv = await extractHostStream('https://supervideo.to/e/sv1', 'https://embed69.org/f/tt1', { fetchImpl });
+  assert.equal(sv.label, 'Supervideo');
+  assert.equal(sv.url, 'https://cdnsp.example/movie.mp4');
 });

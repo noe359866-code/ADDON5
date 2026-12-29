@@ -9,10 +9,8 @@ import { resolveKaizoku } from '../src/kaizoku.js';
 import { resolveMapple } from '../src/mapple.js';
 import { resolveVidSrc } from '../src/vidsrc.js';
 import { resolveCuevana } from '../src/cuevana.js';
-import { resolveHomeCine } from '../src/homecine.js';
 import { extractCyneva } from '../src/cyneva.js';
 import { resolveVixsrc, parseVixsrcEmbed, buildVixsrcMasterUrl } from '../src/vixsrc.js';
-import { resolveVidprime, vidoraSources } from '../src/vidprime.js';
 import { resolvePoseidonHD } from '../src/poseidonhd.js';
 import { resolveLaMovie } from '../src/lamovie.js';
 import { resolveEntrePeliculas, resolveMegaDede } from '../src/embed69.js';
@@ -45,14 +43,6 @@ test('Cuevana con solo servidor externo (?v=): no lo entrega', async () => {
     <li data-server="https://cuevana3k.pro/?v=${vParam}">VidLink</li></ul></li></ul>`;
   const fetchImpl = async () => new Response(html, { headers: { 'content-type': 'text/html' } });
   const out = await resolveCuevana('movie', 'https://cuevana3k.pro/pelicula/test-film', { fetchImpl });
-  assert.deepEqual(out, []);
-});
-
-test('HomeCine con iframe no extraíble: no entrega el embed externo', async () => {
-  const html = `<div class="player_nav"><a href="#tab1">HD 1080p - Latino</a></div>
-    <div id="tab1"><div class="movieplay"><iframe src="https://unknown.example/e/abc123"></iframe></div></div>`;
-  const fetchImpl = async () => new Response(html, { headers: { 'content-type': 'text/html' } });
-  const out = await resolveHomeCine('movie', 'https://www3.homecine.to/pelicula/test-film', { fetchImpl });
   assert.deepEqual(out, []);
 });
 
@@ -94,9 +84,8 @@ test('Cyneva: una base inválida no rompe la extracción (respaldo por defecto)'
   assert.equal(out[0].url, 'https://api.cyneva.space/hls/x.m3u8');
 });
 
-test('nuevos proveedores (VixSrc, VidPrime) devuelven [] sin red', async () => {
+test('VixSrc devuelve [] sin red', async () => {
   assert.deepEqual(await resolveVixsrc('movie', 'tmdb:550', { fetchImpl: sinRed }), []);
-  assert.deepEqual(await resolveVidprime('movie', 'tmdb:550', { fetchImpl: sinRed }), []);
 });
 
 test('VixSrc: API firmada → embed → máster con token/expires (FHD añade h=1)', async () => {
@@ -118,33 +107,6 @@ test('VixSrc: API firmada → embed → máster con token/expires (FHD añade h=
   assert.match(out[0].name, /VixSrc/);
   assert.match(out[0].name, /1080p/);
   assert.equal(out[0].externalUrl, undefined);
-});
-
-test('VidPrime: servidor DASH y respuesta sin result se descartan; subtítulos Stremio', async () => {
-  assert.deepEqual(vidoraSources({ result: false, sources: [{ url: 'https://x.example/a.m3u8' }] }, 'https://vidprime.top'), []);
-  assert.deepEqual(vidoraSources({ result: true, sources: [{ url: 'https://x.example/a.mpd' }] }, 'https://vidprime.top'), []);
-  const fetchImpl = async (input) => {
-    const url = String(input);
-    if (url.includes('source=x9pv')) {
-      return new Response(JSON.stringify({
-        result: true,
-        sources: [{ url: 'https://cdn.vp.example/movie.m3u8', quality: '1080p' }],
-        subtitles: [{ file: 'https://subs.vp.example/es.vtt', label: 'Español' }],
-      }), { headers: { 'content-type': 'application/json' } });
-    }
-    if (url.includes('source=w7dn')) {
-      return new Response(JSON.stringify({ result: true, sources: [{ url: 'https://cdn.vp.example/movie.mpd' }] }), { headers: { 'content-type': 'application/json' } });
-    }
-    if (url.includes('source=vjej')) {
-      return new Response(JSON.stringify({ result: false, sources: [] }), { headers: { 'content-type': 'application/json' } });
-    }
-    throw new Error(`inesperado: ${url}`);
-  };
-  const out = await resolveVidprime('movie', 'vidprime:550', { fetchImpl });
-  assert.equal(out.length, 1);
-  assert.match(out[0].name, /VidPrime · Helix · HLS · 1080p/);
-  assert.equal(out[0].subtitles?.[0]?.lang, 'es');
-  assert.ok(out[0].subtitles?.[0]?.id.startsWith('vidprime-es-'));
 });
 
 test('PoseidonHD con solo inglés en __NEXT_DATA__: no entrega nada', async () => {

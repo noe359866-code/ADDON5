@@ -1,4 +1,4 @@
-// HDPlay4u (hdplay4u.tv / hdplay4u.net) — catálogo por IMDb, sin buscador.
+// HDPlay4u (play4u.org / hdplay4u.tv / hdplay4u.net) — catálogo por IMDb, sin buscador.
 //
 //   Película: /watch/<imdb>            Serie: /series/<imdb>/s-XX/ep-YY
 //
@@ -20,7 +20,7 @@ import { fetchText } from './http.js';
 import { LANGUAGE_LABELS, normalizeLanguage } from './languages.js';
 import { parsePrefixedId } from './genericids.js';
 import { getTitleInfoByTmdb } from './titleinfo.js';
-import { cappedTimeoutMs, leftMs, providerDeadlineAt, publicUrl, heightLabel, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, leftMs, mediaFormat, mediaIsTrailer, providerDeadlineAt, publicUrl, heightLabel, streamDisplayName } from './provider-common.js';
 
 export const HDPLAY4U_SEAL_KEY = 'pa4u-stream-seal-v1';
 // Pimienta del desafío v2; va en el cliente del sitio (no es un secreto).
@@ -32,7 +32,9 @@ const LANG_PRIORITY = { en: 0, hi: 1, ta: 2, te: 3, ml: 4, kn: 5, es: 6, pl: 7 }
 /** Bases del sitio, en orden de intento (`hdplay4u.tv` y su espejo `.net`). */
 export function hdplay4uBases(opts = {}) {
   const configured = String(opts.hdplay4uBase || process.env.HDPLAY4U_BASE || '').trim();
-  const bases = [configured, 'https://hdplay4u.tv', 'https://hdplay4u.net']
+  // play4u.org es hoy el origen canónico de la familia (hdplay4u.tv redirige
+  // la raíz a .net y el catálogo vive en .org); se prueban todos en orden.
+  const bases = [configured, 'https://play4u.org', 'https://hdplay4u.tv', 'https://hdplay4u.net']
     .filter(Boolean)
     .map((base) => base.replace(/\/+$/, ''));
   return [...new Set(bases)];
@@ -67,7 +69,7 @@ export function unsealHdplay4uUrl(sealed, key = HDPLAY4U_SEAL_KEY) {
 
 /** Clave de sello de la página (o la de por defecto). */
 export function hdplay4uSealKey(html) {
-  const match = String(html || '').match(/window\.__PA_SEAL_KEY__\s*=\s*["']([^"']+)["']/);
+  const match = String(html || '').match(/__PA_SEAL_KEY__\s*[:=]\s*["']([^"']+)["']/);
   return match?.[1] || HDPLAY4U_SEAL_KEY;
 }
 
@@ -114,7 +116,7 @@ export function unlockHdplay4uPayload(target, challenge) {
     const digest = Buffer.from(String(challenge.c), 'hex');
     if (digest.length !== 32) return false;
     const salt = String(challenge.s || '');
-    const maxNonce = Math.max(0, Math.min(1_000_000, Number(challenge.m) || 0));
+    const maxNonce = Math.max(0, Math.min(2_000_000, Number(challenge.m) || 0));
     let nonce = -1;
     for (let n = 0; n <= maxNonce; n += 1) {
       if (createHash('sha256').update(`${salt}${n}`).digest().equals(digest)) { nonce = n; break; }
@@ -177,6 +179,15 @@ function absolutize(value, base) {
   try { return new URL(value, base).href; } catch { return ''; }
 }
 
+// Formato de una candidata del payload: manda la evidencia de la URL; las
+// rutas de playlist de la familia (/range/, /hls/) son HLS aunque el token
+// no lleve extensión.
+function playlistFormatHint(url) {
+  const value = String(url || '');
+  return mediaFormat(value)?.format
+    || (/\/(?:range|hls|playlist)(?:\/|$)|\.m3u8(?:[?#]|$)/i.test(value) ? 'HLS' : '');
+}
+
 function episodeHls(series, season, episode, sealKey) {
   const record = series?.seasons?.[String(season)]?.episodes?.[String(episode)];
   return record?.hls ? unsealHdplay4uUrl(record.hls, sealKey) : '';
@@ -192,18 +203,36 @@ export function hdplay4uStreams(play, series, kind, season, episode, sealKey, pa
   const out = [];
   const inline = inlineMatches && Array.isArray(play?.streams) ? play.streams : [];
   for (const stream of inline) {
-    const master = unsealHdplay4uUrl(stream?.m3u8_url, sealKey);
+    const master = unsealHdplay4uUrl(stream?.m3u8_url || stream?.url || stream?.src || stream?.hls, sealKey);
     if (!master) continue;
+    const absolute = absolutize(master, pageUrl);
     out.push({
-      url: absolutize(master, pageUrl),
+      url: absolute,
+      format: playlistFormatHint(absolute),
       languages: hdplay4uLanguages(Array.isArray(stream?.languages) ? stream.languages : item.languages),
       quality: qualityLabel(Array.isArray(stream?.qualities) ? stream.qualities : item.qualities),
     });
   }
+  // El desafío puede rellenar la URL directa en el propio ítem (video_url)
+  // en vez de en streams[]: se acepta como candidata más.
+  const itemUrl = unsealHdplay4uUrl(item?.video_url || item?.hls || item?.stream_url || item?.m3u8_url, sealKey);
+  if (itemUrl) {
+    const absolute = absolutize(itemUrl, pageUrl);
+    if (!out.some((entry) => entry.url === absolute)) {
+      out.push({
+        url: absolute,
+        format: playlistFormatHint(absolute),
+        languages: hdplay4uLanguages(Array.isArray(item?.languages) ? item.languages : []),
+        quality: qualityLabel(Array.isArray(item?.qualities) ? item.qualities : []),
+      });
+    }
+  }
   if (!out.length && fallbackHls) {
     const record = series?.seasons?.[String(season)]?.episodes?.[String(episode)];
+    const absolute = absolutize(fallbackHls, pageUrl);
     out.push({
-      url: absolutize(fallbackHls, pageUrl),
+      url: absolute,
+      format: playlistFormatHint(absolute),
       languages: hdplay4uLanguages(Array.isArray(record?.languages) ? record.languages : []),
       quality: qualityLabel(Array.isArray(record?.qualities) ? record.qualities : []),
     });
@@ -216,8 +245,9 @@ function buildStream(entry, base, kind, season, episode) {
   if (!url) return null;
   const languages = entry.languages.length ? entry.languages : [];
   const langLabel = languages.map((code) => LANGUAGE_LABELS[normalizeLanguage(code) || code] || code).filter(Boolean).join('+');
+  const format = entry.format || playlistFormatHint(url.href);
   const stream = {
-    name: streamDisplayName(['HDPlay4u', langLabel, entry.quality, 'HLS']),
+    name: streamDisplayName(['HDPlay4u', langLabel, entry.quality, format || 'HLS']),
     title: [
       langLabel,
       entry.quality,
@@ -227,6 +257,10 @@ function buildStream(entry, base, kind, season, episode) {
     // El CDN compara el Referer con el sitio: sin él responde 302 a google.com.
     behaviorHints: { notWebReady: true, proxyHeaders: { request: { Referer: `${base}/` }, response: {} } },
   };
+  if (format) {
+    stream.format = format;
+    stream.behaviorHints.format = format;
+  }
   if (languages.length) stream.audioLanguage = languages[0];
   return stream;
 }
@@ -282,7 +316,33 @@ async function resolvePage(pageUrl, base, kind, season, episode, opts, deadlineA
   }
 
   const entries = hdplay4uStreams(play, series, kind, season, episode, sealKey, page.url || pageUrl);
-  if (!entries.length) return [];
+  if (entries.length && Array.isArray(opts.trace)) {
+    const desc = entries.slice(0, 3).map((entry) => {
+      try {
+        const u = new URL(entry.url);
+        const segs = u.pathname.split('/').filter(Boolean).slice(0, 2).map((seg) => seg.slice(0, 24)).join('/');
+        return `${u.hostname}/${segs} ext=${/\.[a-z0-9]+$/i.test(u.pathname)} fmt=${entry.format || '-'}`;
+      } catch { return '?'; }
+    }).join(' | ');
+    opts.trace.push(`hdplay4u: ${entries.length} candidatas (${desc})`);
+  }
+  if (!entries.length) {
+    // Último recurso: másteres en claro en el HTML (las variantes /range/ son
+    // las que reproduce el reproductor de la familia play4u).
+    const urls = [...page.text.matchAll(/https?:\/\/[^\s"'<>\\]+?\.m3u8(?:\?[^\s"'<>\\]*)?/gi)]
+      .map((m) => m[0].replace(/&amp;/g, '&'));
+    const ordered = [...urls.filter((u) => /\/range\//i.test(u)), ...urls];
+    const seenFallback = new Set();
+    const streams = [];
+    for (const url of ordered) {
+      if (seenFallback.has(url) || mediaIsTrailer(url, '')) continue;
+      seenFallback.add(url);
+      const stream = buildStream({ url, languages: [], quality: '' }, base, kind, season, episode);
+      if (stream) streams.push(stream);
+      if (streams.length >= 4) break;
+    }
+    return streams;
+  }
 
   entries.sort((a, b) => {
     const rank = (entry) => Math.min(...(entry.languages.length ? entry.languages : ['zz']).map((code) => LANG_PRIORITY[code] ?? 2));

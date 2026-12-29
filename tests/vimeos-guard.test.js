@@ -4,6 +4,7 @@ import {
   extractHostStream,
   isVimeosHost,
   readVimeosGrant,
+  readVimeosStreamResponse,
   parseVimeosPlaybackForm,
 } from '../src/hostextract.js';
 import { latinoDirectStream } from '../src/latino-common.js';
@@ -142,4 +143,100 @@ test('Vimeos: POST → grant → headers → validación HLS con Range', async (
   assert.equal(segmentRequest.init.headers.Range, 'bytes=0-1023');
   assert.ok(authorized(highRequest.init));
   assert.ok(authorized(segmentRequest.init));
+});
+
+/* ------------- formas dic-2026: pgRuntimeGrant, stream_urls, cookies ----- */
+
+const MASTER2 = 'https://p2.vimeos.zip/hls2/pg/02/00015/xyz789_,n,h,.urlset/master.m3u8?pg=tok&s=2';
+
+test('Vimeos: pgRuntimeGrant es la segunda forma de grant', () => {
+  const html = `<script>const CONFIG = {"pgRuntimeGrant": ${JSON.stringify({ credential: CREDENTIAL, url: MASTER2 })}, "other": 1};</script>`;
+  const grant = readVimeosGrant(html, EMBED);
+  assert.equal(grant.url, MASTER2);
+  assert.equal(grant.credential, CREDENTIAL);
+  // CONFIG como literal JS (claves sin comillas): respaldo credential+url.
+  const literal = `<script>CONFIG={pgRuntimeGrant:{credential:"${CREDENTIAL}",url:"${MASTER2}"}};</script>`;
+  const fallback = readVimeosStreamResponse(
+    `<script>window.VIDAPI_CF_STREAM_RESPONSE = ${JSON.stringify({ data: { stream_urls: [MASTER2] } })};</script>${literal}`,
+    EMBED,
+  );
+  assert.equal(fallback.url, MASTER2);
+  assert.equal(fallback.credential, CREDENTIAL);
+});
+
+test('Vimeos: stream_urls sin credencial en la página se entrega sin cabecera XVS', () => {
+  const html = `<script>window.VIDAPI_CF_STREAM_RESPONSE = ${JSON.stringify({ data: { stream_urls: ['https://p3.vimeos.zip/hls2/a/master.m3u8?t=1&s=1&e=1&v=1&srv=s3'] } })};</script>`;
+  const found = readVimeosStreamResponse(html, EMBED);
+  assert.equal(found.format, 'HLS');
+  assert.equal(found.credential, '');
+});
+
+function gateWithCookie() {
+  return new Response(gateHtml(), {
+    status: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'pg_sess=tok123; Path=/; HttpOnly' },
+  });
+}
+
+test('Vimeos: el POST del gate lleva la cookie que dejó el GET', async () => {
+  const calls = [];
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.host === 'vimeos.net' && url.pathname === '/embed-abc123.html') {
+      return init.method === 'POST' ? player() : gateWithCookie();
+    }
+    return html('', 404);
+  };
+  const out = await extractHostStream(EMBED, 'https://vimeus.net/', { fetchImpl, allowVimeosGuard: true });
+  assert.equal(out.url, MASTER);
+  const post = calls.find(({ init }) => init.method === 'POST');
+  assert.equal(post.init.headers.Cookie, 'pg_sess=tok123');
+});
+
+test('Vimeos: un segundo formulario en la respuesta exige otra ronda de POST', async () => {
+  const calls = [];
+  let posts = 0;
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.host === 'vimeos.net' && url.pathname === '/embed-abc123.html') {
+      if (init.method !== 'POST') return gate();
+      posts += 1;
+      return posts === 1 ? gate() : player();
+    }
+    return html('', 404);
+  };
+  const out = await extractHostStream(EMBED, 'https://fanpelis.to/', { fetchImpl, allowVimeosGuard: true });
+  assert.equal(out.url, MASTER);
+  assert.equal(posts, 2);
+});
+
+test('Vimeos: embed anidado en una página intermedia sin formulario', async () => {
+  const inner = 'https://vimeos.net/embed-inner9.html';
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.href === EMBED) return html(`<html><iframe src="${inner}"></iframe></html>`);
+    if (url.href === inner && init.method === 'POST') return html(playerHtml().replaceAll(MASTER, MASTER2));
+    if (url.href === inner) return html(gateHtml().replaceAll('abc123', 'inner9'));
+    return html('', 404);
+  };
+  const out = await extractHostStream(EMBED, 'https://vimeus.net/', { fetchImpl, allowVimeosGuard: true });
+  assert.equal(out.url, MASTER2);
+  assert.equal(out.headers['X-XVS-Playback'], CREDENTIAL);
+});
+
+test('Vimeos: el GET del gate no lleva Referer vimeos.* (el POST respondería vacío)', async () => {
+  const seen = [];
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input));
+    seen.push({ url, init });
+    if (url.host === 'vimeos.net') return init.method === 'POST' ? player() : gate();
+    return html('', 404);
+  };
+  await extractHostStream(EMBED, 'https://vimeos.net/embed-other.html', { fetchImpl, allowVimeosGuard: true });
+  const firstGet = seen.find(({ init }) => init.method !== 'POST');
+  assert.equal(firstGet.init.headers.Referer, undefined);
+  const post = seen.find(({ init }) => init.method === 'POST');
+  assert.equal(post.init.headers.Referer, EMBED);
 });

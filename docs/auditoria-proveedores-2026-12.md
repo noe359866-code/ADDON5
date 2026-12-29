@@ -271,6 +271,39 @@ como el resto. Los inactivos MaxVOD/Ghostflix/Youplex se quedan como están:
 sin adaptador, con la guarda `DISABLED_SOURCE` y el caso de verificación
 «retirado sin red» en `scripts/verify-streams.mjs`.
 
+## 2026-12-29 — «solo MovieMaster y FanPelis entregan» en los latinos
+
+Diagnóstico desde el despliegue (Beamup): de los proveedores latinos solo
+aportaban MovieMaster y FanPelis. No era que los demás estuvieran caídos:
+
+- **Cinemeta solo da el título original** («Fight Club») y los catálogos
+  latinos indexan el localizado («El club de la pelea»). Sin `TMDB_TOKEN`
+  nadie les llevaba el nombre en español, así que su buscador literal no
+  devolvía la ficha o el score la rechazaba. Es el mismo 0 que la pasada
+  de PelisPanda del 2026-12-26 atribuyó a la falta de token.
+- MovieMaster funcionaba porque su buscador (`/api/suggest` de la demo)
+  indexa el título original/la ficha lleva el TMDb; FanPelis, porque ya
+  reintentaba con los alias localizados de Nuvio tras el primer fallo.
+  Cuevana y FlixLatam/PelisPedia también lo hacían; el resto no.
+
+Arreglo: `withLocalizedTitleInfo` en `src/titleinfo.js` (fusiona los
+nombres de Nuvio es-ES **delante** de los de Cinemeta, validando
+IDs/año) y reintento tras el primer fallo en HomeCine, Pelis182,
+PelisPlusHD, RePelis24 y PoseidonHD; la familia WordPress
+(Cine24h/PelisForte/SeriesFlix/PelisFlix) pide el alias desde el inicio
+y prueba 4 variantes en vez de 2. En el motor LaMovie/CineCalidad/
+Hackstore/PelisPanda, `localizedTitleAliases` ya no deja que una
+sugerencia parecida pero inútil tape el alias de Nuvio: ambos se piden
+y se prueban (máx. 3). Regresión en `tests/latino-localizado.test.js`
+con catálogos que solo responden a la consulta en español.
+
+Lo que **no** cambia: con `TMDB_TOKEN` el título en español de TMDB
+llega a la primera y este reintento ni se paga; sin él, el primer pase
+sigue siendo Cinemeta y el alias localizado solo se pide cuando el
+primero no casa. Los 0 de la familia embed69 en IPs de centro de datos
+(retención de `data.stream` del API sunny, §6 de la auditoría embed69)
+son otra causa y no se ven afectados.
+
 ## Pendiente (no tocado aquí)
 
 - **seriesflix**: si vuelve con dominio y rutas conocidas, portar el scraper a
@@ -284,3 +317,91 @@ sin adaptador, con la guarda `DISABLED_SOURCE` y el caso de verificación
   zoryva, moanatv, cinemaos**: el 403 es de su WAF contra IP de centro de datos.
   `pelisplushd.la` devuelve la búsqueda correcta (`/search?s=`) desde una IP
   residencial, así que la URL está bien construida.
+
+## Retirada 2026-12-29: bloqueados/muertos desde datacenter (doctor en vivo)
+
+El doctor del 2026-12-29 (Fight Club `tt0137523` + GoT `tt0944947:1:1`,
+IP de runner de GitHub, parecida a la de Beamup) midió **16/63** y **18/63**
+proveedores aportando. Con ese criterio —cero streams en **ambas** pasadas y
+muro/caída dura del sitio o la API, no solo «sin fuentes»— se retiraron del
+registro, la UI, el manifiesto y el doctor:
+
+| Proveedor | Evidencia del doctor |
+|---|---|
+| homecine | fetch 403 a la raíz en ambas (227/274 ms); raíz en la propuesta de retirada de las dos pasadas |
+| pelisforte | fetch 403 a la raíz en ambas; propuesta de retirada en las dos |
+| primesrc | fetch 403 instantáneo (94/273 ms) a `primesrc.me/api/v1/s` en ambas |
+| superembed | `fetch failed` a `seapi.link` en 20–43 ms en ambas; sonda «sin respuesta» |
+| unlimplay | raíz 444 (conexión cortada) y 1 sola petición en ambas |
+| seriesflix | `fetch failed` a la raíz en ambas (dominio sin respuesta) |
+| pelisflix | fetch 404 a la raíz en ambas («roto 404»: el sitio responde, la ruta no) |
+| seriesmetro | 403 en las páginas de título de ambas, tras localizar la ficha |
+| vidprime | API vidora sin respuesta en ~8 s en ambas (8019/8015 ms) pese a raíz 200 |
+
+Se quedan aunque su raíz dé 403, porque **sí entregaron** en una pasada
+(el propio doctor los marca «bloqueados pero aportando» y no los propone):
+cinemaos (serie: 1 directo; película: >9 s en el doctor, pero su presupuesto
+de producción es 15 s y es opt-in) y sevenmovies (película: 1 directo).
+MoanaTV igual: su API `stream.lfmx.app` da 403, pero el proveedor entregó
+2/5 directos por la otra vía.
+
+Los «sin fuentes directas para este título» con raíz sana (moviebox, vidsrc,
+cinesrc, mapple, framextv, vidfast, candlestream, netmirror, 4khdhub…) **no**
+se retiraron: solo se midieron dos títulos y pueden tener catálogo/extractor
+válido para otros. Quedan bajo vigilancia del doctor.
+
+## Revisión profunda de proveedores en inglés e idiomas de la India (2026-12-29)
+
+Contraste del código contra el doctor `52554975086` (película) y su gemelo de
+serie, y contra implementaciones públicas recientes de los mismos protocolos
+(LumoraPlayer, MediaVanced, KitsuneKode/kunai, Boltsky NETFLIX, Latrixz,
+Snozxyx/Toko, MeriStream). Correcciones aplicadas, todas con tests:
+
+| Proveedor | Defecto encontrado | Corrección |
+|---|---|---|
+| hdplay4u | El origen vivo de la familia es play4u.org (`.tv` redirige la raíz a `.net`); el payload puede traer la URL en `item.video_url` tras el desafío; el tope de nonce (1e6) se quedaba corto | Base play4u.org primero, candidata `video_url`, tope PoW 2e6, rescate de másteres `/range/` en claro |
+| movienerds | `api.movienerds.online` redirige fuera de marca; la familia comparte backend entre frontends | Respaldo a `api.movenerds.space` y `api.vidflix.live` cuando el principal no da filas |
+| framextv | Nunca se llamaba `/api/stream` sin `provider` (la vía por defecto actual) y `/api/providers` ya no se filtraba por categoría | Intento sin provider primero; filtro `status=available` + `category=movie_tv`; parsing defensivo de la lista |
+| mapple | La sesión se pedía a `/api/request-token`, retirado: el reproductor actual usa `/api/ui/session` | Token desde `/api/ui/session` con respaldo al endpoint antiguo; hosters vigentes primero |
+| netmirror | Espejos por defecto muertos y flujo solo-con-token; hoy los netNN.cc responden directos con `type=` | Espejos net79.cc/net27.cc, llamada directa sin token primero y ficha `et` de respaldo; guarda de temporada/episodio servidos |
+| moviebox (+netnaija/m2box/official) | La búsqueda envuelve cada ítem en `{subject}` y se descartaba todo; play/download iban sin el JWT de invitado | Desenvolvimiento `subject`, reintento ante `code!=0`, dominio del reproductor (`media-player/get-domain`), Bearer en play/descarga/detalle, listas `data.hls`, subtítulos por `/subject/caption` |
+| 4khdhub | El primer buscador (WP) «respondía» con la portada y su montón de candidatos agotaba la búsqueda sin llegar a Pingora | Fallthrough entre estrategias: si una vía no puntúa o no da puente, se prueba la siguiente |
+| vidsrc | La cadena actual es otra (iframe → `data-hash` → `/rcp/` → `src:` → `/prorcp/` con `file:` plano o payload cifrado) y los espejos rotan | Cadena nueva completa (descifrador prorcp portado sin eval) conservando la clásica empaquetada; familia de espejos actual |
+| cinesrc | El token de telemetría dejó de venir solo como `json.token` | Extracción defensiva (token/signature/key bajo `data`, texto plano) |
+| vidfast | La route-config también se sirve por GET | Respaldo GET cuando el POST no trae rutas |
+
+Sin cambios de código, con evidencia:
+
+- **candlestream**: su raíz sirve reto anti-bot desde datacenter, pero la API
+  `/api/hdhub-streams` sí entregó en la pasada de serie (1 directo): es
+  retención intermitente por IP, no un defecto de la cadena.
+- **hdhub4u** ya entregaba (4 en película, 1 en serie); se verificó que el
+  motor compartido es correcto y el problema de 4khdhub era el buscador.
+
+El doctor gana una sección «Detalle» con la traza interna de cada proveedor
+vacío: la próxima pasada dirá si queda un defecto de cadena o retención por
+IP sin necesidad de adivinar desde el conteo de peticiones.
+
+### Segunda pasada (doctor `52565501587`, sobre `5f10885`)
+
+La primera tanda dejó la suite verde y Beamup desplegó sin errores, pero el
+doctor siguió dando cero en los mismos proveedores (solo candlestream
+entregó 2 en película, y vimeus confirmó 1+1). La nueva sección «Detalle»
+con trazas permitió dejar de adivinar y encontrar defectos reales:
+
+| Proveedor | Lo que dijo la traza | Corrección |
+|---|---|---|
+| vidsrc | Los espejos que respondían fallaban en silencio: usan la cadena `data-api` (JSON → `CONFIG.api` → `stream_urls`), no implementada | Cadena data-api completa (con descifrado WASM adjunto y firma `generate.php`), espejos en tandas concurrentes y respaldo NXSHA (web.nxsha.app) |
+| moviebox (+adaptadores) | `play` devolvía enlaces que el filtro descartaba todos | El formato declarado cuenta (HLS sin extensión), el Origin de `play` es el dominio del reproductor y la traza clasifica el descarte (aviso/bloqueadas/código) |
+| framextv | `api.framextv.cc` responde `success:false` sin fuentes | Rotación entre backends (.cc → .tech → .xyz → .pro), desenvolver proxy `?url=` y resumen por backend en la traza |
+| vidfast | 404 al pedir los servidores en serie | Los POST al sitio van sin cuerpo (un `{}` JSON da 404) y las cabeceras de ruta se conservan cuando la config viene por GET |
+| 4khdhub | Pingora 403 en las tres consultas | La búsqueda de Pingora manda la cookie `xla=s4t` y `analytics_tag` del día, como el reproductor |
+| cinesrc | Sin token de telemetría, sin más datos | La firma se pide con el Referer del embed y la traza guarda estado/tipo/claves de la respuesta |
+| mapple | Token de sesión sí, token de reproducción no | Dificultad PoW por defecto 18 (no 0) y traza del `playback-init` |
+| movienerds | Primaria redirige fuera de marca; hermanas 403 WAF | Nueva hermana `api.cineruv.website` (mismo contrato `/api/stream`) |
+| hdplay4u | 1 candidata descartada como «página» | Las candidatas de playlist (`/range/`, `/hls/`) se declaran HLS y la traza describe host/ruta/extensión |
+| netmirror | `net79.cc` inalcanzable desde el runner | Sin cambio de código: espejo inalcanzable desde datacenter; el detalle ampliado del doctor dirá qué hacen .ltd/.film |
+
+El doctor amplía su «Detalle» a 12 líneas por proveedor y sondea los
+enlaces nuevos (net27.cc, vidsrc.sbs, web.nxsha.app, api.framextv.tech,
+api.cineruv.website).

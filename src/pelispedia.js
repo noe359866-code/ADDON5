@@ -52,10 +52,11 @@ export function pelispediaBase(opts = {}) {
 }
 
 /**
- * Bases que puede probar el proveedor. Sin configuración se prueban `.mov`
- * (vivo; `.is` da 403 a IPs de centro de datos) y después `.is`; una base
- * concreta (o PELISPEDIA_BASES) limita la resolución a las bases elegidas,
- * útil para despliegues y para las pruebas aisladas.
+ * Bases que puede probar el proveedor. Sin configuración solo se prueba
+ * `.mov`: `.is` responde 403 de WAF a IPs de centro de datos (sonda del
+ * doctor) y quemaba peticiones en cada búsqueda. Una base concreta (o
+ * PELISPEDIA_BASES) limita la resolución a las bases elegidas; una URL
+ * `.is` pegada a mano sí se resuelve en su origen (ver resolvePelisPedia).
  */
 export function pelispediaBases(opts = {}) {
   const configured = opts.pelispediaBases || process.env.PELISPEDIA_BASES;
@@ -68,9 +69,7 @@ export function pelispediaBases(opts = {}) {
   const explicit = opts.pelispediaBase || opts.pelispediaBaseUrl || process.env.PELISPEDIA_BASE;
   if (explicit) return [pelispediaBase(opts)];
   const mov = opts.pelispediaMovBase || process.env.PELISPEDIA_MOV_BASE || PELISPEDIA_MOV_DEFAULT_BASE;
-  // .mov primero: .is responde 403 a IPs de centro de datos (doctor) y .mov
-  // está vivo con la misma estructura.
-  return [pelispediaBase({ ...opts, pelispediaBase: mov }), PELISPEDIA_DEFAULT_BASE];
+  return [pelispediaBase({ ...opts, pelispediaBase: mov })];
 }
 
 function decodeHtml(value) {
@@ -873,7 +872,7 @@ function streamFor(option, result, target, parsed) {
   if (!result?.url || isDownloadUrl(result.url) || isAdUrl(result.url)) return null;
   const stream = latinoDirectStream({
     brand: 'PelisPedia', lang: option.lang, extracted: result,
-    kind: parsed.kind, season: parsed.season, episode: parsed.episode,
+    kind: parsed.kind, season: parsed.season, episode: parsed.episode, allowVimeos: true,
   });
   if (stream?.behaviorHints?.proxyHeaders?.request) {
     const headers = stream.behaviorHints.proxyHeaders.request;
@@ -889,6 +888,7 @@ async function resolvePlayerUrl(rawUrl, referer, option, target, parsed, scoped,
   if (!url || isDownloadUrl(url.href) || isAdUrl(url.href)) return [];
   const extractionOpts = {
     ...scoped,
+    allowVimeosGuard: true,
     hostTimeoutMs: cappedTimeoutMs(scoped.pelispediaHostTimeoutMs || 3000, scoped.deadlineAt),
     hlsMasterTimeoutMs: cappedTimeoutMs(scoped.pelispediaHlsTimeoutMs || 3000, scoped.deadlineAt),
   };
@@ -1072,10 +1072,14 @@ export async function resolvePelisPedia(type, rawId, opts = {}) {
   const bases = pelispediaBases(scoped);
   if (parsed.url) {
     let origin = '';
-    try { origin = new URL(parsed.url).origin; } catch { return []; }
-    if (!bases.some((base) => {
+    let hostname = '';
+    try { const u = new URL(parsed.url); origin = u.origin; hostname = u.hostname.toLowerCase(); } catch { return []; }
+    // Una URL pegada a mano manda sobre las bases por defecto: vale también
+    // para `.is` aunque ya no se busque en ella desde datacenter.
+    const known = bases.some((base) => {
       try { return new URL(base).origin === origin; } catch { return false; }
-    })) return [];
+    }) || PELISPEDIA_HOSTS.has(hostname);
+    if (!known) return [];
     return resolvePelisPediaAtBase(type, rawId, { ...scoped, pelispediaBase: origin });
   }
   // El título se resuelve una sola vez para todas las bases (antes cada

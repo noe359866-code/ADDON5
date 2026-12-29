@@ -206,8 +206,9 @@ async function pingoraSearch(site, info, bases, opts, deadlineAt) {
     url.searchParams.set('highlight_fields', 'none');
     url.searchParams.set('use_cache', 'true');
     url.searchParams.set('page', '1');
+    url.searchParams.set('analytics_tag', new Date().toISOString().slice(0, 10));
     const data = await fetchJson(url.href, {
-      headers: { Referer: `${bases[0]}/`, Accept: 'application/json' },
+      headers: { Cookie: 'xla=s4t', Referer: `${bases[0]}/`, Accept: 'application/json, text/plain, */*' },
       timeoutMs: cappedTimeoutMs(opts.hubTimeoutMs || 7000, deadlineAt),
       fetchImpl: opts.fetchImpl,
       trace: opts.trace,
@@ -263,22 +264,6 @@ async function wpSearch(site, info, bases, opts, deadlineAt) {
     }
   }
   return out;
-}
-
-async function findPosts(site, info, bases, opts, deadlineAt) {
-  const merged = new Map();
-  for (const strategy of site.searchOrder) {
-    if (leftMs(deadlineAt) <= 0) break;
-    const found = strategy === 'pingora'
-      ? await pingoraSearch(site, info, bases, opts, deadlineAt)
-      : await wpSearch(site, info, bases, opts, deadlineAt);
-    for (const candidate of found) {
-      if (!merged.has(candidate.path)) merged.set(candidate.path, candidate);
-    }
-    // El primer buscador que responde manda; el segundo solo es respaldo.
-    if (merged.size) break;
-  }
-  return [...merged.values()];
 }
 
 // ── Resolución ─────────────────────────────────────────────────────────────
@@ -379,19 +364,27 @@ async function resolveHubSite(type, rawId, opts, siteId) {
   };
   if (!info.names.length) return [];
 
-  const candidates = await findPosts(site, info, bases, scoped, deadlineAt);
-  const scored = candidates
-    .map((candidate, index) => ({ candidate, index, score: scoreHubPost(candidate, info, kind, season) }))
-    .filter((row) => row.score > -Infinity)
-    .sort((a, b) => (b.score - a.score) || (a.index - b.index))
-    .slice(0, MAX_POSTS);
-
-  for (const { candidate } of scored) {
+  // Cada buscador en su orden: si sus candidatos no puntúan (el WP puede
+  // devolver la portada) o sus fichas no dan puente, se prueba el siguiente
+  // en vez de rendirse con el primer montón de candidatos.
+  for (const strategy of site.searchOrder) {
     if (leftMs(deadlineAt) <= 0) break;
-    const html = await fetchPost(bases, candidate.path, scoped, deadlineAt);
-    if (!html) continue;
-    const streams = await resolvePostHtml(html, site, kind, season, episode, scoped, deadlineAt);
-    if (streams.length) return streams;
+    const candidates = strategy === 'pingora'
+      ? await pingoraSearch(site, info, bases, scoped, deadlineAt)
+      : await wpSearch(site, info, bases, scoped, deadlineAt);
+    const scored = candidates
+      .map((candidate, index) => ({ candidate, index, score: scoreHubPost(candidate, info, kind, season) }))
+      .filter((row) => row.score > -Infinity)
+      .sort((a, b) => (b.score - a.score) || (a.index - b.index))
+      .slice(0, MAX_POSTS);
+
+    for (const { candidate } of scored) {
+      if (leftMs(deadlineAt) <= 0) break;
+      const html = await fetchPost(bases, candidate.path, scoped, deadlineAt);
+      if (!html) continue;
+      const streams = await resolvePostHtml(html, site, kind, season, episode, scoped, deadlineAt);
+      if (streams.length) return streams;
+    }
   }
   return [];
 }

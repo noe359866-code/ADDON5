@@ -17,5 +17,6 @@ export async function resolveCineCalidad(type, rawId, opts = {}) {
     brand: 'CineCalidad',
     api: cinecalidadApiBase(opts),
     timeoutOpt: 'cinecalidadTimeoutMs',
+    allowVimeosGuard: true,
   });
 }

@@ -23,7 +23,7 @@ import { fetchText, USER_AGENT } from './http.js';
 import { extractHostStream, hostLabelOf } from './hostextract.js';
 import { byseEmbedUrl, extractByse, isByseHost } from './byse.js';
 import { parsePrefixedId } from './genericids.js';
-import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
+import { getTitleInfo, getTitleInfoByTmdb, normalizeName, withLocalizedTitleInfo } from './titleinfo.js';
 import { cappedTimeoutMs, dedupeStreams, fetchJson, leftMs, providerDeadlineAt, streamDisplayName, streamOf } from './provider-common.js';
 
 export const VESTROIAKR_DEFAULT_BASE = 'https://vestroiakr.blogspot.com';
@@ -190,11 +190,11 @@ async function wantedTitles(kind, rawId, opts) {
   if (!parsed) return null;
   if (parsed.imdbId) {
     const info = await getTitleInfo(parsed.imdbId, kind, opts);
-    if (info) return { titles: info.names.filter(Boolean), year: info.year };
+    if (info) return { titles: info.names.filter(Boolean), year: info.year, info };
   }
   if (parsed.tmdbId) {
     const info = await getTitleInfoByTmdb(parsed.tmdbId, kind, opts);
-    if (info) return { titles: info.names.filter(Boolean), year: info.year };
+    if (info) return { titles: info.names.filter(Boolean), year: info.year, info };
   }
   if (parsed.slug) return { titles: [parsed.slug.replace(/[-_]+/g, ' ')], year: undefined };
   return null;
@@ -225,10 +225,33 @@ async function postFor(kind, rawId, opts) {
   }
   const wanted = await wantedTitles(kind, raw, opts);
   if (!wanted || !wanted.titles.length) return null;
-  for (const title of wanted.titles.slice(0, 2)) {
-    const results = await vestroiakrSearch(title, opts);
-    const best = pickVestroiakrPost(results, { title, year: wanted.year });
-    if (best) return { url: best.url, content: best.content || '' };
+  const searchTitles = async (titles, year) => {
+    for (const title of titles.slice(0, 3)) {
+      const results = await vestroiakrSearch(title, opts);
+      const best = pickVestroiakrPost(results, { title, year });
+      if (best) return { url: best.url, content: best.content || '' };
+    }
+    return null;
+  };
+  const found = await searchTitles(wanted.titles, wanted.year);
+  if (found) return found;
+  // Los posts están en polaco («Kevin sam w domu») y Cinemeta solo da el
+  // título internacional: si el post no nombra ese título, la prueba del
+  // texto tampoco lo acepta. Reintento con el título polaco de TMDB/Nuvio
+  // (titleLanguage pl-PL), que pasa a ser el título principal al puntuar.
+  if (wanted.info) {
+    const localized = await withLocalizedTitleInfo(wanted.info, kind, {
+      ...opts,
+      titleLanguage: 'pl-PL',
+      deadlineAt: providerDeadlineAt(opts, DEFAULT_TIMEOUT),
+    }).catch(() => null);
+    if (localized && localized !== wanted.info) {
+      const tried = new Set(wanted.titles.map((title) => normalizeName(title)));
+      const fresh = (localized.names || []).filter((title) => !tried.has(normalizeName(title)));
+      if (fresh.length) {
+        return searchTitles(fresh, localized.year || wanted.year);
+      }
+    }
   }
   return null;
 }

@@ -1,4 +1,5 @@
-// NetMirror (netmirror.ltd / netmirror.film) — puente TMDb del reproductor.
+// NetMirror (net79.cc / net27.cc y los clásicos netmirror.ltd / .film) —
+// puente TMDb del reproductor.
 //
 // NetMirror no tiene catálogo por IMDb ni por slug público: su reproductor
 // pide el título a su propia API por TMDb y recibe los MP4/HLS directos.
@@ -11,8 +12,9 @@
 //   3. Se entregan únicamente los medios directos (MP4/HLS/…): nunca una
 //      página, un embed ni un enlace de reproductor.
 //
-// Los dos dominios de la familia son intercambiables (espejos): si uno no
-// contesta, se prueba el otro. El CDN firmado exige Referer —el del propio
+// La familia rota de dominios: hoy mandan los espejos netNN.cc, que
+// contestan sin token; los .ltd/.film clásicos piden el `et` de la ficha.
+// Si uno no contesta, se prueba el siguiente. El CDN firmado exige Referer —el del propio
 // sitio para sus rutas `/api/proxy/…`, el de su reproductor público
 // (`videodownloader.site`) para los enlaces externos—, así que cada stream
 // sale con `proxyHeaders` y `notWebReady` cuando toca.
@@ -33,13 +35,13 @@ const MAX_HOSTS = 4;
 const MAX_STREAMS = 8;
 const MAX_SUBTITLES = 16;
 
-/** Los dos dominios pedidos; se prueban en este orden. */
-export const NETMIRROR_DEFAULT_HOSTS = ['https://netmirror.ltd', 'https://netmirror.film'];
+/** Espejos en orden de intento: primero los alcanzables con flujo de token (.ltd/.film) y detrás los netNN.cc directos. */
+export const NETMIRROR_DEFAULT_HOSTS = ['https://netmirror.ltd', 'https://netmirror.film', 'https://net79.cc', 'https://net27.cc'];
 /** Referer que su reproductor manda a los enlaces firmados externos. */
 export const NETMIRROR_DEFAULT_REFERER = 'https://videodownloader.site/';
 
-const SITE_HOST = /^(?:www\.)?netmirror\.(?:ltd|film)$/i;
-const SITE_URL = /^https?:\/\/(?:www\.)?netmirror\.(?:ltd|film)\/(?:watch-tmdb|api\/embed-tmdb|embed)\/(\d{1,10})(?:[/?#]|$)/i;
+const SITE_HOST = /^(?:(?:www\.)?netmirror\.(?:ltd|film)|net\d+\.cc)$/i;
+const SITE_URL = /^https?:\/\/(?:(?:www\.)?netmirror\.(?:ltd|film)|net\d+\.cc)\/(?:watch-tmdb|api\/embed-tmdb|embed)\/(\d{1,10})(?:[/?#]|$)/i;
 
 function cleanHost(value) {
   const text = String(value ?? '').trim();
@@ -172,14 +174,13 @@ export function netmirrorWatchUrl(base, target) {
 /** Endpoint JSON del reproductor. */
 export function netmirrorEmbedUrl(base, target, token = '') {
   const params = new URLSearchParams();
+  params.set('type', target.kind === 'series' ? 'tv' : 'movie');
   if (target.kind === 'series') {
-    params.set('type', 'tv');
     params.set('se', String(target.season ?? 1));
     params.set('ep', String(target.episode ?? 1));
   }
   if (token) params.set('et', token);
-  const query = params.toString();
-  return `${base}/api/embed-tmdb/${target.tmdbId}${query ? `?${query}` : ''}`;
+  return `${base}/api/embed-tmdb/${target.tmdbId}?${params.toString()}`;
 }
 
 /** Token efímero del reproductor (`data-et="…"`), '' si no está. */
@@ -302,26 +303,41 @@ async function resolveOnHost(base, target, opts, deadlineAt) {
     fetchImpl: opts.fetchImpl,
     trace: opts.trace,
   });
-  // 1) Token del reproductor. Si la ficha no lo trae se llama igual a la
-  // API: los espejos antiguos contestan sin `et`.
-  let token = '';
-  if (leftMs(deadlineAt) > 400) {
-    const html = await fetchPage(netmirrorWatchUrl(base, target), request());
-    token = netmirrorToken(html);
-    if (!token && Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} sin token de reproductor`);
+  const attempt = async (token) => {
+    const payload = await fetchJson(netmirrorEmbedUrl(base, target, token), request());
+    if (!payload || typeof payload !== 'object') {
+      if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} sin JSON del título`);
+      return [];
+    }
+    if (payload.ok === false || (payload.code != null && Number(payload.code) !== 0 && Number(payload.code) !== 200)) {
+      if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} respondió ${payload.code ?? 'error'}`);
+      return [];
+    }
+    // La API declara la temporada/episodio servidos: si no son los pedidos,
+    // esas fuentes no son de este episodio.
+    if (target.kind === 'series') {
+      const servedSeason = Number(payload.currentSeason);
+      const servedEpisode = Number(payload.currentEpisode);
+      if ((Number.isInteger(servedSeason) && servedSeason !== Number(target.season))
+        || (Number.isInteger(servedEpisode) && servedEpisode !== Number(target.episode))) {
+        if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} sirvió S${payload.currentSeason}E${payload.currentEpisode}, no S${target.season}E${target.episode}`);
+        return [];
+      }
+    }
+    return netmirrorStreams(payload, { base, target, referer: netmirrorReferer(opts), trace: opts.trace });
+  };
+
+  // 1) Llamada directa sin token: así contestan hoy los espejos netNN.cc.
+  let streams = await attempt('');
+  if (streams.length || leftMs(deadlineAt) <= 400) return streams;
+  // 2) Ficha del reproductor → token `et` → reintento (espejos clásicos).
+  const html = await fetchPage(netmirrorWatchUrl(base, target), request());
+  const token = netmirrorToken(html);
+  if (!token) {
+    if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} sin token de reproductor`);
+    return streams;
   }
-  if (leftMs(deadlineAt) <= 200) return [];
-  // 2) API del título.
-  const payload = await fetchJson(netmirrorEmbedUrl(base, target, token), request());
-  if (!payload || typeof payload !== 'object') {
-    if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} sin JSON del título`);
-    return [];
-  }
-  if (payload.ok === false || (payload.code != null && Number(payload.code) !== 0 && Number(payload.code) !== 200)) {
-    if (Array.isArray(opts.trace)) opts.trace.push(`netmirror: ${base} respondió ${payload.code ?? 'error'}`);
-    return [];
-  }
-  return netmirrorStreams(payload, { base, target, referer: netmirrorReferer(opts), trace: opts.trace });
+  return attempt(token);
 }
 
 /**

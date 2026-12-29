@@ -195,18 +195,18 @@ test('el manifiesto es Raptor v1.2.0 y anuncia los dominios nuevos', async () =>
   ]) {
     assert.ok(manifest.idPrefixes.includes(prefix), prefix);
   }
-  // CineSrc y Unlimplay volvieron con extractores directos.
-  for (const back of ['cinesrc:', 'unlimplay:']) {
+  // CineSrc volvió con extractor directo (Unlimplay se retiró en 2026-12-29).
+  for (const back of ['cinesrc:']) {
     assert.ok(manifest.idPrefixes.includes(back), back);
   }
 });
 
-// ——— CineSrc y Unlimplay: extractores directos registrados. Sin
+// ——— CineSrc: extractor directo registrado. Sin
 // red no sale directo y no entregan nada (nunca el embed externo). ———
 
-test('CineSrc y Unlimplay sin red no entregan nada (embeds prohibidos)', async () => {
+test('CineSrc sin red no entrega nada (embeds prohibidos)', async () => {
   const sinRed = async () => { throw new Error('sin red'); };
-  for (const name of ['cinesrc', 'unlimplay']) {
+  for (const name of ['cinesrc']) {
     assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
     assert.deepEqual(await resolveStreams('movie', 'tmdb:278', { providers: [name], fetchImpl: sinRed }), [], name);
     assert.deepEqual(await resolveStreams('series', `${name}:1399:1:2`, { providers: [name], fetchImpl: sinRed }), [], name);

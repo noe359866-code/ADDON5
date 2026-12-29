@@ -95,7 +95,7 @@ test('flujo completo: Cinemeta → búsqueda firmada → play con Referer del CD
   assert.ok(play.url.includes('se=0'), play.url);
   assert.ok(play.url.includes('ep=0'), play.url);
   assert.ok(play.url.includes(`detailPath=${encodeURIComponent('the-matrix-Ah5Nrwl7o')}`), play.url);
-  assert.equal(play.options.headers.Referer, `${SITE}/play/the-matrix-Ah5Nrwl7o`);
+  assert.equal(play.options.headers.Referer, `${API}/spa/videoPlayPage/movies/the-matrix-Ah5Nrwl7o?id=123&type=/movie/detail&detailSe=0&detailEp=0&lang=en`);
 
   assert.deepEqual(streams.map((s) => s.name), ['MovieBox · 1080p', 'MovieBox · 360p'], 'calidades descendentes, sin vipLocked');
   assert.equal(streams[0].title, 'The Matrix · 1080p');
@@ -103,6 +103,18 @@ test('flujo completo: Cinemeta → búsqueda firmada → play con Referer del CD
   assert.equal(streams[0].behaviorHints.bingeGroup, 'moviebox');
   assert.equal(streams[0].behaviorHints.videoSize, 900000000);
   assert.deepEqual(trace, ['moviebox: 2 streams']);
+});
+
+test('play: máster HLS sin extensión entra por el formato declarado', async () => {
+  resetMovieBoxAuth();
+  const { fetchImpl } = router(baseRoutes({
+    'subject/play': { data: {
+      hls: [{ id: 'cap1', format: 'HLS', url: 'https://cdn.mb.example/hls/master-sin-extension' }],
+    } },
+  }));
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.match(streams[0].name, /HLS/, 'el HLS declarado se entrega y se etiqueta');
 });
 
 test('play sin cuota → respaldo subject/download por el proxy del sitio', async () => {
@@ -215,7 +227,7 @@ test('URL del sitio: detailPath directo sin búsqueda (detalle para subjectId)',
 
   const streams = await resolveMovieBox('movie', 'https://movieboxonline.net/movies/the-body-swzRnJ8bb14', { fetchImpl });
 
-  assert.ok(!calls.some((c) => c.url.includes('search')), 'sin búsqueda');
+  assert.ok(!calls.some((c) => c.url.endsWith('/subject/search')), 'sin búsqueda');
   assert.ok(!calls.some((c) => c.url.includes('cinemeta')), 'sin cinemeta');
   const detail = calls.find((c) => c.url.includes('wefeed-h5api-bff/detail'));
   assert.ok(detail.url.includes('detailPath=the-body-swzRnJ8bb14'), detail.url);
@@ -290,4 +302,18 @@ test('bases configurables y fan-out con MovieBox', async () => {
   });
   assert.ok(calls.some((c) => c.url.includes('h5-api.aoneroom.com')), 'MovieBox consultado');
   assert.equal(streams.filter((s) => s.url === 'https://cdn.mb.example/fanout.mp4').length, 1);
+});
+
+test('la búsqueda envuelve en subject; play trae hls y caption con id', async () => {
+  resetMovieBoxAuth();
+  const { calls, fetchImpl } = router(baseRoutes({
+    'subject/search': { data: { items: [{ subject: MATRIX_ITEM }] } },
+    'subject/play': { data: { streams: [], hls: [{ id: 'stream-9', format: 'HLS', url: 'https://cdn.mb.example/m.m3u8' }] } },
+    'subject/caption': { data: { captions: [{ url: 'https://subs.example/en.vtt', language: 'en', name: 'English' }] } },
+  }));
+  const streams = await resolveMovieBox('movie', 'tt0133093', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.equal(streams[0].url, 'https://cdn.mb.example/m.m3u8');
+  assert.equal(streams[0].subtitles?.[0]?.url, 'https://subs.example/en.vtt');
+  assert.ok(calls.some((c) => c.url.includes('/subject/caption?') && c.url.includes('id=stream-9')), calls.map((c) => c.url).join(' | '));
 });

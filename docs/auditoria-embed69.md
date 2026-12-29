@@ -129,6 +129,18 @@ esta familia aunque el código sea correcto, y la verificación real solo puede
 hacerse desde una IP residencial (el player sí carga en navegador). La lógica
 queda certificada con fixtures (`tests/sunny-embed.test.js`).
 
+El 2026-12-29 se probó en vivo reintentar la API sunny a través del lector
+web (r.jina.ai, el mismo de CinemaOS) cuando la directa retiene: el doctor
+`52554975086` lo ejecutó (EntrePeliculas/MegaDede suben de 18 a 22
+peticiones) y siguió en cero — el lector también sale retenido desde
+datacenter —, así que el reintento quedó como **opt-in** (`sunnyReaderBase`
+o `cinemaosReaderBase` no vacía; sin base no se reintenta) para no quemar
+presupuesto por defecto. En la misma pasada, la sonda de enlaces confirmó
+que `pelispedia.is` es un muro 403 de WAF (raíz incluida) mientras
+`pelispedia.mov` responde 200: `.is` salió de las bases por defecto de
+PelisPedia (sigue valiendo por `PELISPEDIA_BASES` o si se pega una URL
+`.is` a mano), aunque su búsqueda tampoco llega a ficha desde datacenter.
+
 ### 7. PelisPedia `.mov` estrenó plantilla (corregido)
 
 La base `.mov` cambió de tema: `/?s=` devuelve la home, las fichas llevan
@@ -154,6 +166,40 @@ iframe `/vidurl/<imdb>/` del propio origen, sin etiquetas de idioma cerca
   nombres localizados (Nuvio) solo corre tras un fallo de búsqueda y
   `getTitleInfo` cachea la variante localizada aparte de la primaria.
 
+### 8. Comparativa con implementaciones recientes (dic-2026) y huecos cerrados
+
+Se compararon 9 repos activos entre oct y dic-2026 (`xuper-plugin/kino-plugin-embed69`,
+`Kinoraaa/Kinora`, `epmyas2022/liss-tv`, `dariorea/drmovies`, `Anonimo-00/MiPlugin`,
+`Kraptor123/Cs-Karma`, `ticolibre/NuvioLatam`, `HnDK0/external-sources`,
+`nrahmouni/Naimpelis`). Consenso verificado en todos: mirrors `/vidurl/` o
+`embed69.org/f/<imdb>[-SxEE]`, `dataLink` cifrado AES-256-CBC con clave
+`SHA256(LINK_CHALLENGE+LINK_SALT)` (IV = primeros 16 bytes), respaldo PoW legacy
+(`POW_CHALLENGE/DIFFICULTY/SALT`) y reto Anubis en el borde. Sobre esa base, huecos
+que nosotros no cubríamos y ya están cerrados:
+
+- **Formato plano sin cifrar (desde 2026-12-07):** `embed69.org/f/` sirve los
+  servidores como `<li data-url data-lang="0|2">` en claro (HnDK0, Anonimo-00).
+  `collectEmbed69PlainEmbeds` lo lee cuando no hay `dataLink`: `0`→Latino,
+  `2`→Subtitulado (descartado, como en el payload cifrado), `data-download="1"`
+  fuera, sin duplicados.
+- **Referer socio para embed69.org:** solo contesta a peticiones de
+  `sololatino.net` (xuper, Kinora). `embed69RefererOf` devuelve ese referer para
+  hosts `embed69.*` y el origen propio para el resto de espejos.
+- **Carrera de espejos StreamWish:** el mismo `/e/<id>` vive en ~20 dominios y
+  varios siguen sirviendo el packer clásico mientras el principal ya migró al
+  shell sunny (Kinora/liss-tv). `extractStreamWishLegacy` corre en paralelo
+  sobre el host dado + espejos (`vibuxer`/`audinifer` primero) y devuelve el
+  primer medio en orden de lista.
+- **Espejos VidHide:** si el host dado cae, se prueba la familia
+  (`vidhidepro`, `filelions.*`, `morencius`, …) en paralelo.
+- **Extractores nuevos:** Vidara/oafsuwb (`POST /api/stream {filecode, device}`,
+  liss-tv + Kinora) y Dropload/Supervideo (packer clásico, gemelos liss-tv).
+  Además `mediaFromHtml` acepta `file:"…"` pelado, la forma habitual tras
+  desempaquetar JWPlayer sin llaves.
+- Lo que **no** se copió: resolución por TLS impersonado/proxy residencial
+  (Kinora/Naimpelis) — fuera del modelo de despliegue; y el sondeo HLS de salud
+  de liss-tv (su pipeline ya valida con `formatOf`/`publicUrl`).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Uso |
@@ -163,7 +209,7 @@ iframe `/vidurl/<imdb>/` del propio origen, sin etiquetas de idioma cerca
 | `MEGADEDE_BASE` | `https://megadede.mobi` | primera base del proveedor |
 | `MEGADEDE_HOSTS` | — | espejos separados por coma |
 | `EMBED69_BASE` | `https://embed69.org` | rail `/f/<imdb>/` de último recurso |
-| `EMBED69_REFERER` | origen de la página | override del `Referer` |
+| `EMBED69_REFERER` | socio (`sololatino.net`) en `embed69.*`, origen en el resto | override del `Referer` |
 
 ## Cómo verificarlo en vivo
 

@@ -31,7 +31,7 @@ los sitios.
 | Uqload | `uqload.*` | `/embed-<id>.html` → `sources:[{file}]` |
 | Fastream | `fastream.*` | `/embed-<id>` → packed `file:` |
 | Nupload | `nupload.*` | lista de números ofuscados → URL + `?s=<sesz>` |
-| Vimeos | `vimeos.*` | guard `#playback` → `X-XVS-Playback` (solo si el proveedor lo permite) |
+| Vimeos | `vimeos.*` | guard `#playback` (POST con cookies de sesión, hasta 3 rondas) → grant `XVSPlaybackGuard.create` o `CONFIG.pgRuntimeGrant`/`VIDAPI_CF_STREAM_RESPONSE` → `X-XVS-Playback`; embed anidado y packer legado de respaldo (guard solo si el proveedor lo permite) |
 
 ## Cómo se resuelve un host nuevo
 

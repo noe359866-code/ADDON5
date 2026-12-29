@@ -20,7 +20,7 @@ import { isDownloadEmbed } from './latino-common.js';
 import { getTitleInfo, getTitleInfoByTmdb, normalizeName } from './titleinfo.js';
 import { parsePrefixedId } from './genericids.js';
 import { normalizeLanguage } from './languages.js';
-import { cappedTimeoutMs, heightLabel, leftMs, pathFormat, plain, providerDeadlineAt, publicUrl, formatOf, streamDisplayName } from './provider-common.js';
+import { cappedTimeoutMs, heightLabel, leftMs, pathFormat, plain, providerDeadlineAt, publicUrl, formatOf, extractedProxyHeaders, streamDisplayName } from './provider-common.js';
 
 const MAX_EXTRACTS = 8;
 const MAX_STREAMS = 12;
@@ -213,6 +213,69 @@ export function isEmbed69Download(url, servername) {
   return isDownloadEmbed(servername, url);
 }
 
+// Formato plano sin cifrar que embed69.org sirve desde 2026-12-07 (documentado
+// por HnDK0/external-sources y Anonimo-00/MiPlugin): cuando la página no trae
+// `dataLink`, la lista de servidores viene en claro como
+// `<li data-url="…" data-lang="0|2" [data-download="1"]><span>Server</span></li>`.
+// data-lang: "0" = Latino, "2" = Subtítulos; sin data-lang el idioma que declare
+// el texto del item o, en su defecto, Latino (los espejos /vidurl/ conservan el
+// formato cifrado, así que esto cubre la ruta /f/ de embed69.org).
+const EMBED69_PLAIN_LANG = new Map([
+  ['0', 'Latino'],
+  ['lat', 'Latino'],
+  ['latino', 'Latino'],
+  ['spanish', 'Castellano'],
+  ['castellano', 'Castellano'],
+  ['espanol', 'Castellano'],
+  ['español', 'Castellano'],
+  ['2', 'Subtitulado'],
+  ['sub', 'Subtitulado'],
+  ['subtitulado', 'Subtitulado'],
+]);
+
+function embed69PlainLang(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key) return null;
+  if (EMBED69_PLAIN_LANG.has(key)) return EMBED69_PLAIN_LANG.get(key);
+  if (/\bsub\b|subtitul/.test(key)) return 'Subtitulado';
+  if (/\b(latino|lat)\b/.test(key)) return 'Latino';
+  if (/\b(castellano|espanol|español|spanish|cast)\b/.test(key)) return 'Castellano';
+  return null;
+}
+
+/** Formato plano `<li data-url>`: [{url, lang, server}] sin repetir. */
+export function collectEmbed69PlainEmbeds(html, baseUrl = '') {
+  const text = String(html || '');
+  if (!text.includes('data-url')) return [];
+  const embeds = [];
+  const seen = new Set();
+  const itemRe = /<li\b[^>]*\bdata-url\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)(?:<\/li>|(?=<li\b))/gi;
+  for (const match of text.matchAll(itemRe)) {
+    const tag = match[0].slice(0, match[0].indexOf('>') + 1);
+    if (/\bdata-download\s*=\s*(?:"1"|'1'|1\b)/i.test(tag)) continue;
+    const langMatch = tag.match(/\bdata-lang\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const rawUrl = String(match[1] ?? match[2] ?? '').replace(/&amp;/gi, '&').trim();
+    if (!rawUrl) continue;
+    const inner = match[3] || '';
+    const span = inner.match(/<span\b[^>]*>([\s\S]*?)<\/span>/i);
+    const label = plain(span ? span[1].replace(/<[^>]+>/g, ' ') : inner.replace(/<[^>]+>/g, ' ')) || 'Servidor';
+    const lang = embed69PlainLang(langMatch?.[1] ?? langMatch?.[2])
+      || embed69PlainLang(label)
+      || embed69Language(label)
+      || 'Latino';
+    let url;
+    try {
+      url = new URL(rawUrl.replace(/\\\//g, '/'), baseUrl || undefined).href;
+    } catch {
+      continue;
+    }
+    if (!/^https?:\/\//i.test(url) || lang === 'Subtitulado' || isEmbed69Download(url, label) || seen.has(url)) continue;
+    seen.add(url);
+    embeds.push({ url, lang, server: label });
+  }
+  return embeds;
+}
+
 /** Embeds utilizables del payload: [{url, lang, server}] sin repetir. */
 export function collectEmbed69Embeds(items, key) {
   const tasks = [];
@@ -281,9 +344,8 @@ function directStream(brand, task, extracted, kind, season, episode) {
     url: extracted.url,
     behaviorHints: { notWebReady: true },
   };
-  if (extracted.referer) {
-    stream.behaviorHints.proxyHeaders = { request: { Referer: extracted.referer } };
-  }
+  const proxyHeaders = extractedProxyHeaders(extracted);
+  if (proxyHeaders) stream.behaviorHints.proxyHeaders = { request: proxyHeaders };
   const languageCode = normalizeLanguage(task.lang);
   if (languageCode) stream.audioLanguage = languageCode;
   return stream;
@@ -294,9 +356,14 @@ export function embed69RefererOf(opts = {}, pageUrl = '') {
   const explicit = String(opts.embed69Referer || process.env.EMBED69_REFERER || '').trim();
   if (explicit) return explicit;
   try {
-    // Sin Referer explícito se usa el origen de la propia página: el antiguo
-    // `sololatino.net` fijo venía del port y no pintaba nada en estos sitios.
-    return `${new URL(String(pageUrl)).origin}/`;
+    const origin = new URL(String(pageUrl)).origin;
+    // embed69.org solo contesta a peticiones de su socio (sololatino.net):
+    // patrón documentado en xuper-plugin/kino-plugin-embed69 y Kinora.
+    if (/(^|\.)embed69\.(org|moe|com|net)$/i.test(new URL(origin).hostname)) {
+      return 'https://sololatino.net/';
+    }
+    // El resto de espejos: el origen de la propia página.
+    return `${origin}/`;
   } catch {
     return '';
   }
@@ -316,15 +383,18 @@ export async function resolveEmbed69Page(pageUrl, brand, kind, season, episode, 
   if (!Number.isNaN(difficulty) && difficulty > EMBED69_MAX_POW_DIFFICULTY) return [];
   const key = deriveEmbed69Key(page.text, deadlineAt);
   const raw = extractEmbed69Payload(page.text);
-  if (!raw) {
-    if (Array.isArray(scoped.trace)) {
-      scoped.trace.push(`embed69: ${brand} sin payload dataLink (Anubis o cambio de plantilla)`);
-    }
-    return [];
+  // Formato plano (embed69.org /f/ desde 2026-12-07): sin dataLink, la lista
+  // de servidores viene en claro como <li data-url>. Si no hay payload cifrado
+  // se intenta esta lectura antes de darse por vencido.
+  let tasks;
+  if (raw) {
+    const items = Array.isArray(raw) ? raw : Object.values(raw);
+    tasks = collectEmbed69Embeds(items, key);
+  } else {
+    tasks = collectEmbed69PlainEmbeds(page.text, pageUrl);
   }
-  const items = Array.isArray(raw) ? raw : Object.values(raw);
-  const tasks = balanceEmbed69Tasks(
-    collectEmbed69Embeds(items, key).sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3)),
+  tasks = balanceEmbed69Tasks(
+    tasks.sort((a, b) => (LANG_PRIORITY[a.lang] ?? 3) - (LANG_PRIORITY[b.lang] ?? 3)),
   );
   if (!tasks.length) {
     if (Array.isArray(scoped.trace)) scoped.trace.push(`embed69: ${brand} payload sin enlaces Latino/Castellano`);

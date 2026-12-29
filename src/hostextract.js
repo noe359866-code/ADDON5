@@ -7,7 +7,7 @@
 // Contrato: cada extractor devuelve { url, label, height?, referer } o null
 // y nunca lanza. Los tests mockean `fetchImpl`, así que el desempaquetado y
 // la decodificación quedan cubiertos sin red.
-import { decodeEntities, fetchText, postForm, USER_AGENT } from './http.js';
+import { decodeEntities, fetchText, postForm, postJson, USER_AGENT } from './http.js';
 import { formatOf, hlsInfo, publicUrl } from './provider-common.js';
 import { parseAttrs } from './htmlscan.js';
 
@@ -332,36 +332,72 @@ function validPlaybackCredential(value) {
   return /^[A-Za-z0-9._~-]{16,256}$/.test(credential) ? credential : '';
 }
 
-/** Lee el objeto JSON de XVSPlaybackGuard.create, sin evaluar JavaScript. */
+/** Objeto JSON balanceado tras un marcador, sin evaluar JavaScript. */
+function readBalancedJsonAfter(text, markerRe) {
+  const marker = markerRe.exec(text);
+  if (!marker) return null;
+  const start = text.indexOf('{', marker.index + marker[0].length);
+  if (start < 0) return null;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = start; i < text.length && i < start + 65536; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quoted = false;
+      continue;
+    }
+    if (ch === '"') quoted = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}' && --depth === 0) {
+      try { return JSON.parse(text.slice(start, i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function vimeosGrantFromPayload(payload, pageUrl) {
+  const credential = validPlaybackCredential(payload?.credential);
+  const media = vimeosMedia(payload?.url, pageUrl);
+  return credential && media ? { ...media, credential } : null;
+}
+
+/**
+ * Grant en sus dos formas actuales (dic-2026, latinuvio-V2/Anonimo-00/Pelicuals):
+ * `XVSPlaybackGuard.create({credential,url})` en la respuesta al POST y
+ * `CONFIG.pgRuntimeGrant = {credential,url}` en las páginas `?cf=`. Si el
+ * objeto no es JSON limpio (CONFIG como literal JS), respaldo por regex a la
+ * credencial hex64 + URL .m3u8 emparejados, como hace latinuvio.
+ */
 export function readVimeosGrant(html, pageUrl) {
   const text = String(html || '');
-  const marker = /XVSPlaybackGuard\s*\.\s*create\s*\(/gi;
-  let match;
-  while ((match = marker.exec(text)) !== null) {
-    const start = text.indexOf('{', marker.lastIndex);
-    if (start < 0 || start - marker.lastIndex > 128) continue;
-    let depth = 0;
-    let quoted = false;
-    let escaped = false;
-    let end = -1;
-    for (let i = start; i < text.length && i < start + 32768; i += 1) {
-      const ch = text[i];
-      if (quoted) {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if (ch === '"') quoted = false;
-        continue;
-      }
-      if (ch === '"') quoted = true;
-      else if (ch === '{') depth += 1;
-      else if (ch === '}' && --depth === 0) { end = i; break; }
-    }
-    if (end < 0) continue;
-    let payload;
-    try { payload = JSON.parse(text.slice(start, end + 1)); } catch { continue; }
-    const credential = validPlaybackCredential(payload?.credential);
-    const media = vimeosMedia(payload?.url, pageUrl);
-    if (credential && media) return { ...media, credential };
+  const fromObject = vimeosGrantFromPayload(readBalancedJsonAfter(text, /XVSPlaybackGuard\s*\.\s*create\s*\(/i), pageUrl)
+    || vimeosGrantFromPayload(readBalancedJsonAfter(text, /pgRuntimeGrant\b/i), pageUrl);
+  if (fromObject) return fromObject;
+  const credential = validPlaybackCredential(text.match(/"?credential"?\s*:\s*"([0-9a-f]{64})"/i)?.[1]);
+  const media = credential ? vimeosMedia(text.match(/"?url"?\s*:\s*"(https?:[^"]+\.m3u8[^"]*)"/i)?.[1], pageUrl) : null;
+  return credential && media ? { ...media, credential } : null;
+}
+
+/**
+ * Forma alternativa `window.VIDAPI_CF_STREAM_RESPONSE = {data:{stream_urls:[…]}}`
+ * (Anonimo-00, latinuvio): la URL sale de la lista y la credencial del
+ * pgRuntimeGrant de la misma página.
+ */
+export function readVimeosStreamResponse(html, pageUrl) {
+  const text = String(html || '');
+  const payload = readBalancedJsonAfter(text, /VIDAPI_CF_STREAM_RESPONSE\b/i);
+  const list = Array.isArray(payload?.data?.stream_urls) ? payload.data.stream_urls
+    : Array.isArray(payload?.stream_urls) ? payload.stream_urls : null;
+  if (!list) return null;
+  for (const entry of list) {
+    const media = vimeosMedia(entry, pageUrl);
+    if (!media) continue;
+    const credential = readVimeosGrant(text, pageUrl)?.credential
+      || validPlaybackCredential(text.match(/"?credential"?\s*:\s*"([0-9a-f]{64})"/i)?.[1]);
+    return { ...media, credential };
   }
   return null;
 }
@@ -397,15 +433,40 @@ export function parseVimeosPlaybackForm(html, pageUrl) {
   return null;
 }
 
+// El POST del gate va con las cookies que dejó el GET (Anonimo-00/Kinora usan
+// sesión persistente): sin ellas el servidor puede devolver la página vacía.
+function vimeosCookiePairs(headers) {
+  let raw = [];
+  try { raw = typeof headers?.getSetCookie === 'function' ? headers.getSetCookie() : []; } catch { raw = []; }
+  if (!raw.length) {
+    const single = headers?.get?.('set-cookie');
+    if (single) raw = [single];
+  }
+  const pairs = [];
+  for (const entry of raw) {
+    const pair = String(entry).split(';')[0].trim();
+    if (/^[^=;\s]+=[^;]*$/.test(pair)) pairs.push(pair);
+  }
+  return pairs;
+}
+
+function mergeCookiePairs(base, extra) {
+  const byName = new Map();
+  for (const pair of [...base, ...extra]) byName.set(pair.split('=')[0], pair);
+  return [...byName.values()];
+}
+
+function refererIsVimeos(referer) {
+  try { return isVimeosHost(new URL(String(referer)).hostname); } catch { return false; }
+}
+
 async function vimeosGuardedResult(html, pageUrl, opts) {
-  const grant = readVimeosGrant(html, pageUrl);
+  const grant = readVimeosGrant(html, pageUrl) || readVimeosStreamResponse(html, pageUrl);
   if (!grant) return null;
   // No se añade Referer/Origin al CDN: la referencia pública indica que
   // algunos shards los rechazan. El guard y el UA son los que exige el player.
-  const headers = {
-    'User-Agent': opts.userAgent || USER_AGENT,
-    'X-XVS-Playback': grant.credential,
-  };
+  const headers = { 'User-Agent': opts.userAgent || USER_AGENT };
+  if (grant.credential) headers['X-XVS-Playback'] = grant.credential;
   // El grant ya es el master/medio que el reproductor usa. No lo sustituimos
   // por una variante ni por otro host: la credencial y el shard pertenecen a
   // esa URL. La validación posterior sondea sus variantes con estas cabeceras.
@@ -418,33 +479,56 @@ async function vimeosGuardedResult(html, pageUrl, opts) {
   };
 }
 
+const VIMEOS_NESTED_EMBED_RE = /https?:\/\/(?:www\.)?vimeos\.(?:net|com|zip|xyz|site|org)\/embed-[A-Za-z0-9]+\.html[^"'<>\s]*/i;
+const VIMEOS_MAX_ROUNDS = 3;
+const VIMEOS_MAX_NESTED = 3;
+
 /**
  * Resuelve el guard y devuelve también la última respuesta HTML. Así el
  * extractor legado puede reutilizarla si el POST entrega un player antiguo,
  * sin otro GET y sin ejecutar el packed JavaScript.
  */
-async function resolveVimeosGuard(url, referer, opts) {
-  const initial = await getText(url.href, referer, opts);
+async function resolveVimeosGuard(url, referer, opts, depth = 0, visited = new Set()) {
+  // Un Referer vimeos.* en el GET del gate hace que el POST responda una
+  // página vacía (latinuvio-V2): el gate se pide sin referer en ese caso.
+  const gateReferer = refererIsVimeos(referer) ? undefined : referer;
+  const initial = await getText(url.href, gateReferer, opts);
   if (!initial) return { result: null, response: null };
+  visited.add(url.href);
   let response = initial;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let cookies = vimeosCookiePairs(initial.headers);
+  for (let attempt = 0; attempt <= VIMEOS_MAX_ROUNDS; attempt += 1) {
     const pageUrl = response.url || url.href;
     const result = await vimeosGuardedResult(response.text, pageUrl, opts);
     if (result) return { result, response };
     const form = parseVimeosPlaybackForm(response.text, pageUrl);
-    if (!form || attempt === 1) break;
+    if (!form) {
+      // Player intermedio que embebe el reproductor real (Kinora): se sigue
+      // el embed anidado, con tope de profundidad y sin ciclos.
+      if (depth < VIMEOS_MAX_NESTED) {
+        const nested = String(response.text).match(VIMEOS_NESTED_EMBED_RE)?.[0];
+        if (nested && !visited.has(nested)) {
+          const inner = await resolveVimeosGuard(new URL(nested), pageUrl, opts, depth + 1, visited); // eslint-disable-line no-await-in-loop
+          if (inner.result) return inner;
+        }
+      }
+      break;
+    }
+    if (attempt === VIMEOS_MAX_ROUNDS) break;
     const posted = await postForm(form.action, form.body, {
       referer: pageUrl,
       headers: {
         Origin: form.origin,
         Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
         'User-Agent': opts.userAgent || USER_AGENT,
+        ...(cookies.length ? { Cookie: cookies.join('; ') } : {}),
       },
       timeoutMs: pageTimeout(opts),
       fetchImpl: opts.fetchImpl,
       signal: opts.signal,
-    });
+    }); // eslint-disable-line no-await-in-loop
     if (!posted) break;
+    cookies = mergeCookiePairs(cookies, vimeosCookiePairs(posted.headers));
     response = posted;
   }
   return { result: null, response };
@@ -491,7 +575,70 @@ function swQuotedMedia(corpus) {
   return null;
 }
 
+// Espejos StreamWish conocidos (Kinora/liss-tv, dic-2026): el mismo /e/<id>
+// vive en todos y varios siguen sirviendo el packer clásico mientras el host
+// principal ya migró al shell JS de sunny. vibuxer/audinifer encabezan porque
+// no redirigen: entregan el packer directamente.
+const STREAMWISH_MIRRORS = [
+  'vibuxer.com',
+  'audinifer.com',
+  'flaswish.com',
+  'swishsrv.com',
+  'streamwish.to',
+  'streamwish.com',
+  'streamwish.top',
+  'strwish.com',
+  'hglink.to',
+  'hlswish.com',
+  'swhoi.com',
+  'embedwish.com',
+  'hanerix.com',
+  'streamwish.fun',
+  'streamwish.site',
+  'dwish.pro',
+  'asnwish.com',
+  'jodwish.com',
+  'obeywish.com',
+  'playerwish.com',
+  'wishembed.pro',
+  'swdyu.com',
+];
+const STREAMWISH_RACE_CAP = 6;
+
+function streamwishMirrorUrls(url) {
+  const given = url.hostname.toLowerCase();
+  // hglink.to es solo un redirector a vibuxer.com: tratarlos como el mismo espejo.
+  const givenKey = given === 'hglink.to' ? 'vibuxer.com' : given;
+  const hosts = [given];
+  for (const host of STREAMWISH_MIRRORS) {
+    const key = host === 'hglink.to' ? 'vibuxer.com' : host;
+    if (key === givenKey || hosts.includes(host)) continue;
+    hosts.push(host);
+  }
+  return hosts.map((host) => {
+    const mirror = new URL(url.href);
+    mirror.hostname = host;
+    return mirror;
+  });
+}
+
 async function extractStreamWishLegacy(url, referer, opts, initial = null) {
+  if (initial) return extractStreamWishLegacyOnce(url, referer, opts, initial);
+  const mirrors = streamwishMirrorUrls(url);
+  if (mirrors.length <= 1) return extractStreamWishLegacyOnce(url, referer, opts);
+  // Carrera de espejos: misma id, espejos distintos. Gana el primero que
+  // devuelva medio; los perdedores quedan acotados por el plazo del proveedor.
+  const cap = opts.streamwishMirrorRaceCap ?? STREAMWISH_RACE_CAP;
+  const attempts = mirrors.slice(0, Math.max(1, cap))
+    .map((mirror) => extractStreamWishLegacyOnce(mirror, referer, opts).catch(() => null));
+  const settled = await Promise.allSettled(attempts);
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled' && entry.value?.url) return entry.value;
+  }
+  return null;
+}
+
+async function extractStreamWishLegacyOnce(url, referer, opts, initial = null) {
   // hglink.to es un redirector: el backend responde en vibuxer.com (esencial).
   const target = new URL(url.href.replace('hglink.to', 'vibuxer.com'));
   const ref = referer || target.origin;
@@ -598,28 +745,80 @@ function sunnyPv(url) {
   }
 }
 
-async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
-  if (!host || !slug) return null;
-  const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
-  const res = await fetchText(api, {
+/**
+ * Lector web (r.jina.ai, el mismo que usa CinemaOS) para pedir la API desde
+ * otra IP cuando la directa retiene la config sin `data.stream`. Es opt-in
+ * explícito: solo se reintenta si hay una base configurada
+ * (`sunnyReaderBase`, o `cinemaosReaderBase` no vacía); sin base no se
+ * quema presupuesto. El doctor midió el 2026-12-29 que el lector por
+ * defecto también sale retenido (+4 peticiones y seguir en cero), así que
+ * activarlo por defecto solo añadía latencia. La clave de Jina, si la hay,
+ * es la compartida `jinaApiKey` de las opciones del resolver.
+ */
+function sunnyReaderUrl(opts, apiUrl) {
+  if (opts?.sunnyReaderBase === null) return '';
+  const base = opts?.sunnyReaderBase || opts?.cinemaosReaderBase || '';
+  try {
+    const url = new URL(base);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return '';
+    return `${url.href.replace(/\/+$/, '')}/${apiUrl}`;
+  } catch {
+    return '';
+  }
+}
+
+/** JSON directo o envuelto en el texto del lector (cabeceras + contenido). */
+function parseSunnyJson(text) {
+  const raw = String(text || '');
+  try {
+    return JSON.parse(raw);
+  } catch { /* el lector antepone título/fuente al contenido */ }
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    return JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSunnyJson(url, pageUrl, opts, timeoutMs, headers = {}) {
+  const res = await fetchText(url, {
     referer: pageUrl,
-    headers: { accept: 'application/json' },
-    timeoutMs: Math.min(pageTimeout(opts), 4000),
+    headers,
+    timeoutMs: Math.min(pageTimeout(opts), timeoutMs),
     fetchImpl: opts.fetchImpl,
     signal: opts.signal,
     trace: opts.trace,
   });
-  if (!res?.text) return null;
-  let parsed;
-  try {
-    parsed = JSON.parse(res.text);
-  } catch {
-    return null;
-  }
+  return res?.text ? parseSunnyJson(res.text) : null;
+}
+
+async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
+  if (!host || !slug) return null;
+  const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
+  let parsed = await fetchSunnyJson(api, pageUrl, opts, 4000, { accept: 'application/json' });
   // Config del player sin `stream` (retención anti-bot): en los espejos
-  // devuelve la misma forma, así que el llamante no debe insistir.
+  // devuelve la misma forma, así que el llamante no debe insistir. Pero la
+  // retención es por IP: un reintento por el lector web (otra salida) sí
+  // puede traer el medio, igual que el renderizado de CinemaOS. Solo se
+  // reintenta una vez y solo cuando la vía directa no trajo fuentes.
   if (state && parsed?.data && typeof parsed.data === 'object') state.sawConfig = true;
-  const sources = sunnySources(parsed?.data);
+  let sources = sunnySources(parsed?.data);
+  if (!sources.length) {
+    const reader = sunnyReaderUrl(opts, api);
+    if (reader) {
+      if (Array.isArray(opts.trace)) opts.trace.push('sunny: API sin stream (retención); reintento por lector');
+      const auth = opts.jinaApiKey ? { Authorization: `Bearer ${opts.jinaApiKey}` } : {};
+      const viaReader = await fetchSunnyJson(reader, pageUrl, opts, 6000, { accept: 'text/plain, application/json', ...auth });
+      const readerSources = sunnySources(viaReader?.data);
+      if (readerSources.length) {
+        parsed = viaReader;
+        sources = readerSources;
+      }
+    }
+  }
   if (!sources.length || SW_AD_RE.test(sources[0])) return null;
   let media;
   try {
@@ -918,6 +1117,9 @@ const MEDIA_PATTERNS = [
   /<source[^>]{0,200}?src=["']([^"']+)["']/gi,
   /og:video:secure_url["'][^>]{0,120}?content=["']([^"']+)["']/gi,
   /["'](?:file|src)["']\s*:\s*["']([^"']+)["']/gi,
+  // file:"…" pelado (config JWPlayer sin llaves, típico del packer de
+  // Dropload/Supervideo/VidHide): la captura debe ser medio (MEDIA_RE) abajo.
+  /\bfile\s*:\s*["']([^"']+)["']/gi,
 ];
 
 /**
@@ -1055,8 +1257,53 @@ export function isLuluStreamHost(host) {
   return LULUSTREAM_HOST_RE.test(String(host || ''));
 }
 
+// Espejos VidHide conocidos (Kinora, dic-2026): el mismo id vive en todos;
+// si el host dado está caído o exige verificación, otro espejo puede servir
+// el packer directamente.
+const VIDHIDE_MIRRORS = [
+  'vidhide.com',
+  'vidhidepro.com',
+  'vidhideplus.com',
+  'vidhidefast.com',
+  'vidhidehub.com',
+  'vidhidepre.com',
+  'vidhidevip.com',
+  'filelions.top',
+  'filelions.com',
+  'filelions.online',
+  'morencius.com',
+  'callistanise.com',
+  'dhtpre.com',
+  'earnvids.xyz',
+  'javplaya.com',
+  'moflix-stream.click',
+  'peytonepre.com',
+  'ryderjet.com',
+  'smoothpre.com',
+  'niikaplayerr.com',
+  'kinoger.be',
+];
+const VIDHIDE_RACE_CAP = 4;
+
 async function extractVidHide(url, referer, opts) {
-  return extractEmbedPlayer(url, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']);
+  const caps = opts.vidHideMirrorRaceCap ?? VIDHIDE_RACE_CAP;
+  const mine = url.hostname.toLowerCase();
+  const direct = await extractEmbedPlayer(url, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']);
+  if (direct?.url) return direct;
+  if (!(caps > 0)) return null;
+  const mirrors = VIDHIDE_MIRRORS.filter((host) => host !== mine).slice(0, caps);
+  // Los espejos FileLions comparten motor pero llevan su propia etiqueta en
+  // el despachador; aquí se conservan como VidHide (misma familia de CDN).
+  const attempts = mirrors.map((host) => {
+    const mirror = new URL(url.href);
+    mirror.hostname = host;
+    return extractEmbedPlayer(mirror, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']).catch(() => null);
+  });
+  const settled = await Promise.allSettled(attempts);
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled' && entry.value?.url) return entry.value;
+  }
+  return null;
 }
 
 async function extractFileLions(url, referer, opts) {
@@ -1123,6 +1370,77 @@ async function extractWolfStream(url, referer, opts) {
 
 async function extractGoodStream(url, referer, opts) {
   return extractEmbedPlayer(url, referer, opts, 'GoodStream', ['/e/{id}', '/v/{id}', '/d/{id}']);
+}
+
+/* ------------------------------ Vidara / oafsuwb -------------------------- */
+// Protocolo de liss-tv (vidara.extractor.ts) y Kinora (resolve_oafsuwb): el
+// medio llega por POST /api/stream {"filecode", "device":"web"} y la respuesta
+// trae streaming_url/url. Kinora además filtra por CDN 97bf1.com y .m3u8; el
+// filtro genérico de formato del repo ya cubre el resto. En nuestro pipeline
+// el directo de Vidara sale como HLS plano (sin segmentos disfrazados).
+
+export const VIDARA_HOST_RE = /(^|\.)(vidara\.(?:to|com|net|org)|oafsuwb\.com|vjobaio\.[a-z]+)$/i;
+
+export function isVidaraHost(host) {
+  return VIDARA_HOST_RE.test(String(host || ''));
+}
+
+async function extractVidara(url, referer, opts) {
+  const filecode = String(url.pathname || '').split('/').filter(Boolean).pop() || '';
+  if (!filecode) return null;
+  const payload = await postJson(`${url.origin}/api/stream`, { filecode, device: 'web' }, {
+    referer: url.href,
+    headers: { Origin: url.origin },
+    timeoutMs: pageTimeout(opts),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  });
+  const candidate = payload && typeof payload === 'object'
+    ? (payload.streaming_url ?? payload.url)
+    : null;
+  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate)) return null;
+  return finalizeMedia({ url: candidate }, 'Vidara', `${url.origin}/`, opts);
+}
+
+/* --------------------------- Dropload / Supervideo ------------------------ */
+// Gemelos de liss-tv (dropload.extractor.ts / supervideo.extractor.ts): la
+// página trae el packer Dean-Edwards clásico y el medio se lee del código
+// desempaquetado. dropcdn.io ata los tokens del manifiesto al User-Agent,
+// así que se pide con el UA de escritorio del repo (mismo que usa el resto
+// de extractores).
+
+export const DROPLOAD_HOST_RE = /(^|\.)(dropload\.(?:io|com|to|net)|dr0pstream\.[a-z]+|dropcdn\.io)$/i;
+export const SUPERVIDEO_HOST_RE = /(^|\.)(supervideo\.(?:to|com|net|io|cc|ws)|superplayer\.[a-z]+|supercdn\.ws)$/i;
+
+export function isDroploadHost(host) {
+  return DROPLOAD_HOST_RE.test(String(host || ''));
+}
+
+export function isSupervideoHost(host) {
+  return SUPERVIDEO_HOST_RE.test(String(host || ''));
+}
+
+async function extractDropload(url, referer, opts) {
+  return extractPackedCdn(url, referer, opts, 'Dropload');
+}
+
+async function extractSupervideo(url, referer, opts) {
+  return extractPackedCdn(url, referer, opts, 'Supervideo');
+}
+
+async function extractPackedCdn(url, referer, opts, label) {
+  const ref = referer || `${url.origin}/`;
+  const res = await getText(url.href, ref, opts);
+  if (!res || PAGE_DEAD_RE.test(res.text)) return null;
+  const base = res.url || url.href;
+  const unpacked = unpackEval(res.text);
+  const corpora = unpacked ? [unpacked, res.text] : [res.text];
+  for (const corpus of corpora) {
+    const media = mediaFromHtml(corpus, base);
+    if (!media) continue;
+    return finalizeMedia(media, label, `${url.origin}/`, opts);
+  }
+  return null;
 }
 
 /* ----------------------------------- CDA --------------------------------- */
@@ -1477,6 +1795,9 @@ const HOST_EXTRACTORS = [
   { label: 'VidHigh', test: isVidHighHost, fn: extractVidHigh },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
   { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
+  { label: 'Vidara', test: isVidaraHost, fn: extractVidara },
+  { label: 'Dropload', test: isDroploadHost, fn: extractDropload },
+  { label: 'Supervideo', test: isSupervideoHost, fn: extractSupervideo },
 ];
 
 const HOST_LABELS = [
@@ -1506,6 +1827,9 @@ const HOST_LABELS = [
   [/streamlare|slmaxed/i, 'StreamLare'],
   [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
   [/nupload/i, 'Nupload'],
+  [/vidara|oafsuwb|vjobaio/i, 'Vidara'],
+  [/dropload|dr0pstream|dropcdn/i, 'Dropload'],
+  [/supervideo|superplayer|supercdn/i, 'Supervideo'],
 ];
 
 /** Etiqueta legible del host para nombrar el stream (o el hostname). */

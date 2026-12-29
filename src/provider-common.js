@@ -42,6 +42,20 @@ export function publicUrl(value, base) {
   } catch { return null; }
 }
 
+/**
+ * Cabeceras para `behaviorHints.proxyHeaders.request` desde un resultado de
+ * extractor: las suyas propias (p. ej. X-XVS-Playback de Vimeos) mandan y el
+ * Referer solo se añade si el extractor no trajo cabeceras. Null si no hay.
+ */
+export function extractedProxyHeaders(extracted) {
+  if (extracted?.headers && typeof extracted.headers === 'object' && !Array.isArray(extracted.headers)) {
+    const headers = { ...extracted.headers };
+    if (extracted.referer && !headers.Referer) headers.Referer = extracted.referer;
+    return Object.keys(headers).length ? headers : null;
+  }
+  return extracted?.referer ? { Referer: extracted.referer } : null;
+}
+
 export function cleanMediaUrl(value, base) {
   const url = publicUrl(value, base);
   if (!url || url.protocol !== 'https:' || url.pathname === '/' || NON_VIDEO.test(url.pathname) || PAGE_PATH.test(url.pathname)) return null;
@@ -49,24 +63,44 @@ export function cleanMediaUrl(value, base) {
   return url;
 }
 
+/** Formato que declara el propio extractor (su `type`), o '' si no declara. */
+function declaredMediaFormat(type) {
+  const kind = String(type || '').toLowerCase();
+  if (/mpegurl|m3u8|\bhls\b/.test(kind)) return 'HLS';
+  if (/\bdash\b|mpd/.test(kind)) return 'DASH';
+  const match = kind.match(/\b(mp4|m4v|mkv|webm|mov|avi|mpeg|m2ts|mts|ts|ogv|wmv|flv|f4v)\b/);
+  if (match) return FORMATS[match[1]];
+  if (/\bfmp4\b|fragmented/.test(kind)) return 'MP4';
+  if (/video\/(?:mp4|m4v|webm|matroska|quicktime|ogg)/.test(kind)) {
+    const mime = kind.match(/video\/(mp4|m4v|webm|matroska|quicktime|ogg)/)[1];
+    return ({ mp4: 'MP4', m4v: 'M4V', webm: 'WEBM', matroska: 'MKV', quicktime: 'MOV', ogg: 'OGV' })[mime];
+  }
+  return '';
+}
+
 export function mediaFormat(value, type = '', base) {
   const url = cleanMediaUrl(value, base);
-  if (!url) return null;
+  if (!url) {
+    // Rescate acotado: con tipo de medio declarado, una ruta CDN de playlists
+    // sin extensión puede acabar en /play (HDPlay4u: /range/<token>/play) y
+    // cleanMediaUrl la rechaza como página. Solo se rescata si la ruta trae
+    // un segmento típico de medio (/range/, /hls/, /playlist/); /embed/,
+    // /player/, /watch/ y /api/ jamás se rescatan (serían embeds o resolvers).
+    const declared = declaredMediaFormat(type);
+    if (!declared) return null;
+    const fallback = publicUrl(value, base);
+    if (!fallback || fallback.protocol !== 'https:' || fallback.pathname === '/' || NON_VIDEO.test(fallback.pathname)) return null;
+    const path = fallback.pathname;
+    if (!/\/(?:range|hls|playlist)(?:\/|$)/i.test(path)) return null;
+    if (/\/(?:embed|player|watch)(?:\/|$)/i.test(path) || /\/api\//i.test(path)) return null;
+    return { url: fallback.href, format: declared };
+  }
   const ext = url.pathname.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
   if (FORMATS[ext]) return { url: url.href, format: FORMATS[ext] };
   const query = [...url.searchParams.values()].join(' ').match(/\.(m3u8|m3u|mpd|mp4|m4v|mkv|webm|mov|avi|mpg|mpeg|m2ts|mts|ts|ogv|wmv|flv|f4v)(?:$|[?&#\s])/i);
   if (query) return { url: url.href, format: FORMATS[query[1].toLowerCase()] };
-  const kind = String(type || '').toLowerCase();
-  if (/mpegurl|m3u8|\bhls\b/.test(kind)) return { url: url.href, format: 'HLS' };
-  if (/\bdash\b|mpd/.test(kind)) return { url: url.href, format: 'DASH' };
-  const match = kind.match(/\b(mp4|m4v|mkv|webm|mov|avi|mpeg|m2ts|mts|ts|ogv|wmv|flv|f4v)\b/);
-  if (match) return { url: url.href, format: FORMATS[match[1]] };
-  if (/\bfmp4\b|fragmented/.test(kind)) return { url: url.href, format: 'MP4' };
-  if (/video\/(?:mp4|m4v|webm|matroska|quicktime|ogg)/.test(kind)) {
-    const mime = kind.match(/video\/(mp4|m4v|webm|matroska|quicktime|ogg)/)[1];
-    return { url: url.href, format: ({ mp4: 'MP4', m4v: 'M4V', webm: 'WEBM', matroska: 'MKV', quicktime: 'MOV', ogg: 'OGV' })[mime] };
-  }
-  return null;
+  const declared = declaredMediaFormat(type);
+  return declared ? { url: url.href, format: declared } : null;
 }
 
 /**

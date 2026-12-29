@@ -1,11 +1,11 @@
 // Tests de la familia «WordPress latino + servidores» (src/latinowp.js:
-// Cine24h, PelisForte, PelisPlus). Fixtures locales: certifican el parseo de
-// las tres estructuras portadas y el cableado, no la disponibilidad real.
+// Cine24h; PelisForte, SeriesFlix y PelisFlix se retiraron el 2026-12-29).
+// Fixtures locales: certifican el parseo y el cableado, no la disponibilidad.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LATINOWP_SITES, cine24hEmbeds, embeddedJsonBlobs, latinowpBases, latinowpEmbeds,
-  latinowpEpisodeLinks, latinowpLanguage, nextJsonEmbeds, optnsBxEmbeds, pelisforteEmbeds,
+  latinowpEpisodeLinks, latinowpLanguage, nextJsonEmbeds, optnsBxEmbeds,
   playerEmbeds, resolveLatinoWp,
 } from '../src/latinowp.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
@@ -91,22 +91,6 @@ test('cine24h: bloques drpdn por audio con data-src en base64', () => {
   assert.equal(embeds[1].url, 'https://dood.li/e/dood1&x=1', 'se limpian amp; y entidades');
 });
 
-test('pelisforte: iframes data-src emparejados con span.server y r.php', () => {
-  const page = `
-    <section class="player">
-      <iframe data-src="https://pelisforte.se/reproductor/?h=abc"></iframe>
-      <iframe data-src="https://filemoon.sx/e/fmFor"></iframe>
-      <span class="server">Reproductor - ESP</span>
-      <span class="server">FileMoon - LAT</span>
-    </section>`;
-  const embeds = pelisforteEmbeds(page);
-  assert.equal(embeds.length, 2);
-  assert.equal(embeds[0].url, 'https://pelisforte.se/reproductor/r.php?h=abc');
-  assert.equal(embeds[0].lang, 'Castellano');
-  assert.equal(embeds[1].url, 'https://filemoon.sx/e/fmFor');
-  assert.equal(embeds[1].lang, 'Latino');
-});
-
 test('playerEmbeds (DooPlay, respaldo común): data-url/data-name y pestaña previa', () => {
   const modern = `<div class="player"><ul>
     <li role="presentation" data-url="https://filemoon.sx/e/fmP1" data-name="Latino"></li>
@@ -144,22 +128,18 @@ test('latinowpEpisodeLinks: T1E2, 1x02, temporada/capítulo y S01E02', () => {
 test('latinowpBases: espejos del perfil y override por opción/entorno', () => {
   assert.deepEqual(latinowpBases('cine24h'), LATINOWP_SITES.cine24h.bases);
   assert.deepEqual(latinowpBases('cine24h', { cine24hBase: 'https://espejo.example/' }), ['https://espejo.example']);
-  process.env.PELISFORTE_BASE = 'https://otro.example';
-  try {
-    assert.deepEqual(latinowpBases('pelisforte'), ['https://otro.example']);
-  } finally {
-    delete process.env.PELISFORTE_BASE;
-  }
   assert.deepEqual(latinowpBases('desconocido'), []);
 });
 
 /* ------------------------------- Cableado -------------------------------- */
 
-test('los cuatro sitios entran como condicionales y con adaptador', () => {
-  for (const name of ['cine24h', 'pelisforte', 'seriesflix', 'pelisflix']) {
-    assert.equal(typeof PROVIDER_REGISTRY[name], 'function', name);
-    assert.equal(typeof EXTRA_PROVIDERS[name], 'function', name);
-    assert.ok(CONDITIONAL_PROVIDERS.includes(name), `${name} debe ser opt-in`);
+test('Cine24h entra como condicional y con adaptador; los retirados ya no', () => {
+  assert.equal(typeof PROVIDER_REGISTRY.cine24h, 'function');
+  assert.equal(typeof EXTRA_PROVIDERS.cine24h, 'function');
+  assert.ok(CONDITIONAL_PROVIDERS.includes('cine24h'), 'cine24h debe ser opt-in');
+  for (const gone of ['pelisforte', 'seriesflix', 'pelisflix']) {
+    assert.equal(PROVIDER_REGISTRY[gone], undefined, gone);
+    assert.ok(!CONDITIONAL_PROVIDERS.includes(gone), gone);
   }
 });
 
@@ -182,21 +162,6 @@ test('Cine24h (película por IMDb): buscador → ficha → FileMoon HLS Latino',
   assert.match(streams[0].name, /Cine24h/);
   assert.equal(streams[0].audioLanguage, 'es');
   assert.ok(calls.some((call) => call.url.pathname === '/'), 'usó el buscador /?s=');
-});
-
-test('PelisForte: slug directo de ficha y audio castellano', async () => {
-  const master = 'https://cdnfm.example/hls/f/master.m3u8';
-  const { fetchImpl } = mock({
-    'www2.pelisforte.se/pelicula/el-hoyo-2019': `<section class="player">
-        <iframe data-src="https://filemoon.sx/e/fmEsp"></iframe>
-        <span class="server">FileMoon - ESP</span>
-      </section>`,
-    'filemoon.sx/d/fmEsp': packEval(`file:"${master}";`, [master, 'file']),
-    'cdnfm.example/hls/f/master.m3u8': MASTER,
-  });
-  const streams = await resolveLatinoWp('pelisforte', 'movie', 'pelisforte:pelicula/el-hoyo-2019', { fetchImpl });
-  assert.equal(streams.length, 1);
-  assert.match(streams[0].title, /Castellano/);
 });
 
 test('solo subtitulado no se entrega (aunque el perfil tenga idioma por defecto)', async () => {
@@ -322,24 +287,3 @@ test('latinowpEmbeds: optns y JSON entran como respaldo de cualquier perfil', ()
   const next = '<script type="application/json">{"Latino":[{"server":"x","result":"https://filemoon.sx/e/n"}]}</script>';
   assert.deepEqual(latinowpEmbeds('cine24h', next), [{ url: 'https://filemoon.sx/e/n', lang: 'Latino' }]);
 });
-
-test('SeriesFlix: episodio por IMDb → ficha de serie → enlace del episodio → HLS', async () => {
-  const master = 'https://cdnfm.example/hls/sf/master.m3u8';
-  const { fetchImpl } = mock({
-    'v3-cinemeta.strem.io/meta/series/tt0944947.json': CINEMETA_GOT,
-    'seriesflix.buzz/': '<a href="https://seriesflix.buzz/serie/game-of-thrones/">Game of Thrones</a>',
-    'seriesflix.buzz/serie/game-of-thrones/': `
-      <a href="https://seriesflix.buzz/episodio/game-of-thrones-1x01/">1x01</a>
-      <a href="https://seriesflix.buzz/episodio/game-of-thrones-1x02/">1x02</a>`,
-    'seriesflix.buzz/episodio/game-of-thrones-1x02/': `<ul class="ListOptions">
-        <li class="optn"><div data-url="${b64('https://filemoon.sx/e/sfEp2')}"></div> HD LATINO FileMoon</li>
-      </ul>`,
-    'filemoon.sx/d/sfEp2': packEval(`file:"${master}";`, [master, 'file']),
-    'cdnfm.example/hls/sf/master.m3u8': MASTER,
-  });
-  const streams = await resolveLatinoWp('seriesflix', 'series', 'seriesflix:tt0944947:1:2', { fetchImpl });
-  assert.equal(streams.length, 1, JSON.stringify(streams));
-  assert.match(streams[0].name, /SeriesFlix/);
-  assert.match(streams[0].title, /S01E02/);
-});
-

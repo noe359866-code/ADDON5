@@ -78,7 +78,7 @@ test('parsea las URLs de ficha del sitio con su temporada y episodio', () => {
 });
 
 test('los espejos por defecto son los dos dominios y se pueden sustituir', () => {
-  assert.deepEqual(netmirrorHosts({}), ['https://netmirror.ltd', 'https://netmirror.film']);
+  assert.deepEqual(netmirrorHosts({}), ['https://netmirror.ltd', 'https://netmirror.film', 'https://net79.cc', 'https://net27.cc']);
   assert.deepEqual(netmirrorHosts({ netmirrorHosts: ['net11.cc', 'https://net27.cc/'] }), ['https://net11.cc', 'https://net27.cc']);
   assert.ok(netmirrorReferer({}) === 'https://videodownloader.site/');
 });
@@ -93,8 +93,8 @@ test('el token del reproductor sale de data-et o del JSON incrustado', () => {
 test('las URLs del reproductor llevan el tipo, la temporada y el token', () => {
   const movie = { tmdbId: '550', kind: 'movie' };
   assert.equal(netmirrorWatchUrl('https://netmirror.ltd', movie), 'https://netmirror.ltd/watch-tmdb/550?type=movie');
-  assert.equal(netmirrorEmbedUrl('https://netmirror.ltd', movie), 'https://netmirror.ltd/api/embed-tmdb/550');
-  assert.equal(netmirrorEmbedUrl('https://netmirror.ltd', movie, 'tok'), 'https://netmirror.ltd/api/embed-tmdb/550?et=tok');
+  assert.equal(netmirrorEmbedUrl('https://netmirror.ltd', movie), 'https://netmirror.ltd/api/embed-tmdb/550?type=movie');
+  assert.equal(netmirrorEmbedUrl('https://netmirror.ltd', movie, 'tok'), 'https://netmirror.ltd/api/embed-tmdb/550?type=movie&et=tok');
   const episode = { tmdbId: '1399', kind: 'series', season: 2, episode: 3 };
   assert.equal(netmirrorWatchUrl('https://netmirror.film', episode), 'https://netmirror.film/watch-tmdb/1399?type=tv&se=2&ep=3');
   assert.equal(
@@ -122,24 +122,27 @@ test('sin formato no se entrega nada (ni embeds ni páginas)', () => {
   assert.deepEqual(netmirrorStreams(payload, { base: 'https://netmirror.ltd', target: { kind: 'movie' } }), []);
 });
 
-test('resuelve una película: ficha con token y API del título', async () => {
+test('resuelve una película: la API directa sin token no sirve y manda la ficha con token', async () => {
   const { calls, fetchImpl } = router({
     'netmirror.ltd/watch-tmdb/550': html(WATCH),
-    'netmirror.ltd/api/embed-tmdb/550': json(PAYLOAD),
+    'netmirror.ltd/api/embed-tmdb/550': (url) => (url.searchParams.get('et') ? json(PAYLOAD) : json({ ok: false }))(url),
   });
   const streams = await resolveNetmirror('movie', 'netmirror:550', { fetchImpl, netmirrorHosts: ['netmirror.ltd'] });
   assert.equal(streams.length, 2);
   const watch = calls.find(({ url }) => url.pathname === '/watch-tmdb/550');
   assert.equal(watch.url.searchParams.get('type'), 'movie');
   assert.equal(watch.init.headers.Referer, 'https://netmirror.ltd/');
-  const embed = calls.find(({ url }) => url.pathname === '/api/embed-tmdb/550');
-  assert.equal(embed.url.searchParams.get('et'), 'tok-abc123');
+  const embeds = calls.filter(({ url }) => url.pathname === '/api/embed-tmdb/550');
+  assert.equal(embeds.length, 2, 'primero la directa sin token, luego la de la ficha');
+  assert.equal(embeds[embeds.length - 1].url.searchParams.get('et'), 'tok-abc123');
 });
 
 test('una serie pide temporada y episodio a la ficha y a la API', async () => {
   const { calls, fetchImpl } = router({
     'netmirror.ltd/watch-tmdb/1399': html(WATCH),
-    'netmirror.ltd/api/embed-tmdb/1399': json({ ok: true, streams: [{ url: 'https://cdnx.example/1399-s02e03.mp4', resolution: 720 }] }),
+    'netmirror.ltd/api/embed-tmdb/1399': (url) => (url.searchParams.get('et')
+      ? json({ ok: true, streams: [{ url: 'https://cdnx.example/1399-s02e03.mp4', resolution: 720 }] })
+      : json({ ok: false }))(url),
   });
   const streams = await resolveNetmirror('series', 'netmirror:tv:1399:2:3', { fetchImpl, netmirrorHosts: ['netmirror.ltd'] });
   assert.equal(streams.length, 1);
@@ -167,16 +170,16 @@ test('si el primer espejo falla, se prueba el segundo', async () => {
   assert.ok(trace.some((line) => /netmirror: 1 directos de netmirror\.film/.test(line)), trace.join(' | '));
 });
 
-test('sin token se consulta igual la API (espejos antiguos) y la traza lo dice', async () => {
+test('sin token en la ficha y la API directa no sirve: no entrega nada y la traza lo dice', async () => {
   const { calls, fetchImpl } = router({
     'netmirror.ltd/watch-tmdb/550': html('<html>sin token</html>'),
-    'netmirror.ltd/api/embed-tmdb/550': json({ ok: true, mp4: 'https://cdnx.example/550.mp4' }),
+    'netmirror.ltd/api/embed-tmdb/550': json({ ok: false, streams: [] }),
   });
   const trace = [];
   const streams = await resolveNetmirror('movie', 'netmirror:550', { fetchImpl, netmirrorHosts: ['netmirror.ltd'], trace });
-  assert.equal(streams.length, 1);
+  assert.deepEqual(streams, []);
   assert.equal(calls.find(({ url }) => url.pathname === '/api/embed-tmdb/550').url.searchParams.get('et'), null);
-  assert.ok(trace.some((line) => /sin token/.test(line)));
+  assert.ok(trace.some((line) => /sin token/.test(line)), trace.join(' | '));
 });
 
 test('un IMDb se traduce con Cinemeta; sin equivalencia TMDb no hay puente', async () => {
@@ -199,6 +202,26 @@ test('un IMDb se traduce con Cinemeta; sin equivalencia TMDb no hay puente', asy
   });
   assert.deepEqual(none, []);
   assert.ok(trace.some((line) => /IMDb sin equivalencia TMDb/.test(line)));
+});
+
+test('los espejos netNN.cc responden directos, sin ficha ni token', async () => {
+  const { calls, fetchImpl } = router({
+    'net79.cc/api/embed-tmdb/550': json({ ok: true, streams: [{ url: 'https://cdnx.example/550-1080.mp4', resolution: 1080 }] }),
+  });
+  const streams = await resolveNetmirror('movie', 'tmdb:550', { fetchImpl, netmirrorHosts: ['net79.cc'] });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.ok(!calls.some(({ url }) => url.pathname === '/watch-tmdb/550'), 'sin pasar por la ficha');
+  const embed = calls.find(({ url }) => url.pathname === '/api/embed-tmdb/550');
+  assert.equal(embed.url.searchParams.get('type'), 'movie');
+  assert.equal(embed.url.searchParams.get('et'), null);
+});
+
+test('la API que sirve otra temporada que la pedida no entrega nada', async () => {
+  const { fetchImpl } = router({
+    'net79.cc/api/embed-tmdb/1399': json({ ok: true, currentSeason: 1, currentEpisode: 2, streams: [{ url: 'https://cdnx.example/1399-s01e02.mp4', resolution: 720 }] }),
+  });
+  const streams = await resolveNetmirror('series', 'netmirror:tv:1399:2:3', { fetchImpl, netmirrorHosts: ['net79.cc'] });
+  assert.deepEqual(streams, []);
 });
 
 test('la API con ok:false no entrega nada y queda en la traza', async () => {

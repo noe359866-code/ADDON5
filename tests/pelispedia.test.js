@@ -47,11 +47,11 @@ function embedPage(url, language = 'LAT') {
   return html(`<script>const LINK_CHALLENGE='${challenge}';const LINK_SALT='${salt}';let dataLink=${JSON.stringify([{ video_language: language, sortedEmbeds: [{ link: encrypted, servername: 'Morencius' }] }])};</script>`);
 }
 
-test('PelisPedia prueba .mov antes que .is (403 en datacenter) y enruta por defecto', () => {
+test('PelisPedia busca solo en .mov por defecto (.is: 403 WAF en datacenter) y enruta URLs pegadas', () => {
   assert.equal(EXTRA_PROVIDERS.pelispedia, resolvePelisPedia);
   assert.ok(DEFAULT_PROVIDER_IDS.includes('pelispedia'));
   assert.ok(!CONDITIONAL_PROVIDERS.includes('pelispedia'));
-  assert.deepEqual(pelispediaBases(), ['https://pelispedia.mov', 'https://pelispedia.is']);
+  assert.deepEqual(pelispediaBases(), ['https://pelispedia.mov']);
   assert.deepEqual(pelispediaBases({ pelispediaBase: 'https://pelispedia.mov' }), ['https://pelispedia.mov']);
   assert.equal(parseTarget('movie', 'https://pelispedia.is/pelicula/matrix-1999/').site, 'pelispedia');
   assert.equal(parseTarget('series', 'https://pelispedia.mov/serie/dexter-resurreccion#s2-e9').episode, 9);
