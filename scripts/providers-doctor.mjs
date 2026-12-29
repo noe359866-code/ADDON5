@@ -303,7 +303,7 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v22: pv en las URLs de task, origen de t.slug --
+// --- Diagnóstico Embed69 v23: cadena de redirecciones y pv hacia /api/stream --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
@@ -327,21 +327,25 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
       redirect: follow ? 'follow' : 'manual',
       signal: ctrl.signal,
     });
-    return { status: res.status, finalUrl: res.url, text: await res.text() };
+    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    return { status: res.status, finalUrl: res.url, loc: res.headers.get('location') || '', setCookies, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, loc: '', setCookies: [], text: '', error: error?.name || 'error' };
   } finally {
     clearTimeout(timer);
   }
 }
+
+const cookieHeader = (setCookies) => setCookies.map((c) => c.split(';')[0]).join('; ');
 
 function apiCheck(label, text) {
   try {
     const j = JSON.parse(text);
     const d = j.data || {};
     const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    diagPush(`DIAG22 ${label}: dataKeys=${JSON.stringify(Object.keys(d).slice(0, 16))} stream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
-  } catch { diagPush(`DIAG22 ${label}: noJson len=${text.length}`); }
+    const rootStream = j.stream && typeof j.stream === 'object' ? Object.keys(j.stream) : null;
+    diagPush(`DIAG23 ${label}: rootKeys=${JSON.stringify(Object.keys(j).slice(0, 8))} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'} rootStream=${rootStream ? JSON.stringify(rootStream) : 'AUSENTE'}`);
+  } catch { diagPush(`DIAG23 ${label}: noJson len=${text.length}`); }
 }
 
 try {
@@ -355,37 +359,54 @@ try {
   const sw = tasks.find((t) => t.url.includes('hglink.to'));
   const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
 
-  if (vh) {
-    diagPush(`DIAG22 vidhigh taskParams=${diagParams(vh.url)}`);
-    const vUrl = new URL(vh.url);
-    const pop = vUrl.pathname.split('/').filter(Boolean).pop() || '';
-    const pv = vUrl.searchParams.get('pv');
-    if (pv) {
-      apiCheck('vidhigh con pv real', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(pop)}&pv=${encodeURIComponent(pv)}`, { referer: vh.url })).text);
-    } else {
-      diagPush('DIAG22 vidhigh sin pv en la URL de task');
+  const walk = async (label, startUrl, referer) => {
+    let current = startUrl;
+    let jar = '';
+    for (let hop = 0; hop < 5; hop += 1) {
+      const r = await diagRaw(current, { referer, cookie: jar });
+      const h = cookieHeader(r.setCookies);
+      if (h) jar = jar ? `${jar}; ${h}` : h;
+      diagPush(`DIAG23 ${label} hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(new URL(r.loc, current))}${new URL(r.loc, current).pathname} params=${diagParams(new URL(r.loc, current))}` : '-'} len=${r.text.length}`);
+      if (r.status >= 300 && r.status < 400 && r.loc) { current = new URL(r.loc, current).href; continue; }
+      return { finalUrl: current, jar };
     }
-    const bundle = await diagRaw('https://vidhigh-stream.com/assets/index-QHbicOSS.js', { referer: vh.url });
-    const slugHits = [...bundle.text.matchAll(/slug/g)].slice(0, 3).map((m) => m.index);
-    slugHits.forEach((si, i) => diagPush(`DIAG22 vidhigh slug#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 180), si + 160)).slice(0, 340))}`));
+    return { finalUrl: current, jar };
+  };
+
+  if (vh) {
+    const { finalUrl, jar } = await walk('vidhigh', vh.url, pageUrl);
+    const fUrl = new URL(finalUrl);
+    const pop = fUrl.pathname.split('/').filter(Boolean).pop() || '';
+    const pv = fUrl.searchParams.get('pv');
+    diagPush(`DIAG23 vidhigh final: host=${fUrl.hostname} popTipo=${pop === new URL(vh.url).pathname.replace('/', '') ? 'code' : 'otro'} pvLen=${pv ? pv.length : 0}`);
+    const apiUrl = `https://${fUrl.hostname}/api/stream?s=${encodeURIComponent(pop)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
+    apiCheck('vidhigh apiFinal', (await diagRaw(apiUrl, { referer: finalUrl, cookie: jar })).text);
   }
 
   if (sw) {
-    diagPush(`DIAG22 hglink taskParams=${diagParams(sw.url)}`);
     const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    diagPush(`DIAG22 vibuxer urlParams=${diagParams(vib)}`);
-    const shell = await diagRaw(vib, { referer: pageUrl, follow: true });
-    const idxSrc = [...shell.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => new URL(m[1], shell.finalUrl).href).find((u) => u.includes('index-'));
-    if (idxSrc) {
-      const bundle = await diagRaw(idxSrc, { referer: shell.finalUrl });
-      const slugHits = [...bundle.text.matchAll(/slug/g)].slice(0, 3).map((m) => m.index);
-      slugHits.forEach((si, i) => diagPush(`DIAG22 vibuxer slug#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 180), si + 160)).slice(0, 340))}`));
-      const pvHits = [...bundle.text.matchAll(/\$o\(/g)].slice(0, 2).map((m) => m.index);
-      pvHits.forEach((si, i) => diagPush(`DIAG22 vibuxer pvCall#${i}=${JSON.stringify(diagMask(bundle.text.slice(Math.max(0, si - 160), si + 160)).slice(0, 320))}`));
+    const hgPage = await diagRaw(sw.url, { referer: pageUrl });
+    const hgJar = cookieHeader(hgPage.setCookies);
+    diagPush(`DIAG23 hglink pageCookies=${JSON.stringify(hgPage.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
+    let current = vib;
+    let jar = hgJar;
+    for (let hop = 0; hop < 5; hop += 1) {
+      const r = await diagRaw(current, { referer: sw.url, cookie: jar });
+      const h = cookieHeader(r.setCookies);
+      if (h) jar = jar ? `${jar}; ${h}` : h;
+      diagPush(`DIAG23 vibuxer(conJarHg) hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(new URL(r.loc, current))}${new URL(r.loc, current).pathname} params=${diagParams(new URL(r.loc, current))}` : '-'} len=${r.text.length}`);
+      if (r.status >= 300 && r.status < 400 && r.loc) { current = new URL(r.loc, current).href; continue; }
+      const fUrl = new URL(current);
+      const pop = fUrl.pathname.split('/').filter(Boolean).pop() || '';
+      const pv = fUrl.searchParams.get('pv');
+      diagPush(`DIAG23 vibuxer final: host=${fUrl.hostname} pvLen=${pv ? pv.length : 0}`);
+      const apiUrl = `https://${fUrl.hostname}/api/stream?s=${encodeURIComponent(pop)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
+      apiCheck('vibuxer apiFinal', (await diagRaw(apiUrl, { referer: current, cookie: jar })).text);
+      break;
     }
   }
 } catch (error) {
-  diagPush(`DIAG22 error: ${error?.message || error}`);
+  diagPush(`DIAG23 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
