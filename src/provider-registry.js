@@ -54,6 +54,7 @@ import { resolveCine24h, resolvePelisFlix, resolvePelisForte, resolveSeriesFlix 
 import { resolveCdapl } from './cdapl.js';
 import { resolveVidfast } from './vidfast.js';
 import { resolveSuperembed } from './superembed.js';
+import { resolveCandlestream } from './candlestream.js';
 import { resolveHdhub4u, resolveFourKhdHub } from './hdhub4u.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
@@ -119,6 +120,9 @@ export const PROVIDER_REGISTRY = {
   // SuperEmbed (inglés): API JSON seapi.link → página del hoster → directo.
   // Opt-in: las páginas intermedias a veces exigen captcha.
   superembed: resolveSuperembed,
+  // CandleStream (inglés): vía HDHub del propio sitio
+  // (/api/hdhub-streams), verificada en vivo el 2026-12-29 (TMDB 550).
+  candlestream: resolveCandlestream,
   // HDHub4u / 4KHDHub (inglés/hindi): ficha → puente greenmotors/hubdrive →
   // hubcloud/gamerxyt → R2/FastDL/Pixel/Google (src/hubcloud.js). Opt-in:
   // los dominios rotan y la cadena depende de terceros; el doctor los mide.
@@ -155,7 +159,7 @@ export const DEFAULT_PROVIDER_IDS = [
   'sevenmovies', 'movy', 'oneflow', 'moviebox', 'cuevana', 'homecine',
   'vidsrc', 'cinejoy', 'svstream', 'cyneva', 'kaizoku', 'framextv', 'mapple',
   'cinesrc', 'unlimplay', 'moanatv', 'bikiniflix', 'movienerds', 'vixsrc',
-  'vidprime', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
+  'vidprime', 'candlestream', 'poseidonhd', 'lamovie', 'entrepeliculas', 'megadede',
   'cinecalidad', 'pelis182', 'hackstore', 'vimeus', 'pelispanda', 'hdplay4u',
   'moviemaster', 'pelisplushd', 'repelis24',
   // FlixLatam y PelisPedia se activaron por defecto a petición del usuario:

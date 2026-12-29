@@ -261,6 +261,8 @@ devuelven una página 404 amable en HTML (JSON para clientes API).
 | Episodio VixSrc | `vixsrc:tt0944947:1:2` |
 | Película VidPrime | `vidprime:tt0137523` o `tt0137523` (API vidora por TMDB: Helix, Orion y Zenith) |
 | Episodio VidPrime | `vidprime:tt0944947:1:2` |
+| Película CandleStream | `candlestream:tt0137523` o `tt0137523` (vía HDHub del sitio: ficheros directos por TMDB) |
+| Episodio CandleStream | `candlestream:tt0944947:1:2` |
 | Película PoseidonHD | `poseidonhd:tt0137523` o `tt0137523` (TMDB en la URL; Latino/Castellano vía player.php) |
 | Episodio PoseidonHD | `poseidonhd:tt0944947:1:2` |
 | Película LaMovie | `lamovie:tt0137523` o `tt0137523` (API `wp-api/v1` por título TMDB) |
@@ -654,6 +656,14 @@ Sin la página o sin máster no entrega nada. Los IMDb se convierten a TMDB vía
 `x-player-key` del bundle; `VIDPRIME_PLAYER_KEY` la sobreescribe) sirve directos de tres
 servidores (Helix, Orion, Zenith) con subtítulos; el resto de su catálogo solo da DASH/HEVC
 o 502 y no se pregunta (la API limita a 15 req/min/IP).
+
+**CandleStream** (`candlestream.xyz`, inglés): la API del sitio
+(`/api/hdhub-streams?type=…&id=<tmdb>&imdbId=<tt…>` con `x-candlestream-client: web`)
+entrega ficheros directos (MKV/MP4/HLS) mezclados con señuelos de donación/Discord, que se
+descartan; solo se entrega medio directo verificable. Su vía propia «Candle»
+(`/api/candle-source`) no responde a tiempo desde IPs de datacenter, así que no se usa.
+Los ficheros suelen ser duales (p. ej. Hindi+English): con varios idiomas no se declara
+`audioLanguage`.
 
 **PoseidonHD**: port de Master-HLS (PR #18) adaptado al repo. Sitio Next.js cuyas fichas
 (`/pelicula/{tmdb}/{slug}`, `/serie/{tmdb}/{slug}`) llevan el TMDB en la URL: la búsqueda
@@ -1076,7 +1086,7 @@ proxy no conserva ningún host reconocible.
 | `PELISFORTE_BASE` | `https://www2.pelisforte.se` | Base de PelisForte; por defecto se prueban `www2.pelisforte.se` y `pelisforte.co` |
 | `SERIESFLIX_BASE` | `https://seriesflix.buzz` | Base de SeriesFlix (espejos `.buzz/.lat/.space/.fit/.pics/.video`); rota a menudo |
 | `PELISFLIX_BASE` | `https://pelisflix.biz` | Base de PelisFlix (espejos `.biz/.casa/.codes/.art`) |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana,homecine,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,unlimplay,moanatv,bikiniflix,movienerds,vixsrc,vidprime,candlestream,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
