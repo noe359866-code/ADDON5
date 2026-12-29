@@ -277,3 +277,37 @@ test('series sin episodio o título desconocido no resuelven', async () => {
   const sinCinemeta = mock({});
   assert.deepEqual(await resolveMoviemaster('movie', 'moviemaster:tt9999999', { fetchImpl: sinCinemeta.fetchImpl }), []);
 });
+
+test('el pass de otra ficha (TMDB distinto al buscado) no entrega nada', async () => {
+  const otraFicha = PAGE_HTML.replace('movie:550:nonce123', 'movie:999:nonce123');
+  const { fetchImpl, calls } = mock({
+    ...CINEMETA,
+    [`${SITE}/api/suggest`]: json({ titles: [{ title: 'Fight Club', url: '/movie/fight-club-1999', year: 1999, type: 'movie' }] }),
+    [`${SITE}/movie/fight-club-1999`]: otraFicha,
+    [`${SITE}/api/player-pass`]: json({ ok: true, pass: 'v1.pass' }),
+  });
+  assert.deepEqual(await resolveMoviemaster('movie', 'moviemaster:tt0137523', { fetchImpl }), []);
+  assert.equal(calls.some((c) => c.url.pathname === '/servers'), false);
+  assert.equal(calls.some((c) => c.url.pathname === '/api/player-pass'), false, 'ni siquiera pide el pass de la ficha equivocada');
+});
+
+test('serie: si la sugerencia ya trae episodio, no se duplica el segmento', async () => {
+  const routes = {
+    ...CINEMETA,
+    [`${SITE}/api/suggest`]: json({ titles: [{ title: 'Prison Break', url: '/series/prison-break/season/1/episode/2', year: 2005, type: 'series' }] }),
+    [`${SITE}/series/prison-break/season/1/episode/2`]: SERIES_HTML,
+    [`${SITE}/api/player-pass`]: json({ ok: true, pass: 'v1.tv.pass' }),
+    [`${API}/embed/tv/2288`]: EMBED_HTML,
+    [`${API}/servers`]: json({
+      pendiente: false,
+      servers: [{ id: 'ok', host: 'px2.moviemaster.lat', lang: 'LAT', mode: 'proxy', type: 'hls' }],
+    }),
+    [`${API}/video`]: json({ type: 'hls', url: 'https://px2.moviemaster.lat/n/ep12' }),
+    'px2.moviemaster.lat/n/ep12': playlist(1280, 720),
+  };
+  const { fetchImpl, calls } = mock(routes);
+  const streams = await resolveMoviemaster('series', 'moviemaster:tt0455275:1:2', { fetchImpl });
+  assert.equal(streams.length, 1, JSON.stringify(streams));
+  assert.equal(calls.some((c) => c.url.pathname.includes('/season/1/episode/2/season/')), false);
+  assert.equal(calls.filter((c) => c.url.pathname === '/series/prison-break/season/1/episode/2').length, 1);
+});

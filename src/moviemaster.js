@@ -225,11 +225,12 @@ export async function resolveMoviemaster(type, rawId, opts = {}) {
   if (kind === 'series' && (season == null || episode == null)) return [];
 
   let item = null;
+  let info = null;
   if (parsed.slug) {
     const slug = parsed.slug.replace(/^\/+/, '');
     item = { url: `/${slug}`, type: kind === 'series' ? 'series' : 'movie' };
   } else {
-    const info = parsed.imdbId
+    info = parsed.imdbId
       ? await getTitleInfo(parsed.imdbId, kind, scoped)
       : parsed.tmdbId
         ? await getTitleInfoByTmdb(parsed.tmdbId, kind, scoped)
@@ -246,13 +247,12 @@ export async function resolveMoviemaster(type, rawId, opts = {}) {
   }
   if (!item?.url) return [];
 
-  const pageUrl = new URL(String(item.url), `${base}/`).toString();
-  if (kind === 'series' && !/\/season\/\d+\/episode\/\d+/i.test(pageUrl)) {
-    pageUrl.replace(/\/+$/, '');
-  }
+  const pageUrl = new URL(String(item.url), `${base}/`).toString().replace(/\/+$/, '');
+  // Si la ficha ya apunta a un episodio concreto no se duplica el segmento;
+  // el episodio exacto lo manda la consulta a /servers con season/episode.
   const watchUrl =
-    kind === 'series'
-      ? `${pageUrl.replace(/\/+$/, '')}/season/${Number(season)}/episode/${Number(episode)}`
+    kind === 'series' && !/\/season\/\d+\/episode\/\d+$/i.test(pageUrl)
+      ? `${pageUrl}/season/${Number(season)}/episode/${Number(episode)}`
       : pageUrl;
   const page = await fetchText(watchUrl, scoped, { Referer: `${base}/` });
   if (!page) return [];
@@ -261,6 +261,9 @@ export async function resolveMoviemaster(type, rawId, opts = {}) {
   const token = parsePassToken(passQuery);
   if (!token) return [];
   if (token.type !== (kind === 'series' ? 'tv' : 'movie')) return [];
+  // El pass lleva el TMDB de la ficha abierta: si el buscador casó un
+  // remake u homónimo, ese TMDB no es el del título pedido y no se sigue.
+  if (info?.tmdbId && String(info.tmdbId) !== token.tmdb) return [];
 
   const passRes = await fetchJson(new URL(passQuery, `${base}/`).toString(), scoped, {
     Referer: watchUrl,
