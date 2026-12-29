@@ -312,14 +312,14 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico v39 (temporal): candle con header + 1337embed + vidstuck sources ---
+// --- Diagnóstico v40 (temporal): candle cookies + 1337embed watch + zxc servers + vidstuck decoder ---
 const diagLines = [];
 if (rawId === 'tt0137523') {
   try {
     const { fetchText } = await import('../src/http.js');
-    const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' };
+    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const mask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/\s+/g, ' ');
-    const get = async (url, headers = UA, timeoutMs = 25000) => {
+    const get = async (url, headers = { 'User-Agent': UA }, timeoutMs = 25000) => {
       try { const r = await fetchText(url, { timeoutMs, headers }); return { status: r?.status ?? 0, text: r?.text || '', err: '' }; }
       catch (e) { return { status: 0, text: '', err: String(e?.message || e).slice(0, 100) }; }
     };
@@ -330,42 +330,92 @@ if (rawId === 'tt0137523') {
       while (n < max) {
         const i = text.indexOf(needle, from);
         if (i < 0) break;
-        diagLines.push(`DIAG39 ${label} ctx[${needle}#${n}]=${mask(text.slice(Math.max(0, i - before), i + after))}`.slice(0, 980));
+        diagLines.push(`DIAG40 ${label} ctx[${needle}#${n}]=${mask(text.slice(Math.max(0, i - before), i + after))}`.slice(0, 980));
         from = i + needle.length; n++;
       }
-      if (!n) diagLines.push(`DIAG39 ${label} sin:${needle}`);
+      if (!n) diagLines.push(`DIAG40 ${label} sin:${needle}`);
     };
-    // Candle con cabecera de cliente + serie HDHub
-    const CH = { ...UA, Accept: 'application/json,*/*', 'x-candlestream-client': 'web', Referer: 'https://candlestream.xyz/player/v2/550?v=20260826nextgenproxy1&title=Fight+Club&year=1999&imdbId=tt0137523' };
-    const cs = await get('https://candlestream.xyz/api/candle-source?type=movie&id=550&imdbId=tt0137523&server=candle&noAutoFallback=1&api=ophim', CH, 45000);
-    diagLines.push(`DIAG39 candleSrcOphim status=${cs.status} len=${cs.text.length}${cs.err ? ' err=' + cs.err : ''} body=${mask(cs.text.slice(0, 900))}`.slice(0, 1250));
-    const hdTv = await get('https://candlestream.xyz/api/hdhub-streams?type=tv&id=1399&season=1&episode=1&imdbId=tt0944947', { ...UA, Accept: 'application/json,*/*', 'x-candlestream-client': 'web' }, 45000);
-    diagLines.push(`DIAG39 hdhubTv status=${hdTv.status} len=${hdTv.text.length} body=${mask(hdTv.text.slice(0, 700))}`.slice(0, 1000));
-    // 1337embed: player de movigato
-    const em = await get('https://1337embed.wtf/embed/movie/550');
-    const emM3u8 = [...em.text.matchAll(/https?:\/\/[^"'\s]+\.m3u8[^"'\s]*/gi)].slice(0, 2).map((m) => mask(m[0]).slice(0, 120));
-    diagLines.push(`DIAG39 embed1337 status=${em.status} len=${em.text.length}${em.err ? ' err=' + em.err : ''} m3u8Html=${JSON.stringify(emM3u8)} scripts=${scriptUrls(em.text, 'https://1337embed.wtf/embed/movie/550').length}`.slice(0, 700));
-    let emJoined = em.text;
-    for (const u of scriptUrls(em.text, 'https://1337embed.wtf/embed/movie/550').slice(0, 12)) emJoined += '\n' + (await get(u)).text;
-    const emHosts = [...new Set([...emJoined.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1].toLowerCase()))]
-      .filter((h) => !/google|gstatic|w3\.org|schema\.org|youtube|cloudflareinsights/i.test(h)).slice(0, 16);
-    diagLines.push(`DIAG39 embed1337 hosts=${emHosts.join(',')} joinedLen=${emJoined.length}`.slice(0, 640));
-    const emApis = [...new Set([...emJoined.matchAll(/\/api\/[a-z0-9/_-]+/gi)].map((m) => m[0]))].slice(0, 16);
-    diagLines.push(`DIAG39 embed1337 apis=${emApis.join(',')}`.slice(0, 560));
-    allCtx('embed1337', emJoined, '.m3u8', 180, 240, 2);
-    allCtx('embed1337', emJoined, 'fetch(', 150, 280, 2);
-    // Vidstuck: contextos de "sources" y del wrapper fetch
-    const vsHtml = (await get('https://vidstuck.cc/embed/movie/550')).text;
-    let vsJoined = vsHtml;
-    for (const u of scriptUrls(vsHtml, 'https://vidstuck.cc/embed/movie/550').slice(0, 18)) vsJoined += '\n' + (await get(u)).text;
-    allCtx('vidstuck', vsJoined, '"sources"', 170, 300, 4);
-    allCtx('vidstuck', vsJoined, "'/api/", 170, 300, 3);
-    diagLines.push(`DIAG39 vidstuck apiSlash=${(vsJoined.match(/\/api\//g) || []).length} fetchParen=${(vsJoined.match(/fetch\(/g) || []).length}`.slice(0, 240));
+    // Candle: sesión con cookies (player-source → player v2 → candle-source)
+    try {
+      const jar = new Map();
+      const saveCookies = (res) => {
+        const raw = res.headers.getSetCookie ? res.headers.getSetCookie() : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+        for (const c of raw) { const [pair] = c.split(';'); const eq = pair.indexOf('='); if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim()); }
+      };
+      const cookieHeader = () => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+      const jget = async (url, extra = {}) => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 60000);
+        try {
+          const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: 'application/json,*/*', 'x-candlestream-client': 'web', ...(jar.size ? { Cookie: cookieHeader() } : {}), ...extra } });
+          saveCookies(res);
+          return { status: res.status, text: await res.text() };
+        } catch (e) { return { status: 0, text: '', err: String(e?.message || e).slice(0, 90) }; } finally { clearTimeout(t); }
+      };
+      const ps = await jget('https://candlestream.xyz/api/player-source?type=movie&id=550&title=Fight%20Club&year=1999&imdbId=tt0137523');
+      diagLines.push(`DIAG40 candlePS cookieStatus=${ps.status} cookies=${jar.size}`.slice(0, 200));
+      const launch = (() => { try { return JSON.parse(ps.text)?.data?.launchUrl || ''; } catch { return ''; } })();
+      if (launch) await jget(`https://candlestream.xyz${launch}`, { Accept: 'text/html' });
+      const cs = await jget('https://candlestream.xyz/api/candle-source?type=movie&id=550&imdbId=tt0137523&server=candle&noAutoFallback=1&api=ophim');
+      diagLines.push(`DIAG40 candleSrcCookie status=${cs.status} len=${cs.text.length}${cs.err ? ' err=' + cs.err : ''} body=${mask(cs.text.slice(0, 900))}`.slice(0, 1250));
+    } catch (e) { diagLines.push(`DIAG40 candleCookieErr ${String(e?.message || e).slice(0, 120)}`); }
+    // 1337embed: ventana amplia + sondas /api/watch
+    const emHtml = (await get('https://1337embed.wtf/embed/movie/550')).text;
+    let emJoined = emHtml;
+    for (const u of scriptUrls(emHtml, 'https://1337embed.wtf/embed/movie/550').slice(0, 12)) emJoined += '\n' + (await get(u)).text;
+    allCtx('embed1337', emJoined, '/api/watch/', 650, 320, 2);
+    for (const wu of ['https://1337embed.wtf/api/watch/embed/movie/550?fast=1', 'https://1337embed.wtf/api/watch/movie/movie/550?fast=1', 'https://1337embed.wtf/api/watch/movie/550?fast=1']) {
+      const r = await get(wu, { 'User-Agent': UA, Accept: 'application/json', Referer: 'https://1337embed.wtf/embed/movie/550' });
+      diagLines.push(`DIAG40 watchProbe ${wu.split('watch/')[1]} status=${r.status} len=${r.text.length} body=${mask(r.text.slice(0, 520))}`.slice(0, 800));
+      if (r.status === 200) break;
+    }
+    // Zxcstream: lista completa de servidores
+    const zHtml = (await get('https://zxcstream.com/watch/movie/550')).text;
+    let zFound = false;
+    for (const u of scriptUrls(zHtml, 'https://zxcstream.com/watch/movie/550').slice(0, 25)) {
+      const b = (await get(u)).text;
+      const i = b.indexOf('Main Server');
+      if (i >= 0) { diagLines.push(`DIAG40 zxcServersFull=${mask(b.slice(i, i + 2800))}`.slice(0, 2950)); zFound = true; break; }
+    }
+    if (!zFound) diagLines.push('DIAG40 zxcServersFull sinMainServer');
+    // Vidstuck: decodificador _0x por chunk (array+rotación+decoder) en VM
+    try {
+      const vm = await import('node:vm');
+      const vsHtml = (await get('https://vidstuck.cc/embed/movie/550')).text;
+      const vsChunks = [];
+      for (const u of scriptUrls(vsHtml, 'https://vidstuck.cc/embed/movie/550').slice(0, 18)) vsChunks.push(await get(u).then((r) => r.text));
+      let decodedHits = 0;
+      for (const chunk of vsChunks) {
+        if (decodedHits >= 2) break;
+        const arrFn = chunk.match(/function\s+(_0x[0-9a-f]+)\s*\(\s*\)\s*\{\s*const\s+_0x[0-9a-f]+\s*=\s*\[([\s\S]*?)\];\s*\1\s*=\s*function/);
+        const decFn = chunk.match(/function\s+(_0x[0-9a-f]+)\s*\((_0x[0-9a-f]+),\s*_0x[0-9a-f]+\)\s*\{\s*\2\s*=\s*\2\s*-\s*0x[0-9a-f]+;/);
+        if (!arrFn || !decFn) continue;
+        const rot = chunk.match(/\(function\((_0x[0-9a-f]+),\s*_0x[0-9a-f]+\)\s*\{[\s\S]*?\}\(_0x[0-9a-f]+,\s*0x[0-9a-f]+\)\)/);
+        const code = [
+          chunk.slice(arrFn.index, arrFn.index + arrFn[0].length + 400),
+          rot ? rot[0] : '',
+          chunk.slice(decFn.index, decFn.index + decFn[0].length + 200),
+          `globalThis.__dec = ${decFn[1]};`,
+        ].join('\n');
+        const ctx = vm.createContext({ globalThis: {} });
+        new vm.Script(code, { timeout: 3000 }).runInContext(ctx, { timeout: 3000 });
+        const dec = ctx.globalThis.__dec;
+        if (typeof dec !== 'function') continue;
+        const callRe = new RegExp(`${decFn[1]}\\((0x[0-9a-f]+)\\)`, 'g');
+        const interesting = [];
+        let m;
+        while ((m = callRe.exec(chunk)) && interesting.length < 10) {
+          try { const s = dec(parseInt(m[1], 16)); if (typeof s === 'string' && /(https?:|\/api|\.cc|stream|source|m3u8|\.php|\/embed)/i.test(s)) interesting.push(s.slice(0, 110)); } catch {}
+        }
+        if (interesting.length) { diagLines.push(`DIAG40 vidstuckDecoded=${JSON.stringify(interesting)}`.slice(0, 1100)); decodedHits++; }
+      }
+      if (!decodedHits) diagLines.push('DIAG40 vidstuckDecoded sinHits');
+    } catch (e) { diagLines.push(`DIAG40 vidstuckDecErr ${String(e?.message || e).slice(0, 140)}`); }
   } catch (err) {
-    diagLines.push(`DIAG39 error ${String(err?.message || err).slice(0, 140)}`);
+    diagLines.push(`DIAG40 error ${String(err?.message || err).slice(0, 140)}`);
   }
 }
-if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v39 (temporal):', ...diagLines);
+if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v40 (temporal):', ...diagLines);
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
