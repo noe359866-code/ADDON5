@@ -183,4 +183,12 @@ test('pelispediaIdentityOkay: localización distinta con año exacto se acepta; 
   assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: 2001 }, info, 'movie'), false);
   assert.equal(pelispediaIdentityOkay({ title: 'El club de la lucha', year: '1999' }, { names: ['Fight Club'] }, 'movie'), false);
   assert.equal(pelispediaIdentityOkay({ title: 'Fight Club', year: 1999 }, info, 'movie'), true);
+  // Slug de la ficha = slugify del título primario + año exacto, aunque el
+  // titular visible no comparta ni una palabra («Juego de tronos»).
+  const gotInfo = { names: ['Game of Thrones'], year: 2011 };
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/game-of-thrones' }, gotInfo, 'series-page'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/game-of-thrones-2011' }, gotInfo, 'series-page'), true);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011 }, gotInfo, 'series-page'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2012, url: 'https://pelispedia.mov/serie/game-of-thrones' }, gotInfo, 'series-page'), false);
+  assert.equal(pelispediaIdentityOkay({ title: 'Juego de tronos', year: 2011, url: 'https://pelispedia.mov/serie/terra-nova' }, gotInfo, 'series-page'), false);
 });

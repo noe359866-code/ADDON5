@@ -142,6 +142,12 @@ iframe `/vidurl/<imdb>/` del propio origen, sin etiquetas de idioma cerca
   (encabezado o `alt` del póster) para las tarjetas sin `<article>/<li>`.
 - El marco `/vidurl/` del propio sitio se acepta como contenedor Embed69 aun
   sin idioma declarado; las etiquetas las ponen las tasks de su payload.
+- Las fichas de serie se titulan en español («Juego de tronos») con slug en
+  inglés (`/serie/game-of-thrones`): la identidad acepta slug exacto del
+  título primario con el año exacto, y el filtro de tarjetas deja pasar las
+  candidatas con año exacto aunque el título no puntúe. El reintento con
+  nombres localizados (Nuvio) solo corre tras un fallo de búsqueda y
+  `getTitleInfo` cachea la variante localizada aparte de la primaria.
 
 ## Variables de entorno
 

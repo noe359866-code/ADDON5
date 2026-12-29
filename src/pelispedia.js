@@ -293,7 +293,17 @@ export function pelispediaIdentityOkay(candidate, info, kind = 'movie') {
     // a «Fight Club») comparten palabra distintiva pero no llegan a 0.75: con
     // el año exacto y la mitad de las palabras coincidentes se acepta.
     const exactYear = info.year && candidate.year && Number(info.year) === Number(candidate.year);
-    if (!(best >= 0.5 && exactYear)) return false;
+    if (!(best >= 0.5 && exactYear)) {
+      // El slug de la ficha es el del título primario («/serie/game-of-thrones»)
+      // aunque el titular visible esté localizado («Juego de tronos»): con el
+      // año exacto, esa coincidencia identifica la obra sin nombres locales.
+      const slug = candidateSlug(candidate.url || candidate.sourceUrl);
+      const slugHit = Boolean(exactYear && slug && info.names.some((name) => {
+        const wanted = slugify(name).toLowerCase();
+        return wanted && (slug === wanted || slug === `${wanted}-${info.year}`);
+      }));
+      if (!slugHit) return false;
+    }
   }
   if (!yearsCompatible(candidate.year, info.year, kind)) return false;
   // Sin año no se puede distinguir una película homónima. Para la ficha de
@@ -571,6 +581,16 @@ function uniqueNames(values) {
   return out;
 }
 
+function candidateSlug(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    return new URL(raw).pathname.split('/').filter(Boolean).pop()?.toLowerCase() || '';
+  } catch {
+    return raw.split(/[?#]/)[0].split('/').filter(Boolean).pop()?.toLowerCase() || '';
+  }
+}
+
 function slugify(value) {
   return normalizeName(value).replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
 }
@@ -665,9 +685,16 @@ async function findDetail(info, kind, parsed, scoped, seen) {
       const search = await requestSitePage(searchUrl, scoped, `${base}/`);
       if (!search) continue;
       const cards = parsePelisPediaSearch(search.text, base, kind)
-        .map((card) => ({ ...card, score: candidateScore(card, info) }))
-        .filter((card) => card.score >= 0.35)
-        .sort((a, b) => b.score - a.score)
+        .map((card) => ({
+          ...card,
+          score: candidateScore(card, info),
+          exactYear: Boolean(info.year && card.year && Number(info.year) === Number(card.year)),
+        }))
+        // Una tarjeta localizada («Juego de tronos») puede puntuar 0 contra
+        // los nombres primarios: con el año exacto se prueba igual y la
+        // identidad decide (slug + año). El resto se descarta sin coste.
+        .filter((card) => card.score >= 0.35 || card.exactYear)
+        .sort((a, b) => (b.score + (b.exactYear ? 0.4 : 0)) - (a.score + (a.exactYear ? 0.4 : 0)))
         .slice(0, MAX_CANDIDATES);
       for (const card of cards) {
         const detail = await tryCandidate(card);

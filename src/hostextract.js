@@ -598,7 +598,7 @@ function sunnyPv(url) {
   }
 }
 
-async function extractSunnyApi(host, slug, pv, pageUrl, opts, label) {
+async function extractSunnyApi(host, slug, pv, pageUrl, opts, label, state = null) {
   if (!host || !slug) return null;
   const api = `https://${host}/api/stream?s=${encodeURIComponent(slug)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
   const res = await fetchText(api, {
@@ -616,6 +616,9 @@ async function extractSunnyApi(host, slug, pv, pageUrl, opts, label) {
   } catch {
     return null;
   }
+  // Config del player sin `stream` (retención anti-bot): en los espejos
+  // devuelve la misma forma, así que el llamante no debe insistir.
+  if (state && parsed?.data && typeof parsed.data === 'object') state.sawConfig = true;
   const sources = sunnySources(parsed?.data);
   if (!sources.length || SW_AD_RE.test(sources[0])) return null;
   let media;
@@ -641,8 +644,13 @@ async function extractVidHigh(url, referer, opts) {
   const pv = url.searchParams.get('pv') || '';
   const hosts = [...new Set([url.hostname, ...VIDHIGH_HOSTS])];
   for (const host of hosts) {
-    const found = await extractSunnyApi(host, slug, pv, url.href, opts, 'VidHigh');
+    const state = {};
+    const found = await extractSunnyApi(host, slug, pv, url.href, opts, 'VidHigh', state);
     if (found?.url) return found;
+    // El origen respondió la config sin medio: los espejos retienen igual
+    // (verificado) y cada intento quema presupuesto; solo se insiste tras
+    // un error de red/HTTP, no tras una retención limpia.
+    if (state.sawConfig) break;
   }
   return null;
 }
@@ -667,11 +675,15 @@ async function extractSunnyStreamWish(url, referer, opts) {
     attempts.push({ host, slug, pv, pageUrl });
   };
   if (url.hostname === 'hglink.to') {
-    // hglink.to no tiene /api/stream: salta por JS a vibuxer y de ahí al shell.
+    // hglink.to no tiene /api/stream: salta por JS a vibuxer, que redirige
+    // al shell sunny. Se intenta el destino seguido; pedirle a vibuxer.com
+    // su propio /api/stream es un 403 seguro cuando hubo redirección.
     const vibuxer = url.href.replace('hglink.to', 'vibuxer.com');
-    add(vibuxer);
     const followedVibuxer = await getText(vibuxer, ref, opts).catch(() => null);
-    if (followedVibuxer?.url && followedVibuxer.url !== vibuxer) add(followedVibuxer.url);
+    let followedHost = '';
+    try { followedHost = followedVibuxer?.url ? new URL(followedVibuxer.url).hostname : ''; } catch { followedHost = ''; }
+    if (followedHost && followedHost !== 'vibuxer.com') add(followedVibuxer.url);
+    else add(vibuxer);
   } else {
     add(url.href);
     const followed = await getText(url.href, ref, opts).catch(() => null);

@@ -66,7 +66,7 @@ test('VidHigh: sin prefer manda tiktok (orden del bundle)', async () => {
   assert.equal(out?.url, 'https://cdn.example/v/t.mp4');
 });
 
-test('VidHigh: config sin stream en origen y espejos devuelve null', async () => {
+test('VidHigh: config sin stream en el origen corta los espejos (retención idéntica)', async () => {
   const cfg = () => json({ data: { title: 'x', poster: 'https://vidhigh-stream.com/img/a/b/poster.jpg' } });
   const { fetchImpl, calls } = mock({
     'vidhigh-player.com/api/stream': cfg,
@@ -75,7 +75,20 @@ test('VidHigh: config sin stream en origen y espejos devuelve null', async () =>
   });
   const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl });
   assert.equal(out, null);
-  assert.ok(calls.filter(({ url }) => url.pathname === '/api/stream').length >= 3);
+  // Una sola llamada: la config sin stream es retención anti-bot y los
+  // espejos devuelven la misma forma; insistir quema el presupuesto.
+  assert.equal(calls.filter(({ url }) => url.pathname === '/api/stream').length, 1);
+});
+
+test('VidHigh: tras error en el origen sí se prueba el espejo', async () => {
+  const { fetchImpl, calls } = mock({
+    'vidhigh-player.com/api/stream': () => html('', 404),
+    'vidhigh-stream.com/api/stream': () => json({ data: { stream: { direct: 'https://cdn.example/v/mirror.mp4' } } }),
+  });
+  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl });
+  assert.equal(out?.url, 'https://cdn.example/v/mirror.mp4');
+  assert.equal(out?.label, 'VidHigh');
+  assert.equal(calls.filter(({ url }) => url.pathname === '/api/stream').length, 2);
 });
 
 test('StreamWish nueva generación: sin links/file, el medio llega por /api/stream', async () => {

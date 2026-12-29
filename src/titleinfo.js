@@ -234,7 +234,10 @@ export async function getTitleInfo(imdbId, type, opts = {}) {
   if (!/^tt\d{6,12}$/i.test(id)) return null;
   const kind = type === 'series' || type === 'tv' ? 'series' : 'movie';
   if (opts.fetchImpl) return fetchTitleInfo(id.toLowerCase(), kind, opts);
-  const key = `${kind}:${id.toLowerCase()}`;
+  // La variante localizada (`nuvioFallback: true`) fusiona nombres de
+  // Nuvio sobre la primaria: debe tener su propia entrada, o devuelve la
+  // caché en inglés y los reintentos por nombre localizado no ven nada nuevo.
+  const key = `${kind}:${id.toLowerCase()}${opts.nuvioFallback === true ? ':loc' : ''}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
   const pending = inflight.get(key);
