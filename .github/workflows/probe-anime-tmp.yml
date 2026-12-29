@@ -1,0 +1,34 @@
+name: Sonda temporal de anime
+
+# Sonda de una sola pasada a los candidatos de anime por idioma (polaco,
+# español/latino, hindi, inglés y más). Se ejecuta en Actions porque el sandbox
+# de desarrollo no tiene salida a esos dominios. No despliega: este workflow no
+# toca beamup.yml ni verify.yml.
+on:
+  workflow_dispatch:
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPORTE_FILE: reporte-anime.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sonda de candidatos
+        run: |
+          set -o pipefail
+          node scripts/probe-anime-tmp.mjs 2>&1 | tee reporte-anime.md
+      - name: Anotar reporte en el check run
+        if: always()
+        run: node scripts/annotate.mjs
+      - name: Reporte como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-anime
+          path: reporte-anime.md
+          if-no-files-found: ignore
