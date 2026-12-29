@@ -303,19 +303,19 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v2: cadena payload->clave->tasks y PelisPedia .mov --
+// --- Diagnóstico Embed69 v3: extracción por embed y plantilla PelisPedia .mov --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
-async function diagFetch(url) {
+async function diagFetch(url, referer) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     const res = await fetch(url, {
       headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
-        referer: `${new URL(url).origin}/`,
+        ...(referer ? { referer } : {}),
         accept: 'text/html,application/xhtml+xml',
       },
       redirect: 'follow',
@@ -329,91 +329,56 @@ async function diagFetch(url) {
   }
 }
 
-function diagHostOf(url) {
-  try { return new URL(url).hostname; } catch { return '?'; }
-}
+const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
+const diagHostify = (text) => String(text || '').replace(/https?:\/\/[^\s"'<>)\]]+/gi, (u) => diagHostOf(u));
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
-  const peli = await import('../src/pelispedia.js');
+  const hostextract = await import('../src/hostextract.js');
 
-  const walkChain = async (label, pageUrl) => {
-    const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-    if (!page) { diagPush(`DIAG2 ${label}: transporte sin respuesta`); return; }
-    const text = page.text || '';
-    const has = (re) => re.test(text);
-    diagPush(`DIAG2 ${label}: ok=${page.ok} status=${page.status} len=${text.length} LINK=${has(/LINK_CHALLENGE\s*=/)}${has(/LINK_SALT\s*=/)} POW=${has(/POW_CHALLENGE\s*=/)}${has(/POW_DIFFICULTY\s*=/)}${has(/POW_SALT\s*=/)} dataLinkLet=${has(/let\s+dataLink\s*=/)}`);
-    const key = e69.deriveEmbed69Key(text, Date.now() + 8000);
-    diagPush(`DIAG2 ${label}: key=${key ? `ok(${key.length}B)` : 'NULL'}`);
-    const raw = e69.extractEmbed69Payload(text);
-    if (!raw) { diagPush(`DIAG2 ${label}: payload=NULL`); return; }
-    const items = Array.isArray(raw) ? raw : Object.values(raw);
-    const langs = {};
-    let embedsTotal = 0;
-    const servers = [];
-    let sampleLinkClass = '';
-    let sampleDecrypted = 'sin muestra';
-    for (const item of items) {
-      const lang = String(item?.video_language ?? '?');
-      langs[lang] = (langs[lang] || 0) + 1;
-      const embeds = Array.isArray(item?.sortedEmbeds) ? item.sortedEmbeds : [];
-      embedsTotal += embeds.length;
-      for (const embed of embeds) {
-        if (embed?.servername) servers.push(String(embed.servername));
-        if (!sampleLinkClass && embed?.link) {
-          const v = String(embed.link);
-          sampleLinkClass = v.includes('http') ? 'http-directo' : (v.split('.').length === 3 ? 'jwt-3partes' : `b64 len=${v.length}`);
-          const dec = e69.decryptEmbed69Link(v, key);
-          sampleDecrypted = dec ? `host=${diagHostOf(dec)}` : `NULL (b64decLen=${(() => { try { return Buffer.from(v, 'base64').length; } catch { return '?'; } })()})`;
-        }
-      }
-    }
-    diagPush(`DIAG2 ${label}: items=${items.length} langs=${JSON.stringify(langs)} embeds=${embedsTotal} muestra=${sampleLinkClass} descifrado=${sampleDecrypted}`);
-    diagPush(`DIAG2 ${label}: servers=${JSON.stringify([...new Set(servers)].slice(0, 10))}`);
+  // 1) Extracción embed a embed desde la página de EntrePeliculas.
+  const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
+  const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
+  if (page?.ok) {
+    const key = e69.deriveEmbed69Key(page.text, Date.now() + 8000);
+    const raw = e69.extractEmbed69Payload(page.text);
+    const items = Array.isArray(raw) ? raw : Object.values(raw || {});
     const tasks = e69.collectEmbed69Embeds(items, key);
-    diagPush(`DIAG2 ${label}: tasks=${tasks.length} hosts=${JSON.stringify([...new Set(tasks.map((t) => diagHostOf(t.url)))].slice(0, 8))} langsTasks=${JSON.stringify(tasks.reduce((a, t) => { a[t.lang] = (a[t.lang] || 0) + 1; return a; }, {}))}`);
-    const trace = [];
-    const streams = await e69.resolveEmbed69Page(pageUrl, label, 'movie', undefined, undefined, { trace, embed69TimeoutMs: 9000 }).catch((e) => { trace.push(`throw:${e?.message || e}`); return []; });
-    diagPush(`DIAG2 ${label}: resolveEmbed69Page streams=${streams.length} trace=${JSON.stringify(trace.slice(0, 4))}`);
-  };
+    diagPush(`DIAG3 embeds: tasks=${tasks.length}`);
+    for (const task of tasks.slice(0, 4)) {
+      const host = diagHostOf(task.url);
+      const r = await diagFetch(task.url, pageUrl);
+      const lower = r.text.toLowerCase();
+      const count = (n) => lower.split(n).length - 1;
+      diagPush(`DIAG3 ${task.server}/${host}: fetch=${r.status} finalHost=${diagHostOf(r.finalUrl)} len=${r.text.length} m3u8=${count('.m3u8')} mp4=${count('.mp4')} jw=${count('jwplayer')} packed=${count('eval(function')} file=${count('file:')}`);
+      const extracted = await hostextract.extractHostStream(task.url, pageUrl, { embed69TimeoutMs: 9000 }).catch(() => null);
+      diagPush(`DIAG3 ${task.server}/${host}: extract=${extracted?.url ? `${diagHostOf(extracted.url)} kind=${extracted.kind || '?'}` : 'NULL'}`);
+    }
+  } else {
+    diagPush('DIAG3 embeds: página vidurl sin respuesta');
+  }
 
-  await walkChain('entrepeliculas', 'https://entrepeliculasyseries.nz/vidurl/tt0137523/');
-  await walkChain('embed69f', 'https://embed69.org/f/tt0137523/');
+  // 2) PelisPedia .mov: cómo busca la plantilla nueva y qué trae una ficha.
+  const home = await diagFetch('https://pelispedia.mov/');
+  const forms = [...home.text.matchAll(/<form\b[^>]*>/gi)].map((m) => diagHostify(m[0]).slice(0, 160));
+  const inputs = [...home.text.matchAll(/<input\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>/gi)].map((m) => m[1]);
+  const scriptSrcs = [...new Set([...home.text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => diagHostOf(m[1])))].slice(0, 8);
+  diagPush(`DIAG3 peli-home: forms=${JSON.stringify(forms.slice(0, 3))}`);
+  diagPush(`DIAG3 peli-home: inputNames=${JSON.stringify([...new Set(inputs)].slice(0, 12))} scriptHosts=${JSON.stringify(scriptSrcs)}`);
 
-  // PelisPedia .mov: buscadores alternativos y estructura de ficha nueva.
-  const peliLinks = (text, base) => [...new Set([...text.matchAll(/href\s*=\s*"([^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)].map((m) => { try { return new URL(m[1], base).href.split('?')[0]; } catch { return null; } }).filter(Boolean))];
-  const searchUrls = [
-    'https://pelispedia.mov/search?q=fight+club',
-    'https://pelispedia.mov/explorar?s=fight+club',
-    'https://pelispedia.mov/?s=fight+club',
-  ];
-  let homeDetailUrl = '';
-  for (const url of searchUrls) {
-    const r = await diagFetch(url);
-    const links = peliLinks(r.text, url);
-    const fight = links.filter((l) => /fight|club/i.test(l));
-    diagPush(`DIAG2 peli-search ${new URL(url).pathname} -> ${r.status} final=${diagHostOf(r.finalUrl)}${new URL(r.finalUrl).pathname} len=${r.text.length} links=${links.length} fightLinks=${JSON.stringify(fight.slice(0, 3))}`);
-    const cards = peli.parsePelisPediaSearch(r.text, 'https://pelispedia.mov', 'movie');
-    diagPush(`DIAG2 peli-search ${new URL(url).pathname} parseCards=${cards.length} top=${JSON.stringify(cards.slice(0, 2).map((c) => String(c.title || c.url || '').slice(0, 40)))}`);
-    if (!homeDetailUrl && links.length) homeDetailUrl = links.find((l) => l.includes('/pelicula/')) || links[0];
-  }
-  for (const path of ['/wp-sitemap.xml', '/sitemap.xml']) {
-    const r = await diagFetch(`https://pelispedia.mov${path}`);
-    const locs = [...r.text.matchAll(/<loc>([^<]+)<\/loc>/gi)].map((m) => m[1]);
-    const peliculas = locs.filter((l) => l.includes('/pelicula/'));
-    diagPush(`DIAG2 peli-sitemap ${path} -> ${r.status} len=${r.text.length} locs=${locs.length} peliculas=${peliculas.length} muestra=${JSON.stringify(peliculas.slice(0, 2).map((l) => l.split('/').pop()))}`);
-  }
-  if (homeDetailUrl) {
-    const r = await diagFetch(homeDetailUrl);
-    const lower = r.text.toLowerCase();
-    const count = (n) => lower.split(n).length - 1;
-    let options = -1;
-    try { options = peli.parsePelisPediaOptions(r.text, 'https://pelispedia.mov').length; } catch { options = -2; }
-    diagPush(`DIAG2 peli-detail ${homeDetailUrl.split('/').slice(-2).join('/')} -> ${r.status} len=${r.text.length} embed69=${count('embed69')} xupalace=${count('xupalace')} vidurl=${count('vidurl')} options=${options}`);
-  }
+  const detailUrl = 'https://pelispedia.mov/pelicula/goodbye-honey-SZIDU4/';
+  const detail = await diagFetch(detailUrl);
+  const dLower = detail.text.toLowerCase();
+  const dCount = (n) => dLower.split(n).length - 1;
+  const iframeHosts = [...new Set([...detail.text.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)].map((m) => diagHostOf(m[1] || m[2] || m[3])))].slice(0, 6);
+  diagPush(`DIAG3 peli-detail: status=${detail.status} len=${detail.text.length} iframes=${JSON.stringify(iframeHosts)} players=${dCount('player')} server=${dCount('data-server')} opcion=${dCount('opcion')} latino=${dCount('latino')} api=${dCount('/api/')}`);
+  const vidIdx = dLower.indexOf('vidurl');
+  if (vidIdx >= 0) diagPush(`DIAG3 peli-detail vidurlCtx=${JSON.stringify(diagHostify(detail.text.slice(Math.max(0, vidIdx - 80), vidIdx + 160)).replace(/\s+/g, ' ').slice(0, 240))}`);
+  const apiHits = [...new Set([...detail.text.matchAll(/["'](\/(?:api|player|embed)[^"'\s<>]{0,60})["']/gi)].map((m) => m[1].split('/').slice(0, 3).join('/')))].slice(0, 6);
+  diagPush(`DIAG3 peli-detail apiPaths=${JSON.stringify(apiHits)}`);
 } catch (error) {
-  diagPush(`DIAG2 error: ${error?.message || error}`);
+  diagPush(`DIAG3 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
