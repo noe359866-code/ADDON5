@@ -303,17 +303,15 @@ if (auditTargets.length) {
   }
 }
 
-// --- Diagnóstico Embed69 v23: cadena de redirecciones y pv hacia /api/stream --
+// --- Diagnóstico Embed69 v24: polling de /api/stream y otro título --
 // Temporal: se retira cuando la familia Embed69 resuelva en el Doctor.
 const diagLines = [];
 const diagPush = (line) => { diagLines.push(line); console.log(line); };
 
 const diagHostOf = (url) => { try { return new URL(url).hostname; } catch { return '?'; } };
-const diagMask = (t) => String(t || '').replace(/=/g, ' EQUALS ').replace(/\?/g, ' QMARK ').replace(/[A-Za-z0-9_\-]{16,}/g, (m) => `${m.slice(0, 4)}…(${m.length})`).replace(/\s+/g, ' ');
-const diagParams = (url) => { try { return [...new URL(url).searchParams.keys()].join(',') || '-'; } catch { return '?'; } };
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
-async function diagRaw(url, { referer, cookie, follow = false } = {}) {
+async function diagRaw(url, { referer, cookie } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
@@ -322,15 +320,15 @@ async function diagRaw(url, { referer, cookie, follow = false } = {}) {
         'user-agent': UA,
         ...(referer ? { referer } : {}),
         ...(cookie ? { cookie } : {}),
-        accept: 'text/html,application/xhtml+xml,application/json,*/*',
+        accept: 'application/json,text/html,*/*',
       },
-      redirect: follow ? 'follow' : 'manual',
+      redirect: 'follow',
       signal: ctrl.signal,
     });
     const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-    return { status: res.status, finalUrl: res.url, loc: res.headers.get('location') || '', setCookies, text: await res.text() };
+    return { status: res.status, finalUrl: res.url, setCookies, text: await res.text() };
   } catch (error) {
-    return { status: 0, finalUrl: url, loc: '', setCookies: [], text: '', error: error?.name || 'error' };
+    return { status: 0, finalUrl: url, setCookies: [], text: '', error: error?.name || 'error' };
   } finally {
     clearTimeout(timer);
   }
@@ -343,70 +341,49 @@ function apiCheck(label, text) {
     const j = JSON.parse(text);
     const d = j.data || {};
     const streamKeys = d.stream && typeof d.stream === 'object' ? Object.keys(d.stream) : null;
-    const rootStream = j.stream && typeof j.stream === 'object' ? Object.keys(j.stream) : null;
-    diagPush(`DIAG23 ${label}: rootKeys=${JSON.stringify(Object.keys(j).slice(0, 8))} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'} rootStream=${rootStream ? JSON.stringify(rootStream) : 'AUSENTE'}`);
-  } catch { diagPush(`DIAG23 ${label}: noJson len=${text.length}`); }
+    diagPush(`DIAG24 ${label}: len=${text.length} titleLen=${typeof d.title === 'string' ? d.title.length : '-'} dataStream=${streamKeys ? JSON.stringify(streamKeys) : 'AUSENTE'}`);
+    return j;
+  } catch { diagPush(`DIAG24 ${label}: noJson len=${text.length}`); return null; }
 }
 
 try {
   const e69 = await import('../src/embed69.js');
   const e69page = await import('../src/embed69-page.js');
 
-  const pageUrl = 'https://entrepeliculasyseries.nz/vidurl/tt0137523/';
-  const page = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
-  const rawPayload = page?.ok ? e69.extractEmbed69Payload(page.text) : null;
-  const tasks = e69.collectEmbed69Embeds(Array.isArray(rawPayload) ? rawPayload : Object.values(rawPayload || {}), e69.deriveEmbed69Key(page.text, Date.now() + 8000));
-  const sw = tasks.find((t) => t.url.includes('hglink.to'));
-  const vh = tasks.find((t) => diagHostOf(t.url).includes('vidhigh'));
-
-  const walk = async (label, startUrl, referer) => {
-    let current = startUrl;
-    let jar = '';
-    for (let hop = 0; hop < 5; hop += 1) {
-      const r = await diagRaw(current, { referer, cookie: jar });
-      const h = cookieHeader(r.setCookies);
-      if (h) jar = jar ? `${jar}; ${h}` : h;
-      diagPush(`DIAG23 ${label} hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(new URL(r.loc, current))}${new URL(r.loc, current).pathname} params=${diagParams(new URL(r.loc, current))}` : '-'} len=${r.text.length}`);
-      if (r.status >= 300 && r.status < 400 && r.loc) { current = new URL(r.loc, current).href; continue; }
-      return { finalUrl: current, jar };
-    }
-    return { finalUrl: current, jar };
+  const tasksOf = async (pageUrl) => {
+    const pg = await e69page.fetchEmbed69Page(pageUrl, { timeoutMs: 12000 }).catch(() => null);
+    if (!pg?.ok) return null;
+    const raw = e69.extractEmbed69Payload(pg.text);
+    return e69.collectEmbed69Embeds(Array.isArray(raw) ? raw : Object.values(raw || {}), e69.deriveEmbed69Key(pg.text, Date.now() + 8000));
   };
 
-  if (vh) {
-    const { finalUrl, jar } = await walk('vidhigh', vh.url, pageUrl);
-    const fUrl = new URL(finalUrl);
-    const pop = fUrl.pathname.split('/').filter(Boolean).pop() || '';
-    const pv = fUrl.searchParams.get('pv');
-    diagPush(`DIAG23 vidhigh final: host=${fUrl.hostname} popTipo=${pop === new URL(vh.url).pathname.replace('/', '') ? 'code' : 'otro'} pvLen=${pv ? pv.length : 0}`);
-    const apiUrl = `https://${fUrl.hostname}/api/stream?s=${encodeURIComponent(pop)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
-    apiCheck('vidhigh apiFinal', (await diagRaw(apiUrl, { referer: finalUrl, cookie: jar })).text);
+  // Fight Club: tres llamadas seguidas a /api/stream (teoría del polling).
+  const fcTasks = await tasksOf('https://entrepeliculasyseries.nz/vidurl/tt0137523/');
+  const fcVh = fcTasks?.find((t) => diagHostOf(t.url).includes('vidhigh'));
+  if (fcVh) {
+    const code = new URL(fcVh.url).pathname.split('/').filter(Boolean).pop() || '';
+    let jar = '';
+    for (let i = 0; i < 3; i += 1) {
+      const api = await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: fcVh.url, cookie: jar });
+      const h = cookieHeader(api.setCookies);
+      if (h) jar = jar ? `${jar}; ${h}` : h;
+      apiCheck(`fc poll#${i}`, api.text);
+      if (i < 2) await new Promise((res) => setTimeout(res, 3000));
+    }
+  } else {
+    diagPush('DIAG24 fc vidhigh task AUSENTE');
   }
 
-  if (sw) {
-    const vib = sw.url.replace('hglink.to', 'vibuxer.com');
-    const hgPage = await diagRaw(sw.url, { referer: pageUrl });
-    const hgJar = cookieHeader(hgPage.setCookies);
-    diagPush(`DIAG23 hglink pageCookies=${JSON.stringify(hgPage.setCookies.map((c) => c.split(';')[0].split('=')[0]))}`);
-    let current = vib;
-    let jar = hgJar;
-    for (let hop = 0; hop < 5; hop += 1) {
-      const r = await diagRaw(current, { referer: sw.url, cookie: jar });
-      const h = cookieHeader(r.setCookies);
-      if (h) jar = jar ? `${jar}; ${h}` : h;
-      diagPush(`DIAG23 vibuxer(conJarHg) hop${hop}: status=${r.status} loc=${r.loc ? `${diagHostOf(new URL(r.loc, current))}${new URL(r.loc, current).pathname} params=${diagParams(new URL(r.loc, current))}` : '-'} len=${r.text.length}`);
-      if (r.status >= 300 && r.status < 400 && r.loc) { current = new URL(r.loc, current).href; continue; }
-      const fUrl = new URL(current);
-      const pop = fUrl.pathname.split('/').filter(Boolean).pop() || '';
-      const pv = fUrl.searchParams.get('pv');
-      diagPush(`DIAG23 vibuxer final: host=${fUrl.hostname} pvLen=${pv ? pv.length : 0}`);
-      const apiUrl = `https://${fUrl.hostname}/api/stream?s=${encodeURIComponent(pop)}${pv ? `&pv=${encodeURIComponent(pv)}` : ''}`;
-      apiCheck('vibuxer apiFinal', (await diagRaw(apiUrl, { referer: current, cookie: jar })).text);
-      break;
-    }
+  // The Matrix (tt0133093): ¿su vidhigh trae stream?
+  const mxTasks = await tasksOf('https://entrepeliculasyseries.nz/vidurl/tt0133093/');
+  const mxVh = mxTasks?.find((t) => diagHostOf(t.url).includes('vidhigh'));
+  diagPush(`DIAG24 matrix task vidhigh=${mxVh ? 'si' : 'no'} totalTasks=${mxTasks?.length ?? '-'}`);
+  if (mxVh) {
+    const code = new URL(mxVh.url).pathname.split('/').filter(Boolean).pop() || '';
+    apiCheck('matrix api', (await diagRaw(`https://vidhigh-stream.com/api/stream?s=${encodeURIComponent(code)}`, { referer: mxVh.url })).text);
   }
 } catch (error) {
-  diagPush(`DIAG23 error: ${error?.message || error}`);
+  diagPush(`DIAG24 error: ${error?.message || error}`);
 }
 
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
