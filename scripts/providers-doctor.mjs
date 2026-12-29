@@ -303,6 +303,68 @@ if (auditTargets.length) {
   }
 }
 
+// --- Diagnóstico Embed69: huellas del HTML crudo por paso --------------------
+// PelisPedia (bases .mov/.is) y la cadena vidurl/embed69 de FlixLatam,
+// EntrePeliculas y MegaDede: estado y marcadores del payload por URL.
+async function diagFetch(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        referer: `${new URL(url).origin}/`,
+        accept: 'text/html,application/xhtml+xml',
+      },
+      redirect: 'follow',
+      signal: ctrl.signal,
+    });
+    return { status: res.status, finalUrl: res.url, text: await res.text() };
+  } catch (error) {
+    return { status: 0, finalUrl: url, text: '', error: error?.name || 'error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function diagPrint(label, r) {
+  const text = r.text || '';
+  const lower = text.toLowerCase();
+  const count = (needle) => lower.split(needle).length - 1;
+  const pow = (text.match(/POW_DIFFICULTY\s*=\s*(\d+)/i) || [])[1] || '-';
+  const iframeHosts = [];
+  for (const m of text.matchAll(/<iframe[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
+    try { iframeHosts.push(new URL(m[1] || m[2] || m[3], r.finalUrl).hostname); } catch { /* sin host */ }
+    if (iframeHosts.length >= 4) break;
+  }
+  let finalShort = r.finalUrl;
+  try { const u = new URL(r.finalUrl); finalShort = `${u.hostname}${u.pathname.split('/').slice(0, 3).join('/')}`; } catch { /* tal cual */ }
+  console.log(`DIAG ${label} -> ${r.status} final=${finalShort} len=${text.length} linkChallenge=${count('link_challenge')} linkSalt=${count('link_salt')} powDiff=${pow} dataLink=${count('datalink')} anubis=${count('anubis_challenge')} iframes=${JSON.stringify(iframeHosts)}${r.error ? ` error=${r.error}` : ''}`);
+  return text;
+}
+
+try {
+  const pelFront = diagPrint('pelispedia.mov root', await diagFetch('https://pelispedia.mov/'));
+  const pelIsSearch = diagPrint('pelispedia.is search', await diagFetch('https://pelispedia.is/?s=fight+club'));
+  const pelMovSearch = diagPrint('pelispedia.mov search', await diagFetch('https://pelispedia.mov/?s=fight+club'));
+  const linksOf = (text) => [...new Set([...text.matchAll(/href\s*=\s*"([^"]*\/(?:pelicula|serie)\/[^"]*)"/gi)].map((m) => m[1].split('?')[0].slice(0, 90)))].slice(0, 4);
+  console.log(`DIAG pelispedia.is links=${JSON.stringify(linksOf(pelIsSearch))}`);
+  console.log(`DIAG pelispedia.mov links=${JSON.stringify(linksOf(pelMovSearch))}`);
+  for (const slug of ['fight-club-1999', 'el-club-de-la-pelea', 'el-club-de-la-lucha']) {
+    diagPrint(`pelispedia.is /pelicula/${slug}`, await diagFetch(`https://pelispedia.is/pelicula/${slug}/`));
+  }
+  for (const slug of ['fight-club-1999', 'el-club-de-la-pelea']) {
+    diagPrint(`pelispedia.mov /pelicula/${slug}`, await diagFetch(`https://pelispedia.mov/pelicula/${slug}/`));
+  }
+  diagPrint('flixlatam vidurl', await diagFetch('https://flixlatam.com/vidurl/tt0137523/'));
+  diagPrint('embed69 /f/', await diagFetch('https://embed69.org/f/tt0137523/'));
+  diagPrint('entrepeliculas vidurl', await diagFetch('https://entrepeliculasyseries.nz/vidurl/tt0137523/'));
+  diagPrint('megadede vidurl', await diagFetch('https://megadede.mobi/vidurl/tt0137523/'));
+  void pelFront;
+} catch (error) {
+  console.log(`DIAG error: ${error?.message || error}`);
+}
+
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
