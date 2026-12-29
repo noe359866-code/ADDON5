@@ -7,7 +7,7 @@
 // Contrato: cada extractor devuelve { url, label, height?, referer } o null
 // y nunca lanza. Los tests mockean `fetchImpl`, así que el desempaquetado y
 // la decodificación quedan cubiertos sin red.
-import { decodeEntities, fetchText, postForm, USER_AGENT } from './http.js';
+import { decodeEntities, fetchText, postForm, postJson, USER_AGENT } from './http.js';
 import { formatOf, hlsInfo, publicUrl } from './provider-common.js';
 import { parseAttrs } from './htmlscan.js';
 
@@ -491,7 +491,70 @@ function swQuotedMedia(corpus) {
   return null;
 }
 
+// Espejos StreamWish conocidos (Kinora/liss-tv, dic-2026): el mismo /e/<id>
+// vive en todos y varios siguen sirviendo el packer clásico mientras el host
+// principal ya migró al shell JS de sunny. vibuxer/audinifer encabezan porque
+// no redirigen: entregan el packer directamente.
+const STREAMWISH_MIRRORS = [
+  'vibuxer.com',
+  'audinifer.com',
+  'flaswish.com',
+  'swishsrv.com',
+  'streamwish.to',
+  'streamwish.com',
+  'streamwish.top',
+  'strwish.com',
+  'hglink.to',
+  'hlswish.com',
+  'swhoi.com',
+  'embedwish.com',
+  'hanerix.com',
+  'streamwish.fun',
+  'streamwish.site',
+  'dwish.pro',
+  'asnwish.com',
+  'jodwish.com',
+  'obeywish.com',
+  'playerwish.com',
+  'wishembed.pro',
+  'swdyu.com',
+];
+const STREAMWISH_RACE_CAP = 6;
+
+function streamwishMirrorUrls(url) {
+  const given = url.hostname.toLowerCase();
+  // hglink.to es solo un redirector a vibuxer.com: tratarlos como el mismo espejo.
+  const givenKey = given === 'hglink.to' ? 'vibuxer.com' : given;
+  const hosts = [given];
+  for (const host of STREAMWISH_MIRRORS) {
+    const key = host === 'hglink.to' ? 'vibuxer.com' : host;
+    if (key === givenKey || hosts.includes(host)) continue;
+    hosts.push(host);
+  }
+  return hosts.map((host) => {
+    const mirror = new URL(url.href);
+    mirror.hostname = host;
+    return mirror;
+  });
+}
+
 async function extractStreamWishLegacy(url, referer, opts, initial = null) {
+  if (initial) return extractStreamWishLegacyOnce(url, referer, opts, initial);
+  const mirrors = streamwishMirrorUrls(url);
+  if (mirrors.length <= 1) return extractStreamWishLegacyOnce(url, referer, opts);
+  // Carrera de espejos: misma id, espejos distintos. Gana el primero que
+  // devuelva medio; los perdedores quedan acotados por el plazo del proveedor.
+  const cap = opts.streamwishMirrorRaceCap ?? STREAMWISH_RACE_CAP;
+  const attempts = mirrors.slice(0, Math.max(1, cap))
+    .map((mirror) => extractStreamWishLegacyOnce(mirror, referer, opts).catch(() => null));
+  const settled = await Promise.allSettled(attempts);
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled' && entry.value?.url) return entry.value;
+  }
+  return null;
+}
+
+async function extractStreamWishLegacyOnce(url, referer, opts, initial = null) {
   // hglink.to es un redirector: el backend responde en vibuxer.com (esencial).
   const target = new URL(url.href.replace('hglink.to', 'vibuxer.com'));
   const ref = referer || target.origin;
@@ -970,6 +1033,9 @@ const MEDIA_PATTERNS = [
   /<source[^>]{0,200}?src=["']([^"']+)["']/gi,
   /og:video:secure_url["'][^>]{0,120}?content=["']([^"']+)["']/gi,
   /["'](?:file|src)["']\s*:\s*["']([^"']+)["']/gi,
+  // file:"…" pelado (config JWPlayer sin llaves, típico del packer de
+  // Dropload/Supervideo/VidHide): la captura debe ser medio (MEDIA_RE) abajo.
+  /\bfile\s*:\s*["']([^"']+)["']/gi,
 ];
 
 /**
@@ -1107,8 +1173,53 @@ export function isLuluStreamHost(host) {
   return LULUSTREAM_HOST_RE.test(String(host || ''));
 }
 
+// Espejos VidHide conocidos (Kinora, dic-2026): el mismo id vive en todos;
+// si el host dado está caído o exige verificación, otro espejo puede servir
+// el packer directamente.
+const VIDHIDE_MIRRORS = [
+  'vidhide.com',
+  'vidhidepro.com',
+  'vidhideplus.com',
+  'vidhidefast.com',
+  'vidhidehub.com',
+  'vidhidepre.com',
+  'vidhidevip.com',
+  'filelions.top',
+  'filelions.com',
+  'filelions.online',
+  'morencius.com',
+  'callistanise.com',
+  'dhtpre.com',
+  'earnvids.xyz',
+  'javplaya.com',
+  'moflix-stream.click',
+  'peytonepre.com',
+  'ryderjet.com',
+  'smoothpre.com',
+  'niikaplayerr.com',
+  'kinoger.be',
+];
+const VIDHIDE_RACE_CAP = 4;
+
 async function extractVidHide(url, referer, opts) {
-  return extractEmbedPlayer(url, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']);
+  const caps = opts.vidHideMirrorRaceCap ?? VIDHIDE_RACE_CAP;
+  const mine = url.hostname.toLowerCase();
+  const direct = await extractEmbedPlayer(url, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']);
+  if (direct?.url) return direct;
+  if (!(caps > 0)) return null;
+  const mirrors = VIDHIDE_MIRRORS.filter((host) => host !== mine).slice(0, caps);
+  // Los espejos FileLions comparten motor pero llevan su propia etiqueta en
+  // el despachador; aquí se conservan como VidHide (misma familia de CDN).
+  const attempts = mirrors.map((host) => {
+    const mirror = new URL(url.href);
+    mirror.hostname = host;
+    return extractEmbedPlayer(mirror, referer, opts, 'VidHide', ['/e/{id}', '/v/{id}', '/d/{id}', '/f/{id}']).catch(() => null);
+  });
+  const settled = await Promise.allSettled(attempts);
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled' && entry.value?.url) return entry.value;
+  }
+  return null;
 }
 
 async function extractFileLions(url, referer, opts) {
@@ -1175,6 +1286,77 @@ async function extractWolfStream(url, referer, opts) {
 
 async function extractGoodStream(url, referer, opts) {
   return extractEmbedPlayer(url, referer, opts, 'GoodStream', ['/e/{id}', '/v/{id}', '/d/{id}']);
+}
+
+/* ------------------------------ Vidara / oafsuwb -------------------------- */
+// Protocolo de liss-tv (vidara.extractor.ts) y Kinora (resolve_oafsuwb): el
+// medio llega por POST /api/stream {"filecode", "device":"web"} y la respuesta
+// trae streaming_url/url. Kinora además filtra por CDN 97bf1.com y .m3u8; el
+// filtro genérico de formato del repo ya cubre el resto. En nuestro pipeline
+// el directo de Vidara sale como HLS plano (sin segmentos disfrazados).
+
+export const VIDARA_HOST_RE = /(^|\.)(vidara\.(?:to|com|net|org)|oafsuwb\.com|vjobaio\.[a-z]+)$/i;
+
+export function isVidaraHost(host) {
+  return VIDARA_HOST_RE.test(String(host || ''));
+}
+
+async function extractVidara(url, referer, opts) {
+  const filecode = String(url.pathname || '').split('/').filter(Boolean).pop() || '';
+  if (!filecode) return null;
+  const payload = await postJson(`${url.origin}/api/stream`, { filecode, device: 'web' }, {
+    referer: url.href,
+    headers: { Origin: url.origin },
+    timeoutMs: pageTimeout(opts),
+    fetchImpl: opts.fetchImpl,
+    trace: opts.trace,
+  });
+  const candidate = payload && typeof payload === 'object'
+    ? (payload.streaming_url ?? payload.url)
+    : null;
+  if (typeof candidate !== 'string' || !/^https?:\/\//i.test(candidate)) return null;
+  return finalizeMedia({ url: candidate }, 'Vidara', `${url.origin}/`, opts);
+}
+
+/* --------------------------- Dropload / Supervideo ------------------------ */
+// Gemelos de liss-tv (dropload.extractor.ts / supervideo.extractor.ts): la
+// página trae el packer Dean-Edwards clásico y el medio se lee del código
+// desempaquetado. dropcdn.io ata los tokens del manifiesto al User-Agent,
+// así que se pide con el UA de escritorio del repo (mismo que usa el resto
+// de extractores).
+
+export const DROPLOAD_HOST_RE = /(^|\.)(dropload\.(?:io|com|to|net)|dr0pstream\.[a-z]+|dropcdn\.io)$/i;
+export const SUPERVIDEO_HOST_RE = /(^|\.)(supervideo\.(?:to|com|net|io|cc|ws)|superplayer\.[a-z]+|supercdn\.ws)$/i;
+
+export function isDroploadHost(host) {
+  return DROPLOAD_HOST_RE.test(String(host || ''));
+}
+
+export function isSupervideoHost(host) {
+  return SUPERVIDEO_HOST_RE.test(String(host || ''));
+}
+
+async function extractDropload(url, referer, opts) {
+  return extractPackedCdn(url, referer, opts, 'Dropload');
+}
+
+async function extractSupervideo(url, referer, opts) {
+  return extractPackedCdn(url, referer, opts, 'Supervideo');
+}
+
+async function extractPackedCdn(url, referer, opts, label) {
+  const ref = referer || `${url.origin}/`;
+  const res = await getText(url.href, ref, opts);
+  if (!res || PAGE_DEAD_RE.test(res.text)) return null;
+  const base = res.url || url.href;
+  const unpacked = unpackEval(res.text);
+  const corpora = unpacked ? [unpacked, res.text] : [res.text];
+  for (const corpus of corpora) {
+    const media = mediaFromHtml(corpus, base);
+    if (!media) continue;
+    return finalizeMedia(media, label, `${url.origin}/`, opts);
+  }
+  return null;
 }
 
 /* ----------------------------------- CDA --------------------------------- */
@@ -1529,6 +1711,9 @@ const HOST_EXTRACTORS = [
   { label: 'VidHigh', test: isVidHighHost, fn: extractVidHigh },
   { label: 'StreamWish', test: isStreamWishHost, fn: extractStreamWish },
   { label: 'Nupload', test: isNuploadHost, fn: extractNupload },
+  { label: 'Vidara', test: isVidaraHost, fn: extractVidara },
+  { label: 'Dropload', test: isDroploadHost, fn: extractDropload },
+  { label: 'Supervideo', test: isSupervideoHost, fn: extractSupervideo },
 ];
 
 const HOST_LABELS = [
@@ -1558,6 +1743,9 @@ const HOST_LABELS = [
   [/streamlare|slmaxed/i, 'StreamLare'],
   [/streamwish|hlswish|embedwish|wishembed|wishfast|awish|hglink|vibuxer/i, 'Streamwish'],
   [/nupload/i, 'Nupload'],
+  [/vidara|oafsuwb|vjobaio/i, 'Vidara'],
+  [/dropload|dr0pstream|dropcdn/i, 'Dropload'],
+  [/supervideo|superplayer|supercdn/i, 'Supervideo'],
 ];
 
 /** Etiqueta legible del host para nombrar el stream (o el hostname). */

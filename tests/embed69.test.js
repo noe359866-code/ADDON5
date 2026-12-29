@@ -15,6 +15,8 @@ import {
   isEmbed69Download,
   parseEmbed69PageUrl,
   vidurlHosts,
+  collectEmbed69PlainEmbeds,
+  resolveEmbed69Page,
 } from '../src/embed69.js';
 
 function json(data, status = 200) {
@@ -245,4 +247,52 @@ test('MegaDede: URL de reproductor pegada a mano no pasa por búsqueda', async (
   const mine = streams.filter((s) => s.name.startsWith('MegaDede'));
   assert.equal(mine.length, 1, JSON.stringify(streams));
   assert.ok(!calls.some((c) => c.url.host.startsWith('v3-cinemeta')), 'no consulta metadatos');
+});
+
+/* --------------------- formato plano <li data-url> (dic-2026)-------------- */
+
+const PLAIN_MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nhigh.m3u8\n';
+
+test('collectEmbed69PlainEmbeds: data-lang 0=Latino, 2=subtitulado fuera, descarga fuera, sin duplicados', () => {
+  const html = `<ul>
+    <li data-url="https://vidhide.com/e/a1" data-lang="0"><span>VidHide</span></li>
+    <li data-url="https://streamwish.to/e/b2" data-lang="0"><span>StreamWish</span></li>
+    <li data-url="https://vidhide.com/e/sub" data-lang="2"><span>VidHide</span></li>
+    <li data-url="https://vidhide.com/e/dl" data-lang="0" data-download="1"><span>VidHide</span></li>
+    <li data-url="https://vidhide.com/e/a1" data-lang="0"><span>VidHide</span></li>
+    <li data-url="https://voe.sx/e/c3"><span>Castellano</span></li>
+  </ul>`;
+  const embeds = collectEmbed69PlainEmbeds(html, 'https://embed69.org/f/tt1');
+  assert.deepEqual(embeds.map((e) => [e.url, e.lang]), [
+    ['https://vidhide.com/e/a1', 'Latino'],
+    ['https://streamwish.to/e/b2', 'Latino'],
+    ['https://voe.sx/e/c3', 'Castellano'],
+  ]);
+  assert.deepEqual(collectEmbed69PlainEmbeds('<p>sin lista</p>'), []);
+});
+
+test('embed69RefererOf: embed69.org pide referer de su socio sololatino.net', () => {
+  assert.equal(embed69RefererOf({}, 'https://embed69.org/f/tt0137523/'), 'https://sololatino.net/');
+  assert.equal(embed69RefererOf({}, 'https://pelispedia.mov/vidurl/tt1/'), 'https://pelispedia.mov/');
+  assert.equal(
+    embed69RefererOf({ embed69Referer: 'https://sitio.example/' }, 'https://embed69.org/f/tt1'),
+    'https://sitio.example/',
+  );
+});
+
+test('resolveEmbed69Page: página /f/ en formato plano entrega el directo', async () => {
+  const master = 'https://cdnvh.example/vh/master.m3u8';
+  const pageHtml = `<html><body><ul>
+    <li data-url="https://vidhide.com/e/vhplain" data-lang="0"><span>VidHide</span></li>
+    <li data-url="https://vidhide.com/e/subbed" data-lang="2"><span>VidHide</span></li>
+  </ul></body></html>`;
+  const { fetchImpl } = mock({
+    'embed69.org/f/tt0137523': pageHtml,
+    'vidhide.com/e/vhplain': packEval(`file:"${master}";`, [master, 'file']),
+    'cdnvh.example/vh/master.m3u8': PLAIN_MASTER,
+  });
+  const streams = await resolveEmbed69Page('https://embed69.org/f/tt0137523', 'Embed69', 'movie', null, null, { fetchImpl });
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://cdnvh.example/vh/high.m3u8');
+  assert.match(streams[0].title, /Latino/);
 });
