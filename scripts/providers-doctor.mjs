@@ -304,8 +304,7 @@ if (auditTargets.length) {
 }
 
 // --- Diagnóstico de estructura: huellas del HTML crudo -----------------------
-// La shell acepta ?h=/?token=/?v= pero los <li> no llevan payloads visibles:
-// ventanas crudas alrededor de cada data-server y de cada payload base64.
+// Ficha FIJA (la del buscador ES) y <li> de servidor verbatim completos.
 async function diagFetch(url) {
   try {
     const res = await fetch(url, {
@@ -322,47 +321,49 @@ async function diagFetch(url) {
   }
 }
 
-function diagWindow(text, at, before, after) {
-  return text.slice(Math.max(0, at - before), at + after).replace(/\s+/g, ' ').slice(0, 1000);
-}
-
 try {
   const base = 'https://cuevana3m.pro';
-  const home = await diagFetch(`${base}/`);
-  const firstMovie = (home.text.match(/href\s*=\s*"([^"]*\/pelicula\/[^"]*)"/i) || [])[1] || '';
-  const detailUrl = firstMovie ? new URL(firstMovie, base).href : `${base}/pelicula/misiones-cruzadas-2`;
+  const detailUrl = `${base}/pelicula/el-club-de-la-pelea`;
   const detail = await diagFetch(detailUrl);
   const count = (text, needle) => text.toLowerCase().split(needle).length - 1;
 
-  const lines = [];
-  const hay = detail.text.toLowerCase();
-  let at = -1;
-  let occ = 0;
-  while (occ < 12) {
-    at = hay.indexOf('data-server', at + 1);
-    if (at < 0) break;
-    lines.push(`win${occ}: ${diagWindow(detail.text, at, 180, 700)}`);
-    occ += 1;
-  }
-  lines.push(`conteos: data-server=${occ} espacio-h=${count(detail.text, ' h=')} espacio-v=${count(detail.text, ' v=')} data-h=${count(detail.text, 'data-h')} data-v=${count(detail.text, 'data-v')}`);
+  const lines = [`ficha ${detail.status} len=${detail.text.length} final=${detail.finalUrl}`];
 
+  // Etiquetas <li ...> de servidor VERBATIM completas (apertura).
+  let liCount = 0;
+  for (const m of detail.text.matchAll(/<li\b[^>]*>/gi)) {
+    if (!/data-server/i.test(m[0])) continue;
+    lines.push(`li${liCount}: ${m[0].replace(/\s+/g, ' ').slice(0, 800)}`);
+    liCount += 1;
+    if (liCount >= 14) break;
+  }
+  lines.push(`liTotal=${liCount} dataServerOcc=${count(detail.text, 'data-server')}`);
+
+  // Contexto alrededor de cada payload: antes Y después (atributo que lo guarda).
   let shown = 0;
   for (const m of detail.text.matchAll(/[A-Za-z0-9+/]{24,}={0,2}/g)) {
     let dec = '';
     try { dec = Buffer.from(m[0], 'base64').toString('utf8'); } catch { /* no útil */ }
     if (!/^https?:\/\//.test(dec)) continue;
-    lines.push(`payload${shown} ctx: ...${detail.text.slice(Math.max(0, m.index - 170), m.index).replace(/\s+/g, ' ').slice(-170)} >> ${dec.split('?')[0].slice(0, 80)}`);
+    const before = detail.text.slice(Math.max(0, m.index - 130), m.index).replace(/\s+/g, ' ').slice(-130);
+    const after = detail.text.slice(m.index + m[0].length, m.index + m[0].length + 130).replace(/\s+/g, ' ');
+    lines.push(`payload${shown}: ...${before} <<< ${dec.split('?')[0].slice(0, 70)} >>> ${after}`);
     shown += 1;
-    if (shown >= 8) break;
+    if (shown >= 6) break;
   }
+  lines.push(`payloadsTotal=${shown}`);
 
-  const serverOrigin = (detail.text.match(/data-server\s*=\s*"(https?:\/\/[^"]+)"/i) || [])[1] || '';
-  const shell = serverOrigin ? await diagFetch(serverOrigin) : { status: 0, text: '' };
-  const morAt = shell.text.toLowerCase().indexOf('morencius');
-  if (morAt >= 0) lines.push(`shellTokMap: ${diagWindow(shell.text, morAt, 350, 250)}`);
+  // Scripts de la ficha (src con o sin comillas) por si el clic va por JS externo.
+  const srcs = [];
+  for (const m of detail.text.matchAll(/<script[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) {
+    const v = (m[1] || m[2] || m[3] || '').split('?')[0];
+    if (v && !srcs.includes(v)) srcs.push(v.slice(0, 120));
+    if (srcs.length >= 10) break;
+  }
+  lines.push(`scripts=${JSON.stringify(srcs)}`);
 
   for (const line of lines) console.log(`DIAG ${line}`);
-  reportLines.push('', '## Diagnóstico Cuevana 8 (ventanas data-server)', '', ...lines.map((l) => `- ${l}`));
+  reportLines.push('', '## Diagnóstico Cuevana 9 (li verbatim, ficha fija)', '', ...lines.map((l) => `- ${l}`));
 } catch (error) {
   console.log(`DIAG error: ${error?.message || error}`);
 }
