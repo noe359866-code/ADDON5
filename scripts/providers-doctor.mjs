@@ -312,6 +312,44 @@ if (auditTargets.length) {
   }
 }
 
+// --- Diagnóstico Embed69 v30 (temporal): cadena PelisPedia .mov con HTML real ---
+const diagLines = [];
+if (rawId === 'tt0137523') {
+  try {
+    const { fetchText } = await import('../src/http.js');
+    const { parsePelisPediaSearch, pelispediaTitleScore } = await import('../src/pelispedia.js');
+    const base = 'https://pelispedia.mov';
+    const sres = await fetchText(`${base}/search?s=Fight%20Club`, { timeoutMs: 12000 });
+    const stext = sres?.text || '';
+    diagLines.push(`DIAG30 search status=${sres?.status} len=${stext.length} finalUrl=${sres?.url || ''} movieCard=${(stext.match(/movie-card/g) || []).length} articles=${(stext.match(/<article\b/gi) || []).length}`);
+    const cards = parsePelisPediaSearch(stext, base, 'movie');
+    diagLines.push(`DIAG30 cards=${cards.length}`);
+    for (const c of cards.slice(0, 5)) {
+      let path = '';
+      try { path = new URL(c.url).pathname; } catch { path = String(c.url).slice(0, 60); }
+      diagLines.push(`DIAG30 card score=${pelispediaTitleScore(c.title, 'Fight Club').toFixed(2)} year=${c.year || '-'} path=${path} title=${JSON.stringify(String(c.title)).slice(0, 60)}`);
+    }
+    const scored = cards.map((c) => ({ c, score: pelispediaTitleScore(c.title, 'Fight Club') }));
+    const top = (scored.find((x) => x.score >= 0.35) || scored[0])?.c;
+    if (top) {
+      const dres = await fetchText(top.url, { referer: `${base}/`, timeoutMs: 12000 });
+      const html = dres?.text || '';
+      const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, ' ').trim().slice(0, 60) || '';
+      const ttl = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim().slice(0, 80) || '';
+      const frames = [...html.matchAll(/<iframe\b[^>]*>/gi)].map((m) => m[0]);
+      diagLines.push(`DIAG30 detail status=${dres?.status} len=${html.length} finalUrl=${dres?.url || ''}`);
+      diagLines.push(`DIAG30 detail h1=${JSON.stringify(h1)} titleTag=${JSON.stringify(ttl)}`);
+      diagLines.push(`DIAG30 detail yearLink=${/\/year\/\d{4}/.test(html)} spanYear=${/<span\b[^>]*class=["'][^"']*(?:year|date)/i.test(html)} anioTxt=${/Año\s*:?\s*\d{4}/.test(html)} iframes=${frames.length} vidurl=${frames.filter((t) => /vidurl/i.test(t)).length}`);
+      for (const t of frames.slice(0, 4)) diagLines.push(`DIAG30 iframe=${t.slice(0, 170)}`);
+    } else {
+      diagLines.push('DIAG30 sin candidata');
+    }
+  } catch (err) {
+    diagLines.push(`DIAG30 error ${String(err?.message || err).slice(0, 140)}`);
+  }
+}
+if (diagLines.length) reportLines.push('', 'Diagnostico Embed69 v30 (temporal):', ...diagLines);
+
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
