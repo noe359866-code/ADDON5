@@ -7,6 +7,11 @@
 //   npm run doctor -- tt0944947:1:1     → episodio
 //   npm run doctor -- tt0137523 movy    → solo ese proveedor
 //
+// Nota (familia Embed69, 2026-12-28): el API sunny de VidHigh/StreamWish
+// retiene data.stream a IPs de datacenter, así que entrepeliculas/megadede/
+// flixlatam/pelispedia pueden dar 0 aquí aun con la cadena correcta hasta
+// la extracción; ver docs/auditoria-embed69.md §6.
+//
 // Habla con las webs reales: necesita salida a internet. No forma parte de
 // las pruebas (`npm test`), que nunca tocan la red.
 import { EXTRA_PROVIDERS, PRIMARY_PROVIDER_IDS, providerConfigHints, providerIdHints, resetProviderBreakers, resolveStreams } from '../src/resolve.js';
