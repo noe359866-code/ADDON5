@@ -598,18 +598,19 @@ function sunnyPv(url) {
   }
 }
 
-const SUNNY_READER_DEFAULT = 'https://r.jina.ai/';
-
 /**
  * Lector web (r.jina.ai, el mismo que usa CinemaOS) para pedir la API desde
- * otra IP cuando la directa retiene la config sin `data.stream`. Se puede
- * apuntar con `sunnyReaderBase` (o reutilizar `cinemaosReaderBase`) y se
- * desactiva con `sunnyReaderBase: null`. La clave de Jina, si la hay, es la
- * compartida `jinaApiKey` de las opciones del resolver.
+ * otra IP cuando la directa retiene la config sin `data.stream`. Es opt-in
+ * explícito: solo se reintenta si hay una base configurada
+ * (`sunnyReaderBase`, o `cinemaosReaderBase` no vacía); sin base no se
+ * quema presupuesto. El doctor midió el 2026-12-29 que el lector por
+ * defecto también sale retenido (+4 peticiones y seguir en cero), así que
+ * activarlo por defecto solo añadía latencia. La clave de Jina, si la hay,
+ * es la compartida `jinaApiKey` de las opciones del resolver.
  */
 function sunnyReaderUrl(opts, apiUrl) {
   if (opts?.sunnyReaderBase === null) return '';
-  const base = opts?.sunnyReaderBase || opts?.cinemaosReaderBase || SUNNY_READER_DEFAULT;
+  const base = opts?.sunnyReaderBase || opts?.cinemaosReaderBase || '';
   try {
     const url = new URL(base);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return '';

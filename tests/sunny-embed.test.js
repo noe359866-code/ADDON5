@@ -124,7 +124,9 @@ test('VidHigh: retención directa; el lector devuelve el stream y se usa', async
       data: { stream: { direct: 'https://cdn.example/via-lector.mp4' } },
     }),
   });
-  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl });
+  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', {
+    fetchImpl, sunnyReaderBase: 'https://r.jina.ai/',
+  });
   assert.equal(out?.url, 'https://cdn.example/via-lector.mp4');
   assert.equal(out?.label, 'VidHigh');
   assert.equal(calls.filter(({ url }) => url.host === 'r.jina.ai').length, 1);
@@ -138,18 +140,20 @@ test('VidHigh: el lector envuelve el JSON en texto y aun así se parsea', async 
       { headers: { 'content-type': 'text/plain' } },
     ),
   });
-  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl });
+  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', {
+    fetchImpl, sunnyReaderBase: 'https://r.jina.ai/',
+  });
   assert.equal(out?.url, 'https://cdn.example/envuelto.mp4');
 });
 
-test('VidHigh: con el lector desactivado (null) no hay reintento', async () => {
+test('VidHigh: sin base de lector configurada (o null) no hay reintento', async () => {
   const { fetchImpl, calls } = mock({
     'vidhigh-player.com/api/stream': RETAINED,
   });
-  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', {
+  assert.equal(await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl }), null);
+  assert.equal(await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', {
     fetchImpl, sunnyReaderBase: null,
-  });
-  assert.equal(out, null);
+  }), null);
   assert.equal(calls.some(({ url }) => url.host === 'r.jina.ai'), false);
 });
 
@@ -159,7 +163,9 @@ test('VidHigh: si el lector también retiene, null y sin insistir en espejos', a
     'r.jina.ai/https://vidhigh-player.com/api/stream': RETAINED,
     'vidhigh-stream.com/api/stream': () => json({ data: { stream: { direct: 'https://cdn.example/no-deberia.mp4' } } }),
   });
-  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', { fetchImpl });
+  const out = await extractHostStream('https://vidhigh-player.com/eAbC123xYz9', 'https://x.test/', {
+    fetchImpl, sunnyReaderBase: 'https://r.jina.ai/',
+  });
   assert.equal(out, null);
   assert.equal(calls.filter(({ url }) => url.pathname === '/api/stream').length, 1);
   assert.equal(calls.filter(({ url }) => url.host === 'r.jina.ai').length, 1);

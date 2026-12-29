@@ -129,6 +129,18 @@ esta familia aunque el código sea correcto, y la verificación real solo puede
 hacerse desde una IP residencial (el player sí carga en navegador). La lógica
 queda certificada con fixtures (`tests/sunny-embed.test.js`).
 
+El 2026-12-29 se probó en vivo reintentar la API sunny a través del lector
+web (r.jina.ai, el mismo de CinemaOS) cuando la directa retiene: el doctor
+`52554975086` lo ejecutó (EntrePeliculas/MegaDede suben de 18 a 22
+peticiones) y siguió en cero — el lector también sale retenido desde
+datacenter —, así que el reintento quedó como **opt-in** (`sunnyReaderBase`
+o `cinemaosReaderBase` no vacía; sin base no se reintenta) para no quemar
+presupuesto por defecto. En la misma pasada, la sonda de enlaces confirmó
+que `pelispedia.is` es un muro 403 de WAF (raíz incluida) mientras
+`pelispedia.mov` responde 200: `.is` salió de las bases por defecto de
+PelisPedia (sigue valiendo por `PELISPEDIA_BASES` o si se pega una URL
+`.is` a mano), aunque su búsqueda tampoco llega a ficha desde datacenter.
+
 ### 7. PelisPedia `.mov` estrenó plantilla (corregido)
 
 La base `.mov` cambió de tema: `/?s=` devuelve la home, las fichas llevan
