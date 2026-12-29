@@ -312,6 +312,49 @@ if (auditTargets.length) {
   }
 }
 
+// --- Diagnóstico v32 (temporal): rutas de reproducción de sitios nuevos ---
+const diagLines = [];
+if (rawId === 'tt0137523') {
+  try {
+    const { fetchText } = await import('../src/http.js');
+    const scanPage = async (label, url) => {
+      const res = await fetchText(url, { timeoutMs: 15000 }).catch(() => null);
+      const text = res?.text || '';
+      diagLines.push(`DIAG32 ${label} status=${res?.status} len=${text.length} final=${String(res?.url || '').slice(0, 90)}`);
+      const frames = [...text.matchAll(/<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]);
+      for (const f of frames.slice(0, 4)) diagLines.push(`DIAG32 ${label} iframe=${f.slice(0, 130)}`);
+      const m3u8 = [...text.matchAll(/https?:\/\/[^"'\s]+\.m3u8[^"'\s]*/gi)].map((m) => m[0]);
+      diagLines.push(`DIAG32 ${label} m3u8enHtml=${m3u8.length}${m3u8[0] ? ' primero=' + m3u8[0].slice(0, 110) : ''}`);
+      const player = text.match(/href\s*=\s*["']([^"']*\/player\/v2\/[^"']+)["']/i)?.[1] || '';
+      if (player) diagLines.push(`DIAG32 ${label} playerLink=${player.slice(0, 160)}`);
+      const scripts = [...text.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]);
+      const seenApi = new Set();
+      diagLines.push(`DIAG32 ${label} scripts=${scripts.length}`);
+      for (const src of scripts.slice(0, 7)) {
+        const abs = (() => { try { return new URL(src, url).href; } catch { return ''; } })();
+        if (!abs) continue;
+        const js = await fetchText(abs, { timeoutMs: 15000 }).catch(() => null);
+        const body = js?.text || '';
+        const hits = new Set([
+          ...[...body.matchAll(/\/api\/[a-z0-9/_-]+/gi)].map((m) => m[0]),
+          ...[...body.matchAll(/https?:\/\/[a-z0-9.-]+\/[a-z0-9/_-]*(?:api|stream|player|watch|embed)[a-z0-9/_-]*/gi)].map((m) => m[0].slice(0, 110)),
+        ]);
+        for (const h of hits) { if (!seenApi.has(h) && seenApi.size < 22) { seenApi.add(h); diagLines.push(`DIAG32 ${label} api=${h}`); } }
+        if (seenApi.size >= 22) break;
+      }
+      return { text, player };
+    };
+    await scanPage('wolftv', 'https://wolftv.st/watch/play/movie/550');
+    await scanPage('movigato', 'https://movigato.lol/watch/movie/550');
+    const candle = await scanPage('candle', 'https://candlestream.xyz/watch/movie/550');
+    if (candle.player) await scanPage('candlePlayer', new URL(candle.player.split('&amp;').join('&'), 'https://candlestream.xyz/watch/movie/550').href);
+    await scanPage('zxcstream', 'https://zxcstream.com/watch/movie/550');
+  } catch (err) {
+    diagLines.push(`DIAG32 error ${String(err?.message || err).slice(0, 140)}`);
+  }
+}
+if (diagLines.length) reportLines.push('', 'Diagnostico sitios nuevos v32 (temporal):', ...diagLines);
+
 // Informe para la anotación del check run (CI); sin la variable no se escribe.
 const reportFile = process.env.DOCTOR_REPORTE_FILE;
 if (reportFile) {
