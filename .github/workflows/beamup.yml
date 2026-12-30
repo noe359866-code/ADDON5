@@ -115,6 +115,7 @@ jobs:
         env:
           BEAMUP_URL: ${{ steps.key.outputs.url }}
           DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          CONFIG_SECRET: ${{ secrets.CONFIG_SECRET }}
           METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -127,7 +128,7 @@ jobs:
           mapfile -t pairs < <(node scripts/beamup-env.js --lines)
           if [ "${#pairs[@]}" -eq 0 ]; then
             echo "Sin variables que fijar: el add-on funciona con los valores por defecto."
-            echo "(Opcional: secretos TMDB_TOKEN / BINGEBOX_CF_CLEARANCE / MOANATV_PASS, o un ADDON_ENV con líneas CLAVE=valor.)"
+            echo "(Opcional: secretos TMDB_TOKEN / CONFIG_SECRET / BINGEBOX_CF_CLEARANCE / MOANATV_PASS, o un ADDON_ENV con líneas CLAVE=valor.)"
             exit 0
           fi
           for pair in "${pairs[@]}"; do echo "::add-mask::${pair#*=}"; done

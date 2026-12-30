@@ -257,9 +257,15 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
   const segment = encodeURIComponent(JSON.stringify({ languages: 'es,en', onlyLanguages: 'es' }));
   await withServer(async (base) => {
     // Sin segmento: el manifiesto anuncia el botón de configurar y los campos.
+    // El formulario de Stremio ofrece el idioma de proveedores, no la lista de
+    // proveedores (esa vive en la web y en el servidor).
     const plain = await (await fetch(`${base}/manifest.json`)).json();
     assert.equal(plain.behaviorHints.configurable, true);
-    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providers', 'halo', 'blocked']);
+    assert.deepEqual(plain.config.map((field) => field.key), ['languages', 'onlyLanguages', 'providerLanguage', 'halo', 'blocked']);
+    assert.ok(!JSON.stringify(plain).includes('"providers"'), 'el manifiesto público no enumera proveedores');
+    const providerField = plain.config.find((field) => field.key === 'providerLanguage');
+    assert.deepEqual(providerField.options, ['auto', 'es', 'en', 'pl', 'hi']);
+    assert.equal(providerField.default, 'auto');
 
     // Con segmento válido: ya no anuncia configurar (como el SDK oficial)…
     const personal = await fetch(`${base}/${segment}/manifest.json`);
@@ -272,11 +278,15 @@ test('configuración por usuario: manifiesto personalizado, /configure y streams
     const page = await fetch(`${base}/${segment}/configure`);
     assert.equal(page.status, 200);
     const pageText = await page.text();
+    assert.match(pageText, /id="cfg-provider-language"/);
     assert.match(pageText, /id="cfg-languages"/);
     assert.match(pageText, /id="cfg-only-languages"/);
-    assert.match(pageText, /id="cfg-providers"/);
     assert.match(pageText, /id="cfg-halo"/);
+    assert.doesNotMatch(pageText, /id="cfg-providers"/, 'sin selector de proveedores uno a uno');
     assert.match(pageText, /<option value="full" selected data-i18n="cfgHaloFull">/);
+    for (const value of ['auto', 'es', 'en', 'pl', 'hi']) {
+      assert.match(pageText, new RegExp(`<option value="${value}"[^>]*data-i18n="cfgProvLang`), `opción de idioma de proveedores: ${value}`);
+    }
 
     // Segmento basura: se ignora y el manifiesto sale sin personalizar.
     const junk = await (await fetch(`${base}/no-json/manifest.json`)).json();
@@ -332,7 +342,7 @@ test('la interfaz soporta 8 idiomas con paridad de claves y selector persistido'
   assert.match(html, /<option value="pl" data-i18n="cfgPlOnly">/);
   assert.match(html, /<option value="pl" data-i18n="onlyPl">/);
   assert.match(script, /ui-lang/, 'el idioma elegido se persiste en el navegador');
-  assert.match(script, /activeProviderSelection\(\)\.length/, 'la selección persistida entra en la URL de instalación sin tocar controles');
+  assert.match(script, /providerLanguageChoice\(\)/, 'el idioma de proveedores entra en la URL de instalación');
   assert.match(script, /view-manifest/, 'Ver manifiesto usa la URL personalizada si la hay');
   // Toda clave que la página usa (data-i18n, data-i18n-attr y t('…'))
   // existe en cada idioma: una traducción nueva no puede dejar huecos.
@@ -490,3 +500,111 @@ test('el selector del resolver ofrece todos los proveedores seleccionables', () 
     assert.ok(options.includes(id), `falta la opción ${id}`);
   }
 });
+
+test('enlace personal cifrado: token opaco, manifiesto y /stream lo abren y la URL no enseña la configuración', async () => {
+  await withServer(async (base) => {
+    const seal = async (config) => {
+      const response = await fetch(`${base}/api/config-token`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config }),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json()).token;
+    };
+    const token = await seal({ languages: 'es,en', onlyLanguages: 'none', providerLanguage: 'es' });
+    assert.match(token, /^[A-Za-z0-9_-]{32,}$/, 'token base64url opaco');
+    assert.ok(!token.includes('languages') && !token.includes('es,en'), 'la URL no enseña los idiomas elegidos');
+    // Determinista: la misma configuración da el mismo enlace entre recargas.
+    assert.equal(token, await seal({ languages: 'es,en', onlyLanguages: 'none', providerLanguage: 'es' }));
+    assert.notEqual(token, await seal({ languages: 'es', onlyLanguages: 'none', providerLanguage: 'pl' }));
+
+    // La web abre el token para rellenar el formulario.
+    const opened = await (await fetch(`${base}/api/config-open`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+    })).json();
+    assert.deepEqual(opened.config, { languages: ['es', 'en'], onlyLanguages: [], providerLanguage: 'es' });
+    // Token manipulado o de otro secreto: no abre.
+    const bad = await fetch(`${base}/api/config-open`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token.slice(0, -3) + 'abc' }),
+    });
+    assert.equal(bad.status, 404);
+    assert.equal((await fetch(`${base}/api/config-token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: 'no-es-objeto' }),
+    })).status, 400);
+
+    // El manifiesto personalizado ya no anuncia el botón de configurar.
+    const personal = await (await fetch(`${base}/${token}/manifest.json`)).json();
+    assert.equal(personal.behaviorHints.configurable, undefined);
+    assert.equal(personal.id, (await (await fetch(`${base}/manifest.json`)).json()).id);
+    // La página de configuración de esa URL sirve la web.
+    const page = await fetch(`${base}/${token}/configure`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /id="cfg-provider-language"/);
+
+    // Basura (ni token ni JSON): el manifiesto sale sin personalizar.
+    const junk = await (await fetch(`${base}/${'x'.repeat(40)}/manifest.json`)).json();
+    assert.equal(junk.behaviorHints.configurable, true);
+  });
+});
+
+test('idioma de proveedores: «Latino» activa los latinos (también condicionales), polaco los suyos y «auto» la lista del servidor', async () => {
+  const seen = [];
+  const fakeResolve = async (type, id, opts) => {
+    seen.push({ providers: [...(opts.providers || [])], strict: Array.isArray(opts.strictProviders) ? [...opts.strictProviders] : null });
+    return [];
+  };
+  await withServer(async (base) => {
+    const seal = async (config) => (await (await fetch(`${base}/api/config-token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config }),
+    })).json()).token;
+
+    const latin = await seal({ languages: 'es,en', onlyLanguages: 'none', providerLanguage: 'es' });
+    await fetch(`${base}/${latin}/stream/movie/tt0111161.json`);
+    const es = seen.at(-1);
+    for (const id of ['cuevana', 'poseidonhd', 'lamovie', 'gnulahd', 'cinecalidad', 'pelisjuanita', 'cine24h', 'kimera']) {
+      assert.ok(es.providers.includes(id) || es.strict.includes(id), `Latino activa ${id}`);
+    }
+    assert.ok(es.strict.includes('4movie'), 'el primario multiaudio sigue para IDs IMDb');
+    assert.ok(!es.providers.includes('vestroiakr'), 'Latino no activa los catálogos polacos');
+
+    const polish = await seal({ languages: 'pl,en', providerLanguage: 'pl' });
+    await fetch(`${base}/${polish}/stream/movie/tt0099785.json`);
+    assert.deepEqual(seen.at(-1).strict.sort(), ['archiveorg', 'bajeczki24', 'cdapl', 'vestroiakr']);
+
+    const auto = await seal({ languages: 'es,en', providerLanguage: 'auto' });
+    await fetch(`${base}/${auto}/stream/movie/tt0111161.json`);
+    assert.equal(seen.at(-1).strict, null, 'automático: manda la lista del servidor');
+    assert.ok(seen.at(-1).providers.includes('bikiniflix'));
+
+    // La web también puede pedir ?provider_language= (manda sobre la config).
+    await fetch(`${base}/stream/movie/tt0099785.json?provider_language=pl`);
+    assert.deepEqual(seen.at(-1).strict.sort(), ['archiveorg', 'bajeczki24', 'cdapl', 'vestroiakr']);
+
+    // Resultado por ?providers= explícito sigue mandando sobre todo.
+    await fetch(`${base}/${latin}/stream/movie/tt0111161.json?providers=movy`);
+    assert.deepEqual(seen.at(-1), { providers: ['movy'], strict: ['movy'] });
+  }, { resolve: fakeResolve });
+});
+
+test('la web pública no enlaza ni nombra el repositorio de GitHub', () => {
+  const pages = ['index.html', 'privacidad.html', 'terminos.html', 'cookies.html', 'dmca.html', 'politicas.html', '404.html'];
+  for (const page of pages) {
+    const html = read(`../public/${page}`);
+    assert.doesNotMatch(html, /github\.com\/noe359866|github\.com\/[A-Za-z0-9-]+\/ADDON5/i, `${page} sin enlaces al repositorio`);
+  }
+  const pkg = JSON.parse(read('../package.json'));
+  assert.equal(pkg.repository, undefined, 'package.json sin URL del repositorio');
+  const i18n = read('../public/i18n.js');
+  assert.doesNotMatch(i18n, /footerGithub/, 'sin clave de idioma para el enlace retirado');
+});
+
+test('mapa idioma → proveedores: /api/provider-languages lo publica para la web', async () => {
+  await withServer(async (base) => {
+    const response = await fetch(`${base}/api/provider-languages`);
+    assert.equal(response.status, 200);
+    const { languages } = await response.json();
+    assert.deepEqual(Object.keys(languages).sort(), ['en', 'es', 'hi', 'pl']);
+    assert.ok(languages.es.includes('cuevana') && languages.es.includes('pelisjuanita'), 'Latino incluye los latinos opt-in');
+    assert.ok(languages.pl.includes('cdapl') && !languages.pl.includes('cuevana'), 'polaco solo sus catálogos');
+  });
+});
+

@@ -200,10 +200,17 @@
       ]
     },
     {
-      "key": "providers",
-      "type": "text",
-      "title": "Proveedores a utilizar (IDs separados por coma; vacío = todos)",
-      "default": ""
+      "key": "providerLanguage",
+      "type": "select",
+      "title": "Idioma de proveedores (Auto = todos; es = Latino/español; en = inglés; pl = polaco; hi = cine indio)",
+      "default": "auto",
+      "options": [
+        "auto",
+        "es",
+        "en",
+        "pl",
+        "hi"
+      ]
     },
     {
       "key": "halo",

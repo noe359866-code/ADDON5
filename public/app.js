@@ -119,36 +119,57 @@
     setTimeout(() => { item.classList.add('out'); setTimeout(() => item.remove(), 230); }, 3100);
   }
 
-  const selectableProviders = () => providers.filter((provider) => provider.status !== 'disabled').map((provider) => provider.id);
-  let providerSelection = read('providers', []);
-  if (!Array.isArray(providerSelection)) providerSelection = [];
-  // [] = sin selección (todos). Selección parcial = solo esos proveedores.
-  function activeProviderSelection() {
-    const all = selectableProviders();
-    const picked = all.filter((id) => providerSelection.includes(id));
-    return picked.length && picked.length < all.length ? picked : [];
+  // Idioma de proveedores (sustituye al selector uno a uno): el enlace
+  // personal solo lleva el código de idioma; la lista de proveedores de cada
+  // idioma la resuelve el servidor (GET /api/provider-languages) y se muestra
+  // únicamente aquí, en la web.
+  const PROVIDER_LANGUAGE_CODES = ['es', 'en', 'pl', 'hi'];
+  const PROVIDER_LANGUAGE_NAMES = { es: 'Latino (español)', en: 'Inglés', pl: 'Polaco', hi: 'Cine indio' };
+  let providerLanguage = 'auto';
+  let providerLanguageCatalog = null;
+  // El desplegable es la fuente de verdad; el estado replica su valor para
+  // pintar la sección Proveedores sin volver a leer el DOM.
+  function providerLanguageChoice() {
+    const value = $('cfg-provider-language')?.value || providerLanguage;
+    return PROVIDER_LANGUAGE_CODES.includes(value) ? value : 'auto';
   }
-  function renderProviderChips() {
-    const box = $('cfg-providers');
-    if (!box) return;
-    box.replaceChildren();
-    for (const provider of providers.filter((item) => item.status !== 'disabled')) {
-      const chip = el('label', 'provider-chip');
-      const input = el('input'); input.type = 'checkbox'; input.value = provider.id;
-      input.checked = providerSelection.includes(provider.id);
-      chip.append(input, el('span', '', provider.name));
-      box.append(chip);
-    }
-    updateCfgSummary();
+  async function loadProviderLanguageCatalog() {
+    if (providerLanguageCatalog) return providerLanguageCatalog;
+    try {
+      const response = await fetch('/api/provider-languages');
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.languages && typeof data.languages === 'object') providerLanguageCatalog = data.languages;
+      }
+    } catch { /* sin catálogo: la nota se queda oculta */ }
+    return providerLanguageCatalog;
   }
-
-  function updateCfgSummary() {
-    const node = $('cfg-selected-count');
+  function providerLanguageIds(code) {
+    const list = providerLanguageCatalog && providerLanguageCatalog[code];
+    return Array.isArray(list) ? list : [];
+  }
+  const providerName = (id) => (providers.find((item) => item.id === id) || {}).name || id;
+  // Nota de la sección Proveedores: con un idioma elegido dice qué fuentes
+  // entran (el enlace personal solo guarda el idioma, no la lista).
+  function providerLanguageSummary(code) {
+    if (!code || code === 'auto') return t('providerLangAllNote');
+    // Sin catálogo cargado todavía no se inventa la lista: la nota espera.
+    if (!providerLanguageCatalog) return '';
+    const ids = providerLanguageIds(code).filter((id) => providers.some((item) => item.id === id && item.status !== 'disabled'));
+    const names = ids.map(providerName).join(', ');
+    const label = t(`cfgProvLang${code[0].toUpperCase()}${code.slice(1)}`) || PROVIDER_LANGUAGE_NAMES[code] || code;
+    return names
+      ? t('providerLangNote', { lang: label, n: ids.length, names })
+      : t('cfgProviderLangNote');
+  }
+  function renderProviderLanguageNote() {
+    const node = $('provider-language-note');
     if (!node) return;
-    const total = selectableProviders().length;
-    const picked = activeProviderSelection().length;
-    node.textContent = t('cfgInLink', { n: picked || total, total });
+    const text = providerLanguageSummary(providerLanguageChoice());
+    node.textContent = text;
+    node.hidden = !text;
   }
+  const selectableProviders = () => providers.filter((provider) => provider.status !== 'disabled').map((provider) => provider.id);
 
   function applySettings() {
     document.documentElement.dataset.theme = settings.light ? 'light' : 'dark';
@@ -233,11 +254,14 @@
     const summary = [t('providersActiveN', { n: count }), t('providersConditionalN', { n: countBy('conditional') })];
     if (settings.disabled || state.providerFilter === 'disabled') summary.push(t('providersInactiveN', { n: countBy('disabled') }));
     $('provider-summary').textContent = summary.join(' · ');
+    renderProviderLanguageNote();
     $('provider-toggle').replaceChildren(document.createTextNode(`${t(settings.disabled ? 'hideInactive' : 'showInactive')} `), icon('arrow'));
     const statCount = $('stat-providers-count'); if (statCount) statCount.textContent = String(count);
     const navCount = $('nav-providers-count'); if (navCount) navCount.textContent = String(count);
+    const languageProviders = providerLanguageIds(providerLanguageChoice());
     for (const provider of visible) {
       const card = el('article', 'provider-card'); card.id = `provider-${provider.id}`;
+      if (languageProviders.includes(provider.id)) card.classList.add('in-language');
       const top = el('div', 'provider-top');
       const copy = el('div'); copy.append(el('h3', '', provider.name), el('small', '', provider.id === '4movie' ? 'IMDb / TMDb' : provider.id === 'uniquestream' ? t('provAnimeNote') : provider.status === 'disabled' ? t('provReference') : t('provIntegration')));
       top.append(el('span', `provider-logo ${provider.color}`, provider.initials), copy, el('span', `provider-status ${provider.status}`, t(`status${provider.status[0].toUpperCase()}${provider.status.slice(1)}`)));
@@ -699,12 +723,11 @@
       // y expone el pipeline interno, no es para visitantes.
       const params = new URLSearchParams();
       if ($('resolver-lang')?.value) params.set('lang', $('resolver-lang').value);
-      const pickedProviders = activeProviderSelection();
       const selectedProvider = $('resolver-provider')?.value || 'auto';
       // Una fuente elegida manualmente es una activación explícita, especialmente
       // para los condicionales; no debe perderse porque los defaults no la incluyen.
       if (selectedProvider !== 'auto') params.set('providers', selectedProvider);
-      else if (pickedProviders.length) params.set('providers', pickedProviders.join(','));
+      else if (providerLanguageChoice() !== 'auto') params.set('provider_language', providerLanguageChoice());
       const query = params.toString() ? `?${params}` : '';
       const response = await fetch(`/stream/${encodeURIComponent(target.type)}/${encodeURIComponent(target.raw)}.json${query}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
       if (!response.ok) {
@@ -747,11 +770,36 @@
     const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = el('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // Configuración personal (idiomas): si la página se abrió desde una URL
-  // personalizada (/{config}/configure) o se mueven los desplegables del
-  // diálogo, el enlace de instalación lleva la configuración del usuario
-  // en el segmento {config} de la URL (convención oficial de Stremio).
+  // Configuración personal (idiomas e idioma de proveedores): si la página se
+  // abrió desde una URL personalizada (/{token}/configure) o se mueven los
+  // desplegables del diálogo, el enlace de instalación lleva la configuración
+  // del usuario en el segmento {token} cifrado que sella el servidor
+  // (POST /api/config-token). El token es opaco: la URL no enseña qué eligió
+  // cada usuario y la lista de proveedores de cada idioma no viaja en ella.
   let installCustom = false;
+  let sealedSegment = '';
+  let sealSequence = 0;
+  // Configuración con la que se abrió la página (JSON clásico o token ya
+  // abierto por el servidor): conserva las claves que este diálogo no edita.
+  let loadedConfig = null;
+  // Configuración → segmento sellado por el servidor. Determinista: la misma
+  // configuración produce el mismo token (la URL no cambia entre recargas).
+  // Sin servidor disponible se cae al segmento JSON clásico de Stremio.
+  async function sealSegment(config) {
+    if (!Object.keys(config).length) return '';
+    try {
+      const response = await fetch('/api/config-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ config }),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data && typeof data.token === 'string' && data.token) return data.token;
+      }
+    } catch { /* sin red: JSON clásico */ }
+    return encodeURIComponent(JSON.stringify(config));
+  }
   // Etiquetas del add-on (halo): 'full' es el defecto del servidor, así que
   // solo viaja en el enlace cuando el usuario elige otra cosa.
   function haloChoice() {
@@ -766,56 +814,120 @@
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
     } catch { return null; }
   }
-  function manifestPath() {
-    if (!installCustom) return '/manifest.json';
-    const config = { languages: $('cfg-languages').value, onlyLanguages: $('cfg-only-languages').value };
+  // La página puede abrirse con un token cifrado (enlace personal nuevo): su
+  // configuración solo la abre el servidor (POST /api/config-open). El JSON
+  // clásico de Stremio se lee en el navegador.
+  async function readPathConfig() {
+    const direct = configFromPath();
+    if (direct) return direct;
+    const [first] = location.pathname.split('/').filter(Boolean);
+    if (!first || first.length < 20) return null;
+    try {
+      const response = await fetch('/api/config-open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ token: first }),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data && data.config && typeof data.config === 'object' ? data.config : null;
+    } catch { return null; }
+  }
+  // Configuración que viaja en el enlace personal (claves con nombre corto y
+  // sin proveedores: la lista de cada idioma vive en el servidor).
+  function configPayload() {
+    const config = {
+      languages: $('cfg-languages').value,
+      onlyLanguages: $('cfg-only-languages').value,
+      providerLanguage: providerLanguageChoice(),
+    };
     if (haloChoice() !== 'full') config.halo = haloChoice();
     // Ajustes que no se editan en esta página (p. ej. `blocked`, el cupo de
     // streams bloqueados al servidor) se conservan si venían en la URL: el
     // enlace personal no debe perder lo que el usuario ya había elegido.
-    const previous = configFromPath();
+    const previous = loadedConfig || configFromPath();
     const blocked = Number(previous?.blocked);
     if (previous && previous.blocked !== undefined && Number.isFinite(blocked) && blocked >= 0) config.blocked = String(Math.floor(blocked));
-    const pickedProviders = activeProviderSelection();
-    if (pickedProviders.length) config.providers = pickedProviders.join(',');
-    return `/${encodeURIComponent(JSON.stringify(config))}/manifest.json`;
+    return config;
+  }
+  function manifestPath() {
+    if (!installCustom) return '/manifest.json';
+    return sealedSegment ? `/${sealedSegment}/manifest.json` : '/manifest.json';
+  }
+  // (Re)sella el segmento del enlace personal: lo llama cada cambio del
+  // diálogo y la carga inicial. Las respuestas fuera de orden se descartan.
+  async function updateSeal() {
+    sealSequence += 1;
+    const sequence = sealSequence;
+    if (!installCustom) {
+      sealedSegment = '';
+      refreshInstallFields();
+      return;
+    }
+    const token = await sealSegment(configPayload());
+    if (sequence !== sealSequence) return;
+    sealedSegment = token;
+    refreshInstallFields();
   }
   function refreshInstallFields() {
-    const url = new URL(manifestPath(), location.origin).href;
+    const path = manifestPath();
+    const url = `${location.origin}${path}`;
     $('manifest-url').value = url;
     $('open-stremio').href = url.replace(/^https?:\/\//, 'stremio://');
-    const viewManifest = $('view-manifest'); if (viewManifest) viewManifest.href = manifestPath();
-    updateCfgSummary();
+    const viewManifest = $('view-manifest'); if (viewManifest) viewManifest.href = path;
   }
   function install() {
     refreshInstallFields();
+    updateSeal();
     $('install-dialog').showModal();
   }
 
   // Desde el botón «Configurar» de Stremio (/configure) o una URL ya
-  // personalizada: precargar los idiomas guardados y abrir el diálogo.
-  (() => {
-    const existing = configFromPath();
+  // personalizada: precargar lo guardado y abrir el diálogo.
+  (async () => {
+    const existing = await readPathConfig();
     if (existing) {
+      loadedConfig = existing;
       installCustom = true;
-      if (existing.languages) $('cfg-languages').value = String(existing.languages);
-      if (existing.onlyLanguages) $('cfg-only-languages').value = String(existing.onlyLanguages);
+      if (existing.languages !== undefined && $('cfg-languages')) {
+        const value = Array.isArray(existing.languages) ? existing.languages.join(',') : String(existing.languages);
+        $('cfg-languages').value = value || 'auto';
+      }
+      if (existing.onlyLanguages !== undefined && $('cfg-only-languages')) {
+        const value = Array.isArray(existing.onlyLanguages) ? existing.onlyLanguages.join(',') : String(existing.onlyLanguages);
+        $('cfg-only-languages').value = value || 'none';
+      }
       if (existing.halo && $('cfg-halo')) $('cfg-halo').value = String(existing.halo).toLowerCase();
-      if (existing.providers) providerSelection = String(existing.providers).split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
+      const language = String(existing.providerLanguage || '').toLowerCase();
+      if ($('cfg-provider-language') && PROVIDER_LANGUAGE_CODES.includes(language)) $('cfg-provider-language').value = language;
+      providerLanguage = providerLanguageChoice();
+      const [first] = location.pathname.split('/').filter(Boolean);
+      if (first) sealedSegment = first;
     }
-    if (!installCustom && activeProviderSelection().length) installCustom = true;
-    for (const id of ['cfg-languages', 'cfg-only-languages', 'cfg-halo']) {
-      $(id)?.addEventListener('change', () => { installCustom = true; refreshInstallFields(); });
+    for (const id of ['cfg-provider-language', 'cfg-languages', 'cfg-only-languages', 'cfg-halo']) {
+      $(id)?.addEventListener('change', () => {
+        if (id === 'cfg-provider-language') {
+          providerLanguage = $('cfg-provider-language').value;
+          renderProviders();
+        }
+        installCustom = true;
+        updateSeal();
+      });
     }
-    $('cfg-providers')?.addEventListener('change', () => {
-      providerSelection = [...document.querySelectorAll('#cfg-providers input[type="checkbox"]:checked')].map((input) => input.value);
-      save('providers', providerSelection);
-      installCustom = true; refreshInstallFields();
+    $('cfg-reset')?.addEventListener('click', () => {
+      providerLanguage = 'auto';
+      if ($('cfg-provider-language')) $('cfg-provider-language').value = 'auto';
+      $('cfg-languages').value = 'es,en';
+      $('cfg-only-languages').value = 'none';
+      if ($('cfg-halo')) $('cfg-halo').value = 'full';
+      installCustom = false;
+      sealedSegment = '';
+      renderProviders();
+      updateSeal();
     });
-    $('cfg-providers-all')?.addEventListener('click', () => { providerSelection = selectableProviders(); save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
-    $('cfg-providers-clear')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); renderProviderChips(); installCustom = true; refreshInstallFields(); });
-    $('cfg-reset')?.addEventListener('click', () => { providerSelection = []; save('providers', providerSelection); $('cfg-languages').value = 'es,en'; $('cfg-only-languages').value = 'none'; if ($('cfg-halo')) $('cfg-halo').value = 'full'; installCustom = false; renderProviderChips(); refreshInstallFields(); });
-    renderProviderChips();
+    await loadProviderLanguageCatalog();
+    renderProviders();
+    if (installCustom) updateSeal();
     if (location.pathname.endsWith('/configure')) install();
   })();
 
@@ -863,7 +975,7 @@
   all('[data-open-shortcuts]').forEach((node) => node.addEventListener('click', () => openDialog('shortcuts-dialog')));
   all('dialog').forEach((dialog) => dialog.addEventListener('click', (event) => { if (event.target === dialog) { const bounds = dialog.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close(); } }));
   $('copy-manifest').addEventListener('click', () => copyText($('manifest-url').value, t('manifestCopied')));
-  $('download-manifest').addEventListener('click', async () => { try { const response = await fetch(manifestPath()); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
+  $('download-manifest').addEventListener('click', async () => { try { await updateSeal(); const response = await fetch(manifestPath()); if (!response.ok) throw new Error(); downloadJson(await response.json(), 'manifest.json'); } catch { toast(t('manifestDownloadFail'), true); } });
   $('theme-toggle').addEventListener('click', setTheme);
   $('lang-select').addEventListener('change', (event) => { lang = event.target.value; save('ui-lang', lang); applyLanguage(); });
   [['setting-light', 'light'], ['setting-compact', 'compact'], ['setting-motion', 'motion'], ['setting-disabled', 'disabled']].forEach(([id, field]) => $(id).addEventListener('change', (event) => { settings[field] = event.target.checked; applySettings(); if (field === 'disabled') { if (!settings.disabled && state.providerFilter === 'disabled') { state.providerFilter = 'all'; activeTab('[data-provider-filter]', state.providerFilter, 'providerFilter'); } renderProviders(); } }));
@@ -914,7 +1026,7 @@
     });
     $('lang-select').value = lang;
     applySettings();
-    renderTitles(); renderProviders(); renderHistory(); updateCfgSummary();
+    renderTitles(); renderProviders(); renderHistory();
     if (state.lastResult && state.lastTarget) renderResult(state.lastResult, state.lastTarget); else resetResult();
     const activeNav = document.querySelector('[data-nav].active');
     setNav(activeNav ? activeNav.dataset.nav : 'inicio');

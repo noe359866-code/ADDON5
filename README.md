@@ -187,6 +187,13 @@ locales y descripciones de proveedores `RAPTOR_PROVIDER_TEXT` en es/en/pl) y se
 aplican con atributos `data-i18n` en el HTML y la función `t()` en `app.js`.
 Las páginas legales se sirven en español.
 
+La web pública no enlaza ni nombra el repositorio de GitHub: el contacto está
+en el Discord comunitario (`DISCORD_INVITE_URL`) y en las páginas legales. El
+diálogo de instalación ofrece **Idioma de proveedores** (Automático, Latino,
+Inglés, Polaco, Cine indio) en lugar del selector de proveedores uno a uno; la
+lista de cada idioma se ve en la sección Proveedores, que resalta las tarjetas
+del idioma elegido.
+
 ### Políticas y páginas legales
 
 La web enlaza sus políticas desde la barra lateral y el pie, y el servidor las
@@ -198,11 +205,22 @@ sirve con URL limpia (también valen con `.html`):
 | `/privacidad` | Política de privacidad (sin cuentas; IP solo en memoria para el límite; historial solo local) |
 | `/terminos` | Términos de uso (no hospeda vídeo; disponibilidad «tal cual»; uso personal) |
 | `/cookies` | Cookies (no se usan cookies propias; solo `localStorage` del navegador) |
-| `/dmca` | Derechos de autor y retiradas (sin contenido hospedado; retiradas vía issues) |
+| `/dmca` | Derechos de autor y retiradas (sin contenido hospedado; retiradas por el Discord comunitario) |
 
 Además: `robots.txt` desaconseja rastrear `/debug` y `/api/`, `/sitemap.xml`
 se genera por petición con el origen público, y las rutas inexistentes
 devuelven una página 404 amable en HTML (JSON para clientes API).
+
+Endpoints de apoyo de la web (solo JSON, sin secretos):
+
+| Ruta | Qué hace |
+|---|---|
+| `POST /api/config-token` | Sella la configuración del diálogo de instalación y devuelve `{ token }` (segmento cifrado del enlace personal) |
+| `POST /api/config-open` | Abre un `{ token }` del enlace personal (`{ config }`) para rellenar `/{token}/configure` |
+| `GET /api/provider-languages` | Mapa idioma de proveedores → IDs de proveedores que activa (solo lectura, para la web) |
+
+Las tres rutas cuentan contra el límite de la categoría `web`
+(`RATE_LIMIT_WEB_PER_MIN`).
 
 ## Identificadores admitidos
 
@@ -629,7 +647,7 @@ para los enlaces firmados del CDN. Los dos dominios son espejos: si uno no
 contesta se prueba el otro, y `NETMIRROR_HOSTS` acepta espejos nuevos sin
 tocar el código (los `net*.cc` de esta familia rotan). Un IMDb se traduce con
 Cinemeta; sin equivalencia TMDb no entrega nada. Activación explícita:
-`providers=netmirror` o su casilla en la web; `NETMIRROR_DISABLED=1` lo apaga.
+`providers=netmirror` o `?provider_language=en` (el idioma inglés incluye los condicionales ingleses); `NETMIRROR_DISABLED=1` lo apaga.
 
 **Unlimplay**: extractor directo latino. Descarga el embed
 (`/f/embed/movie|tv/{imdb}`), lee el token de sesión que publica
@@ -781,7 +799,7 @@ que cubre **inglés, hindi, tamil, telugu, malayalam y kannada**: el audio de
 cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 `STREAM_ONLY_LANGUAGES`. Base con `HDPLAY4U_BASE`.
 
-**VidFast** (`vidfast.vc`, inglés) es un proveedor **condicional** (opt-in, fuera de `DEFAULT_PROVIDERS`): se activa con `STREAM_PROVIDERS=…,vidfast`, `?providers=…` o el selector web. Acepta IMDb/TMDb: la página del título trae el token «en», el worker público de descifrado (sobreescribible con `VIDFAST_WORKER_URL`) genera el payload y descifra la lista de servidores y cada fuente; solo se entrega el máster HLS/MP4 directo con `Referer` del sitio. No entrega el embed: sin directo verificable, la respuesta es vacía. Base configurable con `VIDFAST_BASE`. La verificación en vivo queda para el doctor de CI (`npm run doctor`). SuperEmbed se retiró el 2026-12-29 (su API `seapi.link` no responde desde IPs de datacenter).
+**VidFast** (`vidfast.vc`, inglés) es un proveedor **condicional** (opt-in, fuera de `DEFAULT_PROVIDERS`): se activa con `STREAM_PROVIDERS=…,vidfast`, `?providers=…` o el idioma de proveedores del enlace personal. Acepta IMDb/TMDb: la página del título trae el token «en», el worker público de descifrado (sobreescribible con `VIDFAST_WORKER_URL`) genera el payload y descifra la lista de servidores y cada fuente; solo se entrega el máster HLS/MP4 directo con `Referer` del sitio. No entrega el embed: sin directo verificable, la respuesta es vacía. Base configurable con `VIDFAST_BASE`. La verificación en vivo queda para el doctor de CI (`npm run doctor`). SuperEmbed se retiró el 2026-12-29 (su API `seapi.link` no responde desde IPs de datacenter).
 
 **HDHub4u** (`new19.hdhub4u.cl` y espejos) y **4KHDHub** (`4khdhub.lol` y espejos) comparten motor (`src/hdhub4u.js` + `src/hubcloud.js`) y son **condicionales** (opt-in): ficha WordPress localizada por Cinemeta/TMDb con casado estricto de título/año/temporada (en HDHub4u vía su buscador Typesense/Pingora; en 4KHDHub vía `?s=`), puentes `hubdrive.blog/file/<id>` o `greenmotors.club/?id=<token>` por calidad/episodio, y la cadena HubCloud completa (token greenmotors descifrado → hubcloud `/drive|box` → gamerxyt → R2/FSL, FastDL, PixelDrain o Google 10Gbps desenvuelto vía gpdl) hasta el fichero directo. Bases configurables con `HDHUB4U_BASE` y `FOURKHDHUB_BASE` (los dominios rotan). La disponibilidad real la mide el doctor de CI, que ahora también sondea `hubcloud.mov` y `gamerxyt.com`.
 
@@ -790,11 +808,11 @@ cada stream se etiqueta en `audioLanguage` y respeta `STREAM_LANGUAGES` /
 
 **FanPelis** y **FlixLatam** están activos por defecto en `DEFAULT_PROVIDERS` (FanPelis se promocionó tras entregar directos en el doctor en vivo del 2026-12-28). Aceptan IMDb/TMDb, slugs y URLs propias, incluidos episodios (`fanpelis:tt0903747:1:1` y `flixlatam:tt0903747:1:1`). FanPelis sigue su API de fichas/episodios; FlixLatam sigue sus fichas y Embed69. Solo se entrega un medio directo verificado y de formato compatible (HLS, MP4, MKV, WEBM, M4V) tras extraerlo: no se devuelven otros formatos, metadatos, iframes, embeds ni enlaces de descarga. En FanPelis se permite explícitamente el guard de Vimeos (`#playback` → credencial `X-XVS-Playback`, conservando el host del grant); VideoApp y las descargas permanecen fuera. Las bases son configurables con `FANPELIS_BASE`, `FLIXLATAM_BASE` y `EMBED69_BASE`. La resolución en vivo debe confirmarse con una película y un episodio antes de dar por completa la integración.
 
-**PelisJuanita** es proveedor condicional y opt-in, no parte de `DEFAULT_PROVIDERS`; se activa con `STREAM_PROVIDERS=…,pelisjuanita`, `?providers=…` o el selector web. PelisJuanita (`src/pelisjuanita.js`) acepta IDs, slugs y URLs y lee la ficha/`episodes?item_id=…`, seleccionando exactamente temporada y episodio (el `episodes:[]` de la ficha no se interpreta como catálogo vacío). PelisPedia (`src/pelispedia.js`) está activo por defecto y conserva los alias `pelispedia:` y los dominios `.is` y `.mov`, con fallback de slug y episodios `#s2-e9`.
+**PelisJuanita** es proveedor condicional y opt-in, no parte de `DEFAULT_PROVIDERS`; se activa con `STREAM_PROVIDERS=…,pelisjuanita`, `?providers=…` o el idioma de proveedores del enlace personal. PelisJuanita (`src/pelisjuanita.js`) acepta IDs, slugs y URLs y lee la ficha/`episodes?item_id=…`, seleccionando exactamente temporada y episodio (el `episodes:[]` de la ficha no se interpreta como catálogo vacío). PelisPedia (`src/pelispedia.js`) está activo por defecto y conserva los alias `pelispedia:` y los dominios `.is` y `.mov`, con fallback de slug y episodios `#s2-e9`.
 
 PelisJuanita y PelisPedia sólo entregan HLS/MP4 extraídos y validados. No devuelven `player.php`, iframes, VideoApp, Vimeos, descargas, magnets ni `externalUrl`: si el API sólo publica wrappers, la respuesta es vacía, no un enlace inventado. PelisPedia conserva su cadena anterior `.is` → Trembed → wrapper → HLS y añade `.mov` → Embed69/host → HLS. Las bases configurables son `PELISJUANITA_BASE` (sitio, por defecto `https://pelisjuanita.org`; API completa opcional con `PELISJUANITA_API_BASE`) y `PELISPEDIA_BASES` (lista `.is` y `.mov` separadas por comas). Las respuestas en vivo inspeccionadas confirman fichas y wrappers de estos contratos, pero todavía no una cadena completa ficha → player → host → HLS/MP4 en ambos sitios. Por eso permanecen apagados hasta probar una película y un episodio reales; los mocks sólo demuestran routing y filtración, no disponibilidad actual del sitio.
 
-**Netnaija, M2Box y OfficialMovieBox** son adaptadores independientes y condicionales, no parte de `DEFAULT_PROVIDERS`. Comparten el motor H5 de `src/moviebox.js`, pero cada uno tiene su propio módulo (`src/netnaija.js`, `src/m2box.js` y `src/officialmoviebox.js`), parser, estado JWT, etiqueta `bingeGroup` y cabeceras. Aceptan IMDb mediante Cinemeta, un slug con su prefijo o una URL de su dominio; en series se admite `season`/`episode` en la URL y `:temporada:episodio` en los aliases. La búsqueda firma su JWT por separado y el CDN recibe el Referer del sitio correspondiente. Se activan con `STREAM_PROVIDERS=…,netnaija,m2box,officialmoviebox`, `?providers=…` o el selector web.
+**Netnaija, M2Box y OfficialMovieBox** son adaptadores independientes y condicionales, no parte de `DEFAULT_PROVIDERS`. Comparten el motor H5 de `src/moviebox.js`, pero cada uno tiene su propio módulo (`src/netnaija.js`, `src/m2box.js` y `src/officialmoviebox.js`), parser, estado JWT, etiqueta `bingeGroup` y cabeceras. Aceptan IMDb mediante Cinemeta, un slug con su prefijo o una URL de su dominio; en series se admite `season`/`episode` en la URL y `:temporada:episodio` en los aliases. La búsqueda firma su JWT por separado y el CDN recibe el Referer del sitio correspondiente. Se activan con `STREAM_PROVIDERS=…,netnaija,m2box,officialmoviebox`, `?providers=…` o el idioma de proveedores del enlace personal.
 
 Sólo se entregan HLS/MP4 directos después del pipeline de validación; el clip de aviso de `macdn.aoneroom.com/other/` y las entradas `vipLocked` se filtran. Si `subject/play` no ofrece un medio real, se prueba `subject/download` por el proxy del sitio. Las bases y APIs se configuran con `NETNAIJA_BASE`/`NETNAIJA_API`, `M2BOX_BASE`/`M2BOX_API` y `OFFICIALMOVIEBOX_BASE`/`OFFICIALMOVIEBOX_API`; cada `*_DISABLED=1` apaga su adaptador sin desactivar MovieBox.
 
@@ -808,7 +826,7 @@ el token `data-et` de la ficha y la API del título por los dos espejos
 evidenciado y su Referer. Acepta `netmirror:550`, `netmirror:tv:1399:1:2`,
 `netmirror:tt0133093`, los IDs genéricos y las URLs `/watch-tmdb/…` del sitio.
 Se activa con `STREAM_PROVIDERS=…,netmirror`, `?providers=netmirror` o su
-casilla en el selector; `NETMIRROR_DISABLED=1` lo apaga. La familia rota de
+`?providers=netmirror`; `NETMIRROR_DISABLED=1` lo apaga. La familia rota de
 dominio (`net11.cc`, `net27.cc`…): `NETMIRROR_HOSTS` añade espejos sin tocar
 el código.
 
@@ -842,7 +860,7 @@ PelisFlix se retiraron el 2026-12-29: 403/sin respuesta/404 desde datacenter.)
 > Actions el 2026-12-26: `settings` responde 200 con `captcha_required: true` y
 > `captcha`/`playback` devuelven `403` de nginx—. El protocolo está implementado
 > y probado sin red; se activan con
-> `STREAM_PROVIDERS=…,vestroiakr,bajeczki24` (o desde el selector de la web).
+> `STREAM_PROVIDERS=…,vestroiakr,bajeczki24` (o con el idioma polaco del enlace personal).
 > El blog de Vestroia además responde `429` a la página del post desde esas IPs:
 > por eso las fuentes se leen del feed JSON, que sí contesta.
 
@@ -910,7 +928,7 @@ redirect de `/download/`, que el validador rechaza. La licencia es una
 declaración del metadato del upload, no una auditoría independiente de derechos.
 El adaptador queda apagado por defecto y sus pruebas son mocks; la reproducción
 en vivo debe confirmarse con una sonda real antes de darla por disponible. Se
-activa con `STREAM_PROVIDERS=…,archiveorg`, `?providers=archiveorg` o el selector
+activa con `STREAM_PROVIDERS=…,archiveorg`, `?providers=archiveorg` o el idioma polaco
 web. Base configurable con `ARCHIVE_ORG_BASE`.
 
 **CDA.pl** (`src/cdapl.js`, condicional): el catálogo polaco más grande y el
@@ -926,7 +944,7 @@ CDA sirve algunos ficheros como `<id>.mp4/upstream`, con la extensión en medio
 de la ruta, y sin esa declaración la aduana de entrega descartaba el medio y el
 proveedor devolvía `[]`. Se descarta lo premium, lo geobloqueado y el DASH. Se
 suma sola cuando se pide polaco (`STREAM_POLISH_ON_DEMAND`) y se apaga con
-`STREAM_PROVIDERS` o el selector (donde `CDA.pl` ya aparece como opción).
+`STREAM_PROVIDERS`, `?providers=cdapl` o el idioma polaco del enlace personal.
 Base con `CDAPL_BASE`.
 
 **Pelis182**: port de Master-HLS sin cheerio. Busca en `/?s=…`, casa tarjetas
@@ -936,29 +954,49 @@ hermana de la temporada pedida). Se descartan las etiquetas Subtitulado/Inglés
 explícitas. Base con `PELIS182_BASE`.
 
 
-**Selector de proveedores**: en el diálogo de instalación de la web puedes marcar qué
-proveedores usar; tu elección viaja en tu URL personal (config `providers`) y manda sobre
-la lista del servidor. La web también puede pedir `?providers=a,b` en `/stream` (manda
-sobre la config del usuario). La selección es **estricta**: solo corren los proveedores
-elegidos, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`, `gnulahd` para
-slugs, `cinemaos`/`svstream`/`cyneva`/`uniquestream` según su prefijo), que se descarta
-si no está en la lista. `cinemaos` y `svstream` corren además como proveedores extra:
-con un ID IMDb o TMDb genérico convierten con Cinemeta y consultan la misma API que
-su primario, así que aceptan `tt…` sin escribir el prefijo. `svstream` va en la
-lista por defecto (responde en ~0,4 s); `cinemaos` no, porque su reproductor
-renderizado necesita hasta 15 s y el corte por proveedor (8,5 s) lo dejaría cortado
-en cada título — eso marca la respuesta como parcial y acorta la caché de todos
-los títulos, así que se activa con `providers=cinemaos` y un
-`STREAM_PROVIDER_MAX_MS` holgado.
-Se aceptan los extras activos por `STREAM_PROVIDERS`, esos primarios y los
-proveedores condicionales `vestroiakr`, `bajeczki24`, `archiveorg`,
-`pelisjuanita`, `cdapl`, `netnaija`, `m2box`, `officialmoviebox`, `netmirror` y `cine24h`, pero solo si el usuario los elige explícitamente; sin
-selección válida se usa la lista completa del servidor y todos quedan apagados. Si una URL antigua mezcla nombres válidos
+**Idioma de proveedores**: en el diálogo de instalación de la web se elige un
+idioma (`providerLanguage`: `auto`, `es` = Latino (español), `en`, `pl`, `hi` =
+cine indio, que agrupa hindi/tamil/telugu/malayalam/kannada…) y el servidor
+activa solo el conjunto de proveedores de ese idioma (tabla
+`PROVIDER_LANGUAGES` de `src/languages.js`):
+
+| Idioma | Proveedores que activa |
+|---|---|
+| `es` — Latino (español) | los latinos/castellanos: `cuevana`, `poseidonhd`, `lamovie`, `pelispanda`, `entrepeliculas`, `megadede`, `cinecalidad`, `pelis182`, `hackstore`, `vimeus`, `fanpelis`, `flixlatam`, `pelispedia`, `pelisplushd`, `repelis24`, `moviemaster`, `cinesrc`, `gnulahd` y los condicionales latinos `pelisjuanita`, `cine24h`, `kimera` (más `4movie`, el primario multiaudio) |
+| `en` — Inglés | `4movie`, `cinesrc`, `cinemaos`, `svstream`, `cyneva`, `sevenmovies`, `movy`, `oneflow`, `moviebox`, `netnaija`, `m2box`, `netmirror`, `officialmoviebox`, `vidfast`, `hdhub4u`, `4khdhub`, `uniquestream`, `vidsrc`, `cinejoy`, `kaizoku`, `framextv`, `mapple`, `moanatv`, `movienerds`, `vixsrc`, `candlestream`, `bikiniflix`, `hdplay4u` |
+| `pl` — Polaco | `vestroiakr`, `bajeczki24`, `archiveorg`, `cdapl` |
+| `hi` — Cine indio | `4movie`, `hdplay4u`, `moanatv`, `hdhub4u`, `4khdhub` |
+
+La lista no viaja en el enlace personal ni en el manifiesto: el enlace solo
+lleva el código del idioma (cifrado, ver más abajo) y la web la consulta de
+`GET /api/provider-languages` para decir qué fuentes entran (en el diálogo, en
+la nota de la sección Proveedores y resaltando sus tarjetas). En Stremio, el
+formulario de configuración ofrece el mismo desplegable `providerLanguage`.
+La selección por idioma es **estricta**: solo corren los proveedores de ese
+conjunto, incluido el primario según el ID (`4movie` para `tt…`/`tmdb:…`,
+`gnulahd` para slugs), que se descarta si no está en la lista; en polaco no hay
+primario, así que un `tt…` solo consulta los catálogos polacos. `auto` (defecto)
+deja la lista del servidor (`STREAM_PROVIDERS`, con los condicionales apagados).
+
+La web también puede pedir `?provider_language=es|en|pl|hi` en `/stream`
+(manda sobre la config del usuario) y `?providers=a,b` sigue disponible para
+pruebas manuales: manda sobre todo lo anterior. Ese campo `providers`
+explícito admite los extras activos por `STREAM_PROVIDERS`, los primarios y los
+condicionales `vestroiakr`, `bajeczki24`, `archiveorg`, `cdapl`, `pelisjuanita`,
+`vidfast`, `hdhub4u`, `4khdhub`, `netnaija`, `m2box`, `officialmoviebox`,
+`netmirror`, `cine24h` y `kimera`. Si una URL antigua mezcla nombres válidos
 con proveedores retirados, se conservan los extras válidos y se restaura el
 primario compatible con el ID como recuperación; los nombres retirados no se
-reactivan y una selección válida y limpia sigue siendo estricta. En el propio
-Stremio, el campo `providers` de la configuración acepta los mismos IDs separados
-por comas.
+reactivan y una selección válida y limpia sigue siendo estricta. Los enlaces
+guardados con `providers` en la config del usuario se siguen respetando.
+`cinemaos` y `svstream` corren además como proveedores extra: con un ID IMDb o
+TMDb genérico convierten con Cinemeta y consultan la misma API que su primario,
+así que aceptan `tt…` sin escribir el prefijo. `svstream` va en la lista por
+defecto (responde en ~0,4 s); `cinemaos` no, porque su reproductor renderizado
+necesita hasta 15 s y el corte por proveedor (8,5 s) lo dejaría cortado en cada
+título — eso marca la respuesta como parcial y acorta la caché de todos los
+títulos, así que se activa con `providers=cinemaos` o el idioma inglés y un
+`STREAM_PROVIDER_MAX_MS` holgado.
 
 ### Idiomas de audio
 
@@ -992,24 +1030,39 @@ resolver pide lo mismo una sola vez vía `?lang=es` en la ruta `/stream`
 (acepta también `?only_lang=es`); en Stremio manda la configuración del
 servidor. #### Configuración por usuario (enlace personal)
 
-Cada usuario puede fijar **sus** idiomas (y el modo del halo, campo
-`halo`) en su propia instalación, sin tocar el servidor: el manifiesto
-declara los campos `languages`, `onlyLanguages`, `providers` y `halo` con
-`behaviorHints.configurable`, así que Stremio muestra el botón
-**Configurar**. Al guardar, la URL de instalación lleva la
-elección del usuario en un segmento —convención oficial de Stremio—:
+Cada usuario puede fijar **sus** idiomas, su idioma de proveedores (y el modo
+del halo, campo `halo`) en su propia instalación, sin tocar el servidor: el
+manifiesto declara los campos `languages`, `onlyLanguages`, `providerLanguage`,
+`halo` y `blocked` con `behaviorHints.configurable`, así que Stremio muestra el
+botón **Configurar**.
+
+La web no usa el segmento JSON en claro: el diálogo de instalación pide al
+servidor un **token cifrado** (`POST /api/config-token`), lo pone como primer
+segmento de la URL y la configuración viaja dentro con AES-256-GCM
+(`src/config-token.js`; mismo texto → mismo token, así que el enlace no cambia
+entre recargas):
+
+```
+https://<tu-host>/<token>/manifest.json
+```
+
+`{token}` es base64url opaco (la URL no enseña idiomas ni proveedores) y se abre
+solo en el servidor con `CONFIG_SECRET` (si falta, `HLS_PROXY_SECRET`, después
+`DEBUG_TOKEN` y, en último caso, una clave efímera del proceso que caduca al
+reiniciar — se avisa en el log). `POST /api/config-open` permite a la web
+rellenar el formulario al abrir `/{token}/configure`. El segmento JSON clásico
+de Stremio (`encodeURIComponent(JSON.stringify(config))`, el que produce el
+formulario propio de Stremio) se sigue aceptando para no romper instalaciones
+existentes:
 
 ```
 https://<tu-host>/%7B%22languages%22%3A%22es%2Cen%22%2C%22onlyLanguages%22%3A%22es%22%7D/manifest.json
 ```
 
-Es decir: `{config}` = `encodeURIComponent(JSON.stringify(config))`. La
-página `/configure` (y `/{config}/configure`) muestra el mismo formulario
-en el diálogo de instalación de la web, con los idiomas ya elegidos. La
-configuración del usuario manda sobre `STREAM_LANGUAGES` del servidor en
-sus peticiones `/stream`; `?lang=`/`?only_lang=` de la web siguen mandando
-sobre ambas para esa consulta. Sin segmento en la URL, el add-on se
-comporta como siempre (defecto del servidor).
+La configuración del usuario manda sobre `STREAM_LANGUAGES` del servidor en sus
+peticiones `/stream`; `?lang=`/`?only_lang=`/`?provider_language=` de la web
+siguen mandando sobre ambas para esa consulta. Sin segmento en la URL, el add-on
+se comporta como siempre (defecto del servidor).
 
 Ejemplos: servidor solo en latino → `STREAM_ONLY_LANGUAGES=es`;
 latino primero y luego inglés → `STREAM_LANGUAGES=es,en`; cine indio →
@@ -1099,7 +1152,7 @@ proxy no conserva ningún host reconocible.
 | `NETMIRROR_STREAM_REFERER` | `https://videodownloader.site/` | Referer que se manda a los enlaces firmados del CDN (su reproductor público); el proxy del propio sitio usa su origen |
 | `NETMIRROR_DISABLED` | *(vacío)* | Con `1`, NetMirror no se invoca aunque esté seleccionado |
 | `CINE24H_BASE` | `https://cine24h.online` | Base (dominio/espejo) de Cine24h sin barra final; el adaptador cae a `cine24h.net` si el primero no responde |
-| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,moanatv,bikiniflix,movienerds,vixsrc,candlestream,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
+| `STREAM_PROVIDERS` | `sevenmovies,movy,oneflow,moviebox,cuevana,vidsrc,cinejoy,svstream,cyneva,kaizoku,framextv,mapple,cinesrc,moanatv,bikiniflix,movienerds,vixsrc,candlestream,poseidonhd,lamovie,entrepeliculas,megadede,cinecalidad,pelis182,hackstore,vimeus,pelispanda,hdplay4u,moviemaster,pelisplushd,repelis24,flixlatam,pelispedia,fanpelis` | Proveedores adicionales en paralelo al primario; vacío para desactivarlos |
 | `STREAM_DEADLINE_MS` | `9000` | Deadline global de `/stream`: vencido ese tiempo se responde con los streams que hayan llegado, sin esperar al proveedor más lento (techo cuando `STREAM_PROVIDER_MAX_MS` está desactivado) |
 | `STREAM_LANGUAGES` | *(vacío)* | Preferencia de idiomas de audio: `es,en` ordena primero el español latino y luego el inglés (códigos o nombres: `latino,english,hindi,tamil`); vacío conserva el orden de proveedores |
 | `STREAM_ONLY_LANGUAGES` | *(vacío)* | Solo streams cuyo idioma conocido esté en la lista (p. ej. `es`); los sin etiquetar se conservan |
@@ -1185,6 +1238,7 @@ proxy no conserva ningún host reconocible.
 | `RATE_LIMIT_MEDIA_PER_MIN` | `600` | Presupuesto de `/media/...` (segmentos HLS en tránsito) |
 | `RATE_LIMIT_DISABLED` | *(vacío)* | `1` desactiva el límite de peticiones |
 | `METRICS_TOKEN` | *(vacío)* | Si existe, habilita `GET /api/metrics` (Bearer o `?token=`) |
+| `CONFIG_SECRET` | *(vacío)* | Clave de los enlaces personales cifrados (`/{token}/manifest.json`): con ella los tokens sobreviven a reinicios y despliegues. Sin ella se reutiliza `HLS_PROXY_SECRET`, luego `DEBUG_TOKEN` y, en último caso, una clave efímera que invalida los enlaces al reiniciar |
 | `DEBUG_TOKEN` | *(vacío)* | Si existe, habilita `GET /debug/:type/:id` (Bearer o `?token=`) y no rota; sin él, `createApp` responde404 y `npm start` genera un token temporal por arranque impreso en el log (el caso Beamup, sin panel de variables; ver «Variables en Beamup») |
 | `ACCESS_LOG` | *(encendido)* | `0` silencia el acceso en JSON estructurado |
 | `LOG_LEVEL` | `info` | Nivel del log de acceso: `error` solo errores, `warn` añade peticiones lentas, `info` todo, `off` nada |

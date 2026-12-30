@@ -56,7 +56,7 @@ test('un secreto con salto de línea se descarta (no rompe dokku config:set)', (
 });
 
 test('las variables conocidas cubren las que el add-on pide sin panel', () => {
-  for (const key of ['DEBUG_TOKEN', 'TMDB_TOKEN', 'VIMEUS_VIEW_KEY', 'MOANATV_PASS', 'STREAM_LANGUAGES']) {
+  for (const key of ['DEBUG_TOKEN', 'CONFIG_SECRET', 'TMDB_TOKEN', 'VIMEUS_VIEW_KEY', 'MOANATV_PASS', 'STREAM_LANGUAGES']) {
     assert.ok(KNOWN_ENV.includes(key), `${key} debería poder fijarse desde secretos`);
   }
 });
