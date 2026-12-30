@@ -8,8 +8,10 @@ import {
   annotateStreamLanguage, orderStreamsByLanguage, filterStreamsByLanguage,
   languageConfigOf, applyLanguageConfig, LANGUAGE_LABELS,
   userLanguageConfig, parseUserConfigSegment, parseProvidersValue,
+  providerLanguageOf, providersForLanguage, PROVIDER_LANGUAGES, PROVIDER_LANGUAGE_OPTIONS,
 } from '../src/languages.js';
 import { EXTRA_PROVIDERS, resolveStreams } from '../src/resolve.js';
+import { sealConfigToken, openConfigSegment, configSecretOf, configSecretIsEphemeral } from '../src/config-token.js';
 
 test('normalizeLanguage: códigos, nombres y variantes regionales', () => {
   const cases = [
@@ -185,3 +187,86 @@ test('config de usuario: providers se normaliza, deduplica y valida', () => {
   assert.deepEqual(parseUserConfigSegment(segment)?.providers, ['bikiniflix', 'sevenmovies']);
   assert.deepEqual(parseUserConfigSegment(JSON.stringify({ languages: 'es' })), { languages: ['es'] });
 });
+
+// ——— Idioma de proveedores y enlace personal cifrado ———
+
+test('providerLanguageOf: idiomas de proveedores normalizados; auto/nada = sin filtro', () => {
+  assert.equal(providerLanguageOf('es'), 'es');
+  assert.equal(providerLanguageOf('Latino'), 'es');
+  assert.equal(providerLanguageOf('castellano'), 'es');
+  assert.equal(providerLanguageOf('en'), 'en');
+  assert.equal(providerLanguageOf('English'), 'en');
+  assert.equal(providerLanguageOf('pl'), 'pl');
+  assert.equal(providerLanguageOf('polski'), 'pl');
+  assert.equal(providerLanguageOf('hi'), 'hi');
+  assert.equal(providerLanguageOf('hindi'), 'hi');
+  assert.equal(providerLanguageOf('tamil'), 'hi', 'los idiomas indios comparten «cine indio»');
+  assert.equal(providerLanguageOf('indian'), 'hi');
+  assert.equal(providerLanguageOf('auto'), '');
+  assert.equal(providerLanguageOf('todos'), '');
+  assert.equal(providerLanguageOf('francés'), '', 'un idioma sin proveedores propios no inventa conjunto');
+  assert.equal(providerLanguageOf('klingon'), '');
+  assert.equal(providerLanguageOf(undefined), '');
+  assert.deepEqual(PROVIDER_LANGUAGE_OPTIONS, ['auto', 'es', 'en', 'pl', 'hi']);
+});
+
+test('providersForLanguage: cada idioma trae su conjunto; latino incluye los opt-in', () => {
+  const latino = providersForLanguage('es');
+  for (const id of ['4movie', 'cuevana', 'poseidonhd', 'lamovie', 'gnulahd', 'cinecalidad', 'pelisjuanita', 'cine24h', 'kimera']) {
+    assert.ok(latino.includes(id), `Latino incluye ${id}`);
+  }
+  assert.ok(!latino.includes('vestroiakr'));
+  const english = providersForLanguage('en');
+  assert.ok(english.includes('cinemaos') && english.includes('vidfast') && english.includes('hdhub4u'));
+  assert.deepEqual(providersForLanguage('pl'), ['vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl']);
+  const indian = providersForLanguage('hi');
+  assert.ok(indian.includes('hdplay4u') && indian.includes('moanatv') && indian.includes('hdhub4u'));
+  assert.deepEqual(providersForLanguage('auto'), []);
+  assert.deepEqual(providersForLanguage('xx'), []);
+  // El mapa no puede citar proveedores retirados ni desconocidos.
+  const retired = ['homecine', 'pelisforte', 'primesrc', 'superembed', 'unlimplay', 'seriesflix', 'pelisflix', 'seriesmetro', 'vidprime'];
+  for (const [code, list] of Object.entries(PROVIDER_LANGUAGES)) {
+    for (const id of list) {
+      assert.ok(!retired.includes(id), `${code} no reactiva ${id}`);
+      assert.ok(!list.includes('ghostflix') && !list.includes('maxvod') && !list.includes('youplex'), `${code} sin fuentes apagadas`);
+    }
+    assert.equal(new Set(list).size, list.length, `${code} sin repetidos`);
+  }
+});
+
+test('userLanguageConfig: providerLanguage se normaliza y «auto» viaja explícito', () => {
+  assert.deepEqual(userLanguageConfig({ providerLanguage: 'Latino' }), { providerLanguage: 'es' });
+  assert.deepEqual(userLanguageConfig({ providerLanguage: 'auto' }), { providerLanguage: 'auto' });
+  assert.deepEqual(userLanguageConfig({ providerLanguage: 'indian' }), { providerLanguage: 'hi' });
+  assert.deepEqual(userLanguageConfig({ providerLanguage: 'francés' }), { providerLanguage: 'auto' });
+  assert.equal('providerLanguage' in userLanguageConfig({ languages: 'es' }), false);
+});
+
+test('enlace personal cifrado: determinista, opaco, sin claves ajenas y compatible con el JSON clásico', () => {
+  const secret = 'secreto-de-prueba';
+  const config = { languages: 'es,en', onlyLanguages: 'none', providerLanguage: 'es', tmdbToken: 'NO-VIAJA' };
+  const token = sealConfigToken(config, secret);
+  assert.match(token, /^[A-Za-z0-9_-]{32,}$/);
+  assert.equal(token, sealConfigToken(config, secret), 'determinista');
+  assert.ok(!token.includes('es') || token.length > 40, 'no es JSON en claro');
+  assert.deepEqual(openConfigSegment(token, secret), {
+    languages: ['es', 'en'], onlyLanguages: [], providerLanguage: 'es',
+  });
+  assert.equal(openConfigSegment(token, 'otro-secreto'), null, 'otro secreto no lo abre');
+  assert.equal(openConfigSegment(`${token.slice(0, -2)}AA`, secret), null, 'manipulado no abre');
+  // El JSON clásico (configurador de Stremio) sigue funcionando.
+  // Express ya entrega decodificado el parámetro de ruta.
+  const legacy = JSON.stringify({ languages: 'hi,ta', onlyLanguages: 'none' });
+  assert.deepEqual(openConfigSegment(legacy, secret), { languages: ['hi', 'ta'], onlyLanguages: [] });
+  assert.equal(openConfigSegment('no-json', secret), null);
+  // Secreto: options > CONFIG_SECRET > HLS_PROXY_SECRET > DEBUG_TOKEN > efímero.
+  assert.equal(configSecretOf({ configSecret: 'a' }, { CONFIG_SECRET: 'b', HLS_PROXY_SECRET: 'c' }), 'a');
+  assert.equal(configSecretOf({}, { CONFIG_SECRET: 'b', HLS_PROXY_SECRET: 'c', DEBUG_TOKEN: 'd' }), 'b');
+  assert.equal(configSecretOf({}, { HLS_PROXY_SECRET: 'c', DEBUG_TOKEN: 'd' }), 'c');
+  assert.equal(configSecretOf({}, { DEBUG_TOKEN: 'd' }), 'd');
+  const ephemeral = configSecretOf({}, {});
+  assert.equal(ephemeral, configSecretOf({}, {}), 'efímero estable dentro del proceso');
+  assert.equal(configSecretIsEphemeral({}, {}), true);
+  assert.equal(configSecretIsEphemeral({}, { CONFIG_SECRET: 'b' }), false);
+});
+

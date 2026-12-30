@@ -49,6 +49,7 @@ import { resolveCine24h } from './latinowp.js';
 import { resolveCdapl } from './cdapl.js';
 import { resolveVidfast } from './vidfast.js';
 import { resolveCandlestream } from './candlestream.js';
+import { resolveKimera } from './kimera.js';
 import { resolveHdhub4u, resolveFourKhdHub } from './hdhub4u.js';
 
 /** Adaptadores que participan en el fan-out de una resolución. */
@@ -107,6 +108,9 @@ export const PROVIDER_REGISTRY = {
   // CandleStream (inglés): vía HDHub del propio sitio
   // (/api/hdhub-streams), verificada en vivo el 2026-12-29 (TMDB 550).
   candlestream: resolveCandlestream,
+  // Kimera (latino): ficha/API propias por tmdb o slug; HLS con proxy
+  // firmado que descifra los segmentos IGCF (src/kimera-hls.js). Opt-in.
+  kimera: resolveKimera,
   // HDHub4u / 4KHDHub (inglés/hindi): ficha → puente greenmotors/hubdrive →
   // hubcloud/gamerxyt → R2/FastDL/Pixel/Google (src/hubcloud.js). Opt-in:
   // los dominios rotan y la cadena depende de terceros; el doctor los mide.
@@ -166,6 +170,9 @@ export const CONDITIONAL_PROVIDERS = [
   // canales del add-on Kodi Alfa). Opt-in: su estructura no está verificada
   // en vivo desde este repositorio, así que se activan a propósito.
   'cine24h',
+  // Kimera: sitio latino activo con reproductor propio; su CDN cifra los
+  // segmentos y exige clave, así que depende de PUBLIC_BASE_URL/HLS_PROXY_SECRET.
+  'kimera',
 ];
 
 /** Errores de registro detectables sin hacer red; útil para CI y doctor. */

@@ -104,6 +104,66 @@ export function parseLanguageConfig(value) {
   return codes;
 }
 
+// ——— Idioma de los proveedores ———
+//
+// La configuración del usuario ya no elige proveedores uno a uno: elige un
+// idioma («Latino (español)», inglés, polaco, cine indio…) y el servidor
+// activa el conjunto de proveedores de ese idioma. En el enlace personal solo
+// viaja el código de idioma; la lista de proveedores vive en el servidor y se
+// anuncia únicamente en la web.
+//
+// `4movie` es el primario multiaudio de los IDs IMDb/TMDb: entra en los
+// conjuntos que lo necesitan para que un `tt…`/`tmdb:…` siga resolviendo. En
+// polaco no está: el usuario que pide polaco quiere solo los catálogos polacos.
+export const PROVIDER_LANGUAGES = Object.freeze({
+  es: Object.freeze([
+    '4movie', 'cinesrc', 'gnulahd', 'cuevana', 'poseidonhd', 'lamovie',
+    'pelispanda', 'entrepeliculas', 'megadede', 'cinecalidad', 'pelis182',
+    'hackstore', 'vimeus', 'fanpelis', 'flixlatam', 'pelispedia',
+    'pelisplushd', 'repelis24', 'moviemaster',
+    // Latinos condicionales (opt-in): se activan al pedir latino.
+    'pelisjuanita', 'cine24h', 'kimera',
+  ]),
+  en: Object.freeze([
+    '4movie', 'cinesrc', 'cinemaos', 'svstream', 'cyneva', 'sevenmovies',
+    'movy', 'oneflow', 'moviebox', 'netnaija', 'm2box', 'netmirror',
+    'officialmoviebox', 'vidfast', 'hdhub4u', '4khdhub', 'uniquestream',
+    'vidsrc', 'cinejoy', 'kaizoku', 'framextv', 'mapple', 'moanatv',
+    'movienerds', 'vixsrc', 'candlestream', 'bikiniflix', 'hdplay4u',
+  ]),
+  pl: Object.freeze(['vestroiakr', 'bajeczki24', 'archiveorg', 'cdapl']),
+  hi: Object.freeze(['4movie', 'hdplay4u', 'moanatv', 'hdhub4u', '4khdhub']),
+});
+
+const PROVIDER_LANGUAGE_CODES = Object.keys(PROVIDER_LANGUAGES);
+// Valores del campo `providerLanguage` del manifiesto y de la web.
+export const PROVIDER_LANGUAGE_OPTIONS = Object.freeze(['auto', ...PROVIDER_LANGUAGE_CODES]);
+// Idiomas del subcontinente: todos pertenecen al conjunto «cine indio».
+const INDIAN_LANGUAGES = new Set(['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'pa', 'mr', 'gu', 'ur']);
+
+/**
+ * Valor de `providerLanguage` («auto», «latino», «english», «pl», «hindi»…) →
+ * código de idioma de proveedores ('es', 'en', 'pl', 'hi') o '' (automático /
+ * desconocido: se usa la lista del servidor como siempre).
+ */
+export function providerLanguageOf(raw) {
+  const text = fold(raw);
+  if (!text) return '';
+  if (['auto', 'automatico', 'automatic', 'todos', 'all', 'any', 'cualquiera'].includes(text)) return '';
+  if (['indian', 'india', 'indio', 'indiancinema', 'cine indio', 'cineindio', 'bollywood'].includes(text)) return 'hi';
+  const code = normalizeLanguage(raw);
+  if (!code) return '';
+  if (INDIAN_LANGUAGES.has(code)) return 'hi';
+  return PROVIDER_LANGUAGE_CODES.includes(code) ? code : '';
+}
+
+/** Conjunto de proveedores de un idioma de proveedores (copia vacía si no hay). */
+export function providersForLanguage(code) {
+  const key = providerLanguageOf(code) || String(code ?? '').trim().toLowerCase();
+  const list = Object.hasOwn(PROVIDER_LANGUAGES, key) ? PROVIDER_LANGUAGES[key] : null;
+  return list ? [...list] : [];
+}
+
 // Afinidad de las fuentes latinas: su audio es español doblado salvo que
 // el servidor concreto diga otra cosa (Unlimplay «subtitulado» = inglés).
 const LATINO_AFFINITY = /^(?:Unlimplay|Cuevana3K|HomeCine|GnulaHD|PoseidonHD|LaMovie|Pelispanda|EntrePeliculas|MegaDede|CineCalidad|FanPelis|FlixLatam)\b/i;
@@ -261,6 +321,14 @@ export function userLanguageConfig(config) {
   const out = {};
   if (Object.hasOwn(config, 'languages')) out.languages = parseLanguageConfig(config.languages);
   if (Object.hasOwn(config, 'onlyLanguages')) out.onlyLanguages = parseLanguageConfig(config.onlyLanguages);
+  // Idioma de proveedores: un código corto ('es', 'en', 'pl', 'hi' o 'auto').
+  // La lista de proveedores de cada idioma vive en el servidor y no viaja en
+  // el enlace personal (solo se muestra en la web).
+  if (Object.hasOwn(config, 'providerLanguage')) {
+    out.providerLanguage = providerLanguageOf(config.providerLanguage) || 'auto';
+  }
+  // Compatibilidad con enlaces guardados del selector antiguo de proveedores
+  // uno a uno: se sigue aceptando, pero la web ya no lo genera.
   if (Object.hasOwn(config, 'providers')) out.providers = parseProvidersValue(config.providers);
   // Presentación (nombre/calidad/peso con halo): solo modos conocidos. La
   // normalización fina vive en presentation.js; aquí basta con no aceptar

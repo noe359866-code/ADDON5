@@ -25,6 +25,10 @@ import { execFileSync } from 'node:child_process';
 // pueden aportar como secreto individual del repositorio.
 export const KNOWN_ENV = [
   'DEBUG_TOKEN',
+  // Clave de los enlaces personales cifrados (segmento {config}). Sin ella se
+  // reutiliza HLS_PROXY_SECRET/DEBUG_TOKEN o una clave efímera que caduca al
+  // reiniciar: fijarla una vez mantiene los enlaces entre despliegues.
+  'CONFIG_SECRET',
   'METRICS_TOKEN',
   'TMDB_TOKEN',
   'TMDB_API_KEY',

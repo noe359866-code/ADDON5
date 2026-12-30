@@ -137,6 +137,10 @@ export function providerIdHints() {
       provider: 'netmirror',
       note: 'puente TMDb: acepta `netmirror:<tmdb>` (o `tt…`, `tmdb:…`), `netmirror:tv:<tmdb>:<S>:<E>` y URLs `/watch-tmdb/<tmdb>`; sin equivalencia TMDb de un IMDb no hay puente',
     },
+    {
+      provider: 'kimera',
+      note: 'sitio latino por título: `kimera:<tmdb|imdb|slug|URL>` con `:S:E` para series; su HLS va cifrado (IGCF) y necesita `PUBLIC_BASE_URL` y `HLS_PROXY_SECRET` para el proxy `/media/kimera`',
+    },
   ];
 }
 

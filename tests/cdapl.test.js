@@ -135,6 +135,36 @@ test('CDA: sin player_data o con premium/geo no se entrega nada', async () => {
   assert.equal(await extractHostStream('https://www.cda.pl/video/ccc333', 'https://x.example/', { fetchImpl }), null);
 });
 
+test('CDA: la URL `<id>.mp4/upstream` no se pierde en la aduana de entrega', async () => {
+  // El CDN de CDA sirve algunos ficheros con la extensión en medio de la ruta
+  // (`/abc123.mp4/upstream`). La detección por sufijo no veía el formato y
+  // `streamFor` descartaba el único medio del vídeo: el proveedor devolvía [].
+  const encode = (text) => [...text].map((char) => {
+    const code = char.charCodeAt(0);
+    if (code < 33 || code > 126) return char;
+    const slot = (((code - 33) - 14) % 94 + 94) % 94;
+    return String.fromCharCode(slot >= 33 ? slot : slot + 94);
+  }).map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`).join('');
+  const file = encode('vho.cda.pl/abc123/upstream');
+  const page = `<html><script>player_data={"video":{"file":"${file}","quality":"1080p"}};</script></html>`;
+  const { fetchImpl } = mock({
+    'www.cda.pl/video/5749950c/vfilm': page,
+    // El fichero real responde 206 con cabecera de MP4 en la URL con /upstream.
+    'vho.cda.pl/abc123.mp4/upstream': (url, init = {}) => {
+      const buf = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64)]);
+      return new Response(buf, { status: 206, headers: { 'content-type': 'video/mp4' } });
+    },
+  });
+  const out = await extractHostStream('https://www.cda.pl/video/5749950c', 'https://www.cda.pl/', { fetchImpl });
+  assert.equal(out.url, 'https://vho.cda.pl/abc123.mp4/upstream');
+  assert.equal(out.format, 'MP4', 'el extractor declara el formato');
+  const streams = await resolveStreams('movie', 'cdapl:5749950c', { providers: ['cdapl'], fetchImpl });
+  const mine = streams.filter((stream) => stream.name.startsWith('CDApl'));
+  assert.equal(mine.length, 1, JSON.stringify(streams));
+  assert.equal(mine[0].url, 'https://vho.cda.pl/abc123.mp4/upstream');
+  assert.match(mine[0].name, /MP4/);
+});
+
 /* ---------------------------------- Veev --------------------------------- */
 
 test('Veev: diccionario, cortes y hex se comportan como ResolveURL', () => {

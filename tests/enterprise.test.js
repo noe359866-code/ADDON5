@@ -72,6 +72,8 @@ test('saneado de logs: sin query, sin segmento {config} ni secretos', () => {
   assert.equal(out.includes('SECRETA'), false);
   assert.equal(out.includes('tmdbToken'), false);
   assert.equal(sanitizePathForLog('/stream/movie/tt0111161'), '/stream/movie/tt0111161');
+  // Token cifrado del enlace personal (base64url opaco): también se colapsa.
+  assert.equal(sanitizePathForLog('/AbCdEfGhIjKlMnOpQrStUvWxYz012345/stream/movie/tt0111161.json'), '/[config]/stream/movie/tt0111161.json');
   assert.equal(sanitizePathForLog(`/media/${'a'.repeat(200)}`), '/media/[long]');
   assert.ok(sanitizePathForLog(`/${'b'.repeat(500)}/x`).length <= 300);
 });

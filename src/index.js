@@ -24,10 +24,12 @@ import { providerConfigHints, providerRetirements, resolveStreams, parseTarget, 
 import { fetchGuarded, fetchText, readBytesCapped, readTextCapped, USER_AGENT } from './http.js';
 import { cleanUniquePlaylist, rewriteUniquePlaylist, uniqueProxyTarget, unwrapUniqueKey } from './uniquestream.js';
 import { serveKaizokuHls } from './kaizoku-hls.js';
+import { serveKimeraHls } from './kimera-hls.js';
 import { createStreamCache, CacheShedError } from './cache.js';
 import { categoryOf, createRateLimiter, isTrustedProxyAddress, rateLimitMiddleware } from './rate-limit.js';
 import { createMetrics } from './metrics.js';
-import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment } from './languages.js';
+import { parseLanguageConfig, parseProvidersValue, parseUserConfigSegment, providerLanguageOf, providersForLanguage, PROVIDER_LANGUAGE_OPTIONS } from './languages.js';
+import { configSecretIsEphemeral, configSecretOf, openConfigSegment, sealConfigToken } from './config-token.js';
 import { bindHostOr, envInt, envIntOrUndefined, httpBaseOr, parseLogLevel, sanitizePathForLog } from './config.js';
 
 const PORT = envInt(process.env.PORT, 7000, { min: 1, max: 65535 });
@@ -124,23 +126,28 @@ const runtimeOpts = {
   halo: normalizeHaloMode(process.env.STREAM_HALO) || 'full',
 };
 
-// Invitación a la comunidad como PRIMER resultado de /stream. Está APAGADA
-// por defecto: para quien usa el add-on es un anuncio más en la lista (no
-// reproduce nada y desplaza la primera fuente real). Se enciende de forma
-// explícita con DISCORD_PROMO=1 o la opción discordPromo:true de createApp;
-// la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
+// Enlace de soporte (Discord de la comunidad) como PRIMER resultado de /stream
+// cuando hay streams que entregar: en Stremio aparece como una fila más de la
+// lista, así que solo se añade si el resolver encontró algo (una lista vacía
+// sigue siendo «sin streams»). Se apaga con DISCORD_PROMO=0 o la opción
+// discordPromo:false de createApp; la invitación se cambia con
+// DISCORD_INVITE_URL/discordInviteUrl.
 const DEFAULT_DISCORD_INVITE = 'https://discord.gg/4kaAgKnCku';
+const DISCORD_PROMO_OFF = new Set(['0', 'false', 'off', 'no']);
 
 export function discordPromoStream(options = {}) {
-  const enabled = [options.discordPromo, process.env.DISCORD_PROMO]
-    .some((value) => value === true || value === 1 || value === '1' || value === 'true');
-  if (!enabled) return null;
+  // Apagado solo si se pide explícitamente (opción u variable de entorno);
+  // ausente = encendido.
+  const explicit = [options.discordPromo, process.env.DISCORD_PROMO]
+    .filter((value) => value !== undefined && value !== null && value !== '');
+  const disabled = explicit.some((value) => value === false || DISCORD_PROMO_OFF.has(String(value).trim().toLowerCase()));
+  if (disabled) return null;
   const raw = String(options.discordInviteUrl || process.env.DISCORD_INVITE_URL || DEFAULT_DISCORD_INVITE).trim();
   let url;
   try { url = new URL(raw); } catch { return null; }
   if (url.protocol !== 'https:') return null;
   return {
-    name: 'Discord',
+    name: 'Soporte',
     title: `Únete a nuestro grupo de Discord\n${url.hostname}${url.pathname}`,
     externalUrl: url.href,
   };
@@ -174,7 +181,7 @@ function tokenMatches(expected, provided) {
 
 // --- Interfaz web -------------------------------------------------------------
 
-function mountWeb(app) {
+function mountWeb(app, { configSecret = '' } = {}) {
   // Reproductor HLS de la web: se sirve desde node_modules para no versionar
   // 612K de código de terceros en public/. Si falta (instalación parcial),
   // la web lo detecta (sin window.Hls) y cae a HLS nativo o al enlace directo.
@@ -212,6 +219,39 @@ function mountWeb(app) {
   app.get('/', (req, res) => {
     if (req.accepts(['html', 'json']) === 'json') return res.json({ ok: true, addon: manifest.id, resources: manifest.resources });
     return res.sendFile(WEB_PAGE);
+  });
+  // Enlace personal: la web pide aquí el segmento cifrado de su configuración
+  // (idiomas, idioma de proveedores, halo…). El token es opaco y lo abre solo
+  // el servidor; la lista de proveedores de cada idioma vive aquí y nunca viaja
+  // en claro en la URL.
+  app.post('/api/config-token', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    let token;
+    try {
+      token = sealConfigToken(req.body?.config ?? {}, configSecret);
+    } catch {
+      return res.status(400).json({ error: 'invalid config' });
+    }
+    return res.json({ token });
+  });
+  // Mapa idioma → proveedores que activa cada idioma (solo lectura): la web lo
+  // usa para decir qué fuentes entran con el idioma elegido. La lista vive en
+  // el servidor: no viaja en el enlace personal ni en el manifiesto.
+  app.get('/api/provider-languages', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    const languages = Object.fromEntries(PROVIDER_LANGUAGE_OPTIONS
+      .filter((code) => code !== 'auto')
+      .map((code) => [code, providersForLanguage(code)]));
+    return res.json({ languages });
+  });
+  // Abrir un token del enlace personal (la web lo necesita al cargar
+  // /{token}/configure para rellenar el formulario). Mismo nivel de confianza
+  // que la propia URL: quien tiene el token ya lo puede usar.
+  app.post('/api/config-open', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const config = openConfigSegment(req.body?.token, configSecret);
+    if (!config) return res.status(404).json({ error: 'unknown config' });
+    return res.json({ config });
   });
   app.get('/configure', (req, res, next) => {
     if (CONFIGURE_URL) return res.redirect(302, CONFIGURE_URL);
@@ -348,6 +388,10 @@ export function createApp(options = {}) {
   // reutiliza DEBUG_TOKEN (el primario ya lo propaga a todos los workers);
   // HLS_PROXY_SECRET permite separarlo si el operador lo desea.
   const hlsProxySecret = String(options.hlsProxySecret || process.env.HLS_PROXY_SECRET || debugToken || '').trim();
+  // Secreto de los enlaces personales (segmento {config} cifrado, ver
+  // config-token.js). En producción conviene CONFIG_SECRET; sin él se reutiliza
+  // el secreto del proxy HLS y, en último caso, uno efímero del proceso.
+  const configSecret = configSecretOf(options);
   const promoStream = discordPromoStream(options);
   // Drenaje para despliegues: main() lo activa al recibir SIGTERM/SIGINT y
   // /ready empieza a responder 503 mientras las respuestas en vuelo
@@ -378,7 +422,7 @@ export function createApp(options = {}) {
   app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
@@ -446,7 +490,7 @@ export function createApp(options = {}) {
     return limiters[category](req, res, next);
   });
 
-  mountWeb(app);
+  mountWeb(app, { configSecret });
 
   // El manifiesto se sirve con logo/fondo propios y absolutos según el host
   // que lo pida: el manifiesto estático no conoce su dominio de despliegue.
@@ -454,9 +498,10 @@ export function createApp(options = {}) {
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
     const origin = requestOrigin(req);
     const served = { ...manifest };
-    // Como el SDK oficial: con configuración de usuario válida en la URL,
-    // el manifiesto servido ya no anuncia el botón de configurar.
-    if (parseUserConfigSegment(req.params.config)) {
+    // Como el SDK oficial: con configuración de usuario válida en la URL
+    // (token cifrado del enlace personal o segmento JSON clásico), el
+    // manifiesto servido ya no anuncia el botón de configurar.
+    if (openConfigSegment(req.params.config, configSecret)) {
       served.behaviorHints = { ...(manifest.behaviorHints || {}) };
       delete served.behaviorHints.configurable;
       delete served.behaviorHints.configurationRequired;
@@ -505,7 +550,7 @@ export function createApp(options = {}) {
     // Configuración personal del usuario (segmento {config} de SU URL de
     // instalación): manda sobre las variables del servidor; el override
     // ?lang= de la web sigue mandando sobre ambas.
-    const userConfig = parseUserConfigSegment(req.params.config);
+    const userConfig = openConfigSegment(req.params.config, configSecret);
     try {
       const opts = {
         ...runtimeOpts, publicBase, providers: providerList, metrics, hlsProxySecret,
@@ -526,8 +571,16 @@ export function createApp(options = {}) {
       // primarios) y es estricta: también descarta el primario si no se pidió. Sin
       // selección válida manda la lista del servidor (extras + primario).
       const queryProviders = parseProvidersValue(req.query?.providers || '');
+      // Idioma de proveedores del enlace personal: activa el conjunto de
+      // proveedores de ese idioma (la lista vive en languages.js y no viaja en
+      // la URL). Los enlaces antiguos con `providers` explícitos siguen mandando.
+      const queryProviderLanguage = providerLanguageOf(req.query?.provider_language || '');
+      const configProviderLanguage = providerLanguageOf(userConfig?.providerLanguage || '');
       const wantedRaw = queryProviders.length ? queryProviders
-        : (userConfig && Object.hasOwn(userConfig, 'providers') ? userConfig.providers : []);
+        : queryProviderLanguage ? providersForLanguage(queryProviderLanguage)
+          : (userConfig && Object.hasOwn(userConfig, 'providers') && userConfig.providers.length
+            ? userConfig.providers
+            : providersForLanguage(configProviderLanguage));
       // Nombres legados de configuraciones guardadas (cuevana3k → cuevana).
       const wantedProviders = Array.isArray(wantedRaw)
         ? wantedRaw.map((name) => PROVIDER_ALIASES[name] || name)
@@ -576,9 +629,11 @@ export function createApp(options = {}) {
       // Corto para el cliente, un poco mayor para el borde: el resultado ya
       // viene cacheado15 min en memoria, el borde no debe multiplicarlo.
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
-      // La invitación a Discord encabeza siempre la lista (fuera de la
-      // caché: se antepone aquí, en cada respuesta).
-      const withPromo = promoStream && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
+      // El enlace de soporte (Discord) encabeza la lista cuando hay streams
+      // (fuera de la caché: se antepone aquí, en cada respuesta). Sin streams
+      // no se rellena: en Stremio una lista con solo el enlace sería una fila
+      // que no reproduce nada y el título parecería tener fuente.
+      const withPromo = promoStream && streams.length && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
         ? [promoStream, ...streams]
         : streams;
       return res.json({ streams: withPromo });
@@ -650,6 +705,14 @@ export function createApp(options = {}) {
   });
   app.get('/media/kaizoku/:token/*', serveKaizoku);
   app.get('/media/kaizoku/:token', serveKaizoku);
+  const serveKimera = (req, res) => serveKimeraHls(req, res, {
+    ...runtimeOpts,
+    publicBase: requestOrigin(req) || runtimeOpts.publicBase,
+    hlsProxySecret,
+    fetchImpl: typeof options.fetchImpl === 'function' ? options.fetchImpl : globalThis.fetch,
+  });
+  app.get('/media/kimera/:token/*', serveKimera);
+  app.get('/media/kimera/:token', serveKimera);
 
   app.get('/debug/:type/:id', async (req, res) => {
     // Sin DEBUG_TOKEN la ruta no existe (404, como /api/metrics sin token):
@@ -770,6 +833,11 @@ export function webConcurrency(env = process.env) {
 
 async function main() {
   const debugToken = ensureDebugToken();
+  if (configSecretIsEphemeral()) {
+    // Sin CONFIG_SECRET (ni HLS_PROXY_SECRET) la clave es efímera: los enlaces
+    // personales cifrados dejan de abrir al reiniciar. Se avisa una vez.
+    console.warn('[addon] CONFIG_SECRET no definido: los enlaces personales cifrados caducan al reiniciar el proceso');
+  }
   const app = createApp({ debugToken });
   const server = app.listen(PORT, HOST, () => {
     console.log(`[addon] sirviendo en http://${HOST}:${PORT}`);

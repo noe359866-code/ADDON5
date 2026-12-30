@@ -90,7 +90,10 @@ export function sanitizePathForLog(value, maxLen = 300) {
     if (index === 1) {
       let decoded = '';
       try { decoded = decodeURIComponent(segment); } catch { decoded = segment; }
-      if (decoded.startsWith('{') || /%7b/i.test(segment) || segment.length > 80) return '[config]';
+      // Tres formas del segmento {config}: JSON clásico («{…», también con
+      // «%7b»), token cifrado del enlace personal (base64url de 20+ caracteres,
+      // sin ningún «.» ni «:») y segmentos desmedidos.
+      if (decoded.startsWith('{') || /%7b/i.test(segment) || /^[A-Za-z0-9_-]{20,}$/.test(segment) || segment.length > 80) return '[config]';
     }
     return segment.length > 120 ? '[long]' : segment;
   }).join('/');
