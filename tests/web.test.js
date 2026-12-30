@@ -162,12 +162,13 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
       ['/stream/movie/4movie%3A550.json', '4movie:550'],
       ['/stream/series/tt0944947%3A1%3A2.json', 'tt0944947:1:2'],
     ]) {
-      const response = await fetch(`${base}${path}`);
+      const response = await fetch(`${base}${path}?providers=stub`);
       assert.equal(response.status, 200, path);
       const data = await response.json();
-      // Solo el stream resuelto: sin anuncios delante de la primera fuente.
-      assert.equal(data.streams.length, 1, path);
-      assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8', path);
+      // Primero el enlace de soporte y luego el stream resuelto.
+      assert.equal(data.streams.length, 2, path);
+      assert.equal(data.streams[0].name, 'Soporte', path);
+      assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8', path);
       assert.equal(seen.at(-1), expectedId, path);
     }
     // /debug con el sufijo pegado: antes «tt0137523.json» se buscaba como
@@ -189,39 +190,39 @@ test('la ruta .json de /stream no contamina el id (regresión: resolvía siempre
   });
 });
 
-test('la invitación a Discord está apagada por defecto y solo entra si se pide', async () => {
+test('el enlace de soporte (Discord) encabeza /stream cuando hay streams y se puede apagar', async () => {
   const stub = async () => [{ name: 'Stub HLS', title: 'Stub', url: 'https://cdn.example/movie.m3u8' }];
 
-  // Por defecto la lista NO lleva anuncio: la primera entrada es una fuente.
+  // Por defecto: «Soporte» primero y después las fuentes reales.
   await withServer(async (base) => {
     const response = await fetch(`${base}/stream/movie/tt0111161.json`);
     assert.equal(response.status, 200);
     const data = await response.json();
-    assert.equal(data.streams.length, 1);
-    assert.equal(data.streams[0].url, 'https://cdn.example/movie.m3u8');
+    assert.equal(data.streams.length, 2);
+    assert.equal(data.streams[0].name, 'Soporte');
+    assert.match(data.streams[0].title, /Únete a nuestro grupo de Discord/);
+    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
+    assert.equal(data.streams[0].url, undefined, 'es un enlace externo, no un medio');
+    assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8');
   }, { cache: false, resolve: stub });
 
-  // Sin streams tampoco se rellena con la invitación.
+  // Sin streams no se rellena: la lista vacía sigue siendo «sin streams» y la
+  // fila de soporte no aparece donde no hay nada que reproducir.
   await withServer(async (base) => {
     const data = await (await fetch(`${base}/stream/movie/tt0000000.json`)).json();
     assert.deepEqual(data.streams, []);
   }, { cache: false, resolve: async () => [] });
 
-  // Encendida de forma explícita: sigue encabezando y se puede personalizar.
-  await withServer(async (base) => {
-    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
-    assert.equal(data.streams.length, 2);
-    assert.equal(data.streams[0].name, 'Discord');
-    assert.match(data.streams[0].title, /Únete a nuestro grupo de Discord/);
-    assert.equal(data.streams[0].externalUrl, 'https://discord.gg/4kaAgKnCku');
-    assert.equal(data.streams[0].url, undefined, 'es un enlace externo, no un medio');
-    assert.equal(data.streams[1].url, 'https://cdn.example/movie.m3u8');
-  }, { cache: false, resolve: stub, discordPromo: true });
-
+  // La invitación se puede personalizar y apagar (opción o DISCORD_PROMO=0).
   await withServer(async (base) => {
     const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
     assert.equal(data.streams[0].externalUrl, 'https://discord.gg/AbC123');
-  }, { cache: false, resolve: stub, discordPromo: true, discordInviteUrl: 'https://discord.gg/AbC123' });
+  }, { cache: false, resolve: stub, discordInviteUrl: 'https://discord.gg/AbC123' });
+
+  await withServer(async (base) => {
+    const data = await (await fetch(`${base}/stream/movie/tt0111161.json`)).json();
+    assert.deepEqual(data.streams.map((stream) => stream.url), ['https://cdn.example/movie.m3u8']);
+  }, { cache: false, resolve: stub, discordPromo: false });
 });
 
 test('el manifiesto reconstruye el dominio de Beamup sin PUBLIC_BASE_URL', async () => {
@@ -460,8 +461,10 @@ test('una configuración antigua con proveedores retirados restaura el primario 
     assert.equal(response.status, 200);
     assert.equal(seen.length, 1);
     const body = await response.json();
-    assert.equal(body.streams.length, 1, 'el primario restaurado vuelve a entregar streams');
-    assert.equal(body.streams[0].url, 'https://cdn.example/movie.m3u8');
+    // El enlace de soporte encabeza y el primario restaurado vuelve a entregar.
+    assert.equal(body.streams.length, 2, 'el primario restaurado vuelve a entregar streams');
+    assert.equal(body.streams[0].name, 'Soporte');
+    assert.equal(body.streams[1].url, 'https://cdn.example/movie.m3u8');
     assert.deepEqual(seen[0].providers, ['cuevana', 'poseidonhd', 'lamovie', 'megadede', 'cinecalidad', 'pelis182']);
     assert.ok(seen[0].strict.includes('4movie'), 'el primario de IMDb no se pierde por nombres antiguos');
     for (const retired of ['pelisplus', 'centrepeliculas', 'sololatino', 'cuevana3', 'homecine', 'seriesflix']) {

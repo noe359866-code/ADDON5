@@ -333,12 +333,14 @@ el primario, sin pagar la misma consulta dos veces.
 
 ## Resolución
 
-La lista de `/stream` empieza por una fuente real: **no lleva anuncios**. La
-invitación a la comunidad de Discord (`https://discord.gg/4kaAgKnCku`) es
-opcional y está **apagada por defecto** (`DISCORD_PROMO=1` la enciende, y
-`DISCORD_INVITE_URL` cambia el enlace): si se activa, se antepone al responder
-—no entra en caché ni la pisa la validación—, así que tampoco hay que esperar
-a que el resolver la filtre.
+La lista de `/stream` **no lleva anuncios**: los streams son fuentes reales.
+Encima de ellas se antepone el enlace de **soporte** —la invitación al Discord
+de la comunidad, `https://discord.gg/4kaAgKnCku`— para que aparezca como una
+fila más en Stremio; se añade al responder (no entra en caché ni la pisa la
+validación), **solo cuando hay streams** que entregar: si el resolver no
+encontró nada, la respuesta sigue vacía. Se apaga con `DISCORD_PROMO=0` (o
+`discordPromo: false` en `createApp`) y el enlace se cambia con
+`DISCORD_INVITE_URL`.
 
 **4movie**: consulta en paralelo solo Castle (`castle` / EARTH), STAR (`cb`) y
 Mars (`mars`, solo películas). Castle y Mars devolvieron HLS; STAR devolvió
@@ -1228,8 +1230,8 @@ proxy no conserva ningún host reconocible.
 | `MOANATV_BASE` | `https://moanatv.live` | Base de MoanaTV (Origin/Referer) |
 | `CINESRC_BASE` | `https://cinesrc.st` | Base de CineSrc (firma y server action) |
 | `MAPPLE_SUBS_BASE` | `https://sub.wyzie.io` | API pública de subtítulos de Mapple |
-| `DISCORD_PROMO` | `0` | Con `1` se antepone la invitación a Discord al principio de `/stream` (por defecto está apagada: es un enlace que no reproduce y desplaza la primera fuente real) |
-| `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del primer resultado de `/stream` |
+| `DISCORD_PROMO` | `1` | `0` apaga el enlace de soporte (Discord) que encabeza `/stream` cuando hay streams; `1` o vacío lo mantiene |
+| `DISCORD_INVITE_URL` | `https://discord.gg/4kaAgKnCku` | Invitación de Discord del enlace de soporte que encabeza `/stream` |
 | `PUBLIC_BASE_URL` | *(vacío)* | Override opcional de la URL pública (proxies de UniqueStream y Kaizoku); sin fijarla se deriva del host de la petición y, en Beamup, el dominio público se reconstruye desde el Host interno —sin variables, el logo y el fondo salen bien igual— |
 | `CONFIGURE_URL` | *(vacío)* | Destino opcional de `/configure` |
 | `RATE_LIMIT_STREAM_PER_MIN` | `120` | Presupuesto de `/stream` por IP y minuto (token bucket) |

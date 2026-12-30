@@ -126,23 +126,28 @@ const runtimeOpts = {
   halo: normalizeHaloMode(process.env.STREAM_HALO) || 'full',
 };
 
-// Invitación a la comunidad como PRIMER resultado de /stream. Está APAGADA
-// por defecto: para quien usa el add-on es un anuncio más en la lista (no
-// reproduce nada y desplaza la primera fuente real). Se enciende de forma
-// explícita con DISCORD_PROMO=1 o la opción discordPromo:true de createApp;
-// la invitación se cambia con DISCORD_INVITE_URL/discordInviteUrl.
+// Enlace de soporte (Discord de la comunidad) como PRIMER resultado de /stream
+// cuando hay streams que entregar: en Stremio aparece como una fila más de la
+// lista, así que solo se añade si el resolver encontró algo (una lista vacía
+// sigue siendo «sin streams»). Se apaga con DISCORD_PROMO=0 o la opción
+// discordPromo:false de createApp; la invitación se cambia con
+// DISCORD_INVITE_URL/discordInviteUrl.
 const DEFAULT_DISCORD_INVITE = 'https://discord.gg/4kaAgKnCku';
+const DISCORD_PROMO_OFF = new Set(['0', 'false', 'off', 'no']);
 
 export function discordPromoStream(options = {}) {
-  const enabled = [options.discordPromo, process.env.DISCORD_PROMO]
-    .some((value) => value === true || value === 1 || value === '1' || value === 'true');
-  if (!enabled) return null;
+  // Apagado solo si se pide explícitamente (opción u variable de entorno);
+  // ausente = encendido.
+  const explicit = [options.discordPromo, process.env.DISCORD_PROMO]
+    .filter((value) => value !== undefined && value !== null && value !== '');
+  const disabled = explicit.some((value) => value === false || DISCORD_PROMO_OFF.has(String(value).trim().toLowerCase()));
+  if (disabled) return null;
   const raw = String(options.discordInviteUrl || process.env.DISCORD_INVITE_URL || DEFAULT_DISCORD_INVITE).trim();
   let url;
   try { url = new URL(raw); } catch { return null; }
   if (url.protocol !== 'https:') return null;
   return {
-    name: 'Discord',
+    name: 'Soporte',
     title: `Únete a nuestro grupo de Discord\n${url.hostname}${url.pathname}`,
     externalUrl: url.href,
   };
@@ -624,9 +629,11 @@ export function createApp(options = {}) {
       // Corto para el cliente, un poco mayor para el borde: el resultado ya
       // viene cacheado15 min en memoria, el borde no debe multiplicarlo.
       res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120');
-      // La invitación a Discord encabeza siempre la lista (fuera de la
-      // caché: se antepone aquí, en cada respuesta).
-      const withPromo = promoStream && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
+      // El enlace de soporte (Discord) encabeza la lista cuando hay streams
+      // (fuera de la caché: se antepone aquí, en cada respuesta). Sin streams
+      // no se rellena: en Stremio una lista con solo el enlace sería una fila
+      // que no reproduce nada y el título parecería tener fuente.
+      const withPromo = promoStream && streams.length && !streams.some((stream) => stream?.externalUrl === promoStream.externalUrl)
         ? [promoStream, ...streams]
         : streams;
       return res.json({ streams: withPromo });
